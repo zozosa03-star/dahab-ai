@@ -137,15 +137,15 @@ export default {
       }
 
       if (url.pathname === "/api/code" && request.method === "POST") {
-        if (!env.AI || typeof env.AI.run !== "function") {
-          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
-        }
         let body;
         try { body = await request.json(); } catch {
           return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
         }
         if (!body || typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 4000) {
           return json({ error: "اكتب مهمة برمجية لا تتجاوز 4000 حرف." }, 400, headers);
+        }
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
         }
         try {
           const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
