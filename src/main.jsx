@@ -6,15 +6,18 @@ import './styles.css';
 class AppErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, errorMessage: '' };
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || String(error || 'Unknown startup error')
+    };
   }
 
-  componentDidCatch(error) {
-    console.error('Dahab AI startup error:', error);
+  componentDidCatch(error, info) {
+    console.error('Dahab AI startup error:', error, info?.componentStack || '');
   }
 
   render() {
@@ -25,7 +28,9 @@ class AppErrorBoundary extends React.Component {
             <span className="brand-mark">ذ</span>
             <h1>دهب AI</h1>
             <p>حدث خطأ أثناء تشغيل التطبيق.</p>
-            <small>تم إيقاف الشاشة الفارغة. أعد تحميل الصفحة، وإذا استمر الخطأ أرسل لنا صورة هذه الشاشة.</small>
+            <small>تفاصيل الخطأ لمساعدتنا في إصلاحه:</small>
+            <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'left', color: '#ffb9a8', fontSize: '11px', marginTop: '12px' }}>{this.state.errorMessage}</pre>
+            <small>أعد تحميل الصفحة بعد وصول التحديث.</small>
           </div>
         </div>
       );
