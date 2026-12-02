@@ -1,0 +1,16 @@
+name = "dahab-ai-api"
+main = "src/index.js"
+compatibility_date = "2026-12-02"
+
+# Create a NEW D1 database for Dahab AI. Never reuse Dahab Play's database.
+[[d1_databases]]
+binding = "DB"
+database_name = "dahab-ai-db"
+database_id = "REPLACE_WITH_NEW_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Configure these as Worker secrets/variables in the Dahab AI Cloudflare project:
+# ACCESS_TEAM_DOMAIN = "your-team.cloudflareaccess.com"
+# ACCESS_AUD = "your-cloudflare-access-application-audience"
+# OWNER_EMAIL = "your-owner-email"
+# APP_ORIGIN = "https://your-dahab-ai-frontend.example"
