@@ -20,3 +20,24 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .topbar-actions{display:flex;align-items:center;gap:9px}
 .logout-button{border:1px solid #51432a;border-radius:20px;background:#17140e;color:#d9c28e;padding:8px 12px;font:inherit;font-size:9px}
 @media(max-width:760px){.topbar-actions{gap:6px}.logout-button{padding:7px 8px;font-size:8px}.owner-pill{padding:7px 9px;font-size:9px}}
+
+
+.projects-panel{max-width:760px;margin:0 auto}
+.project-form{display:grid;gap:11px;padding:20px;border:1px solid #51432a;background:#121211;border-radius:14px}
+.project-form h2,.projects-heading h2{font-size:13px;margin:0 0 5px;color:#e8d4a5}
+.project-form input,.project-form textarea{width:100%;border:1px solid #393326;border-radius:9px;background:#0b0b0d;color:#f4f0e7;padding:12px;font:inherit;font-size:11px;outline:none}
+.project-form input:focus,.project-form textarea:focus{border-color:#c9a45b}
+.project-form textarea{resize:vertical;line-height:1.9}
+.project-form button,.projects-heading button{justify-self:start;border:0;border-radius:8px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;padding:10px 16px;font:inherit;font-size:10px;font-weight:700;cursor:pointer}
+.project-form button:disabled,.projects-heading button:disabled{opacity:.5;cursor:not-allowed}
+.project-notice{margin-top:13px;color:#b9d9a5;font-size:11px}
+.projects-heading{display:flex;align-items:center;justify-content:space-between;margin:27px 0 13px}
+.projects-heading button{padding:8px 12px}
+.projects-empty{padding:22px;text-align:center;border:1px dashed #393326;border-radius:11px;color:#8e897f;font-size:11px;line-height:1.9}
+.projects-list{display:grid;gap:10px}
+.project-card{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px;border:1px solid #302b20;background:#141310;border-radius:11px}
+.project-card h3{font-size:12px;margin:0 0 7px;color:#f0dfb9}
+.project-card p{font-size:10px;line-height:1.8;color:#a49b8b;margin:0 0 7px;overflow-wrap:anywhere}
+.project-card small{font-size:9px;color:#746e62}
+.delete-project{flex-shrink:0;border:1px solid #633b35;border-radius:8px;background:#251513;color:#f0aaa0;padding:8px 11px;font:inherit;font-size:9px;cursor:pointer}
+@media(max-width:760px){.project-form{padding:15px}.project-card{align-items:flex-start}.projects-heading{margin-top:22px}}
