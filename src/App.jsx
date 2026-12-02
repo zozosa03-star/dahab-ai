@@ -29,6 +29,10 @@ export default function App() {
   const [projectDescription, setProjectDescription] = useState('');
   const [savingProject, setSavingProject] = useState(false);
   const [projectNotice, setProjectNotice] = useState('');
+  const [codePrompt, setCodePrompt] = useState('');
+  const [codeResult, setCodeResult] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [generatingCode, setGeneratingCode] = useState(false);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -85,6 +89,32 @@ export default function App() {
       setChatError(error.message || 'تعذّر الاتصال بالمساعد');
     } finally {
       setSendingMessage(false);
+    }
+  }
+
+  async function generateCode(event) {
+    event.preventDefault();
+    const task = codePrompt.trim();
+    if (!task || generatingCode) return;
+    setGeneratingCode(true);
+    setCodeError('');
+    setCodeResult('');
+    try {
+      const response = await fetch(`${API_BASE}/api/code`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ prompt: task })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.code) throw new Error(data.error || 'تعذّر توليد الكود');
+      setCodeResult(data.code);
+    } catch (error) {
+      setCodeError(error.message || 'تعذّر الاتصال بمحرك البرمجة');
+    } finally {
+      setGeneratingCode(false);
     }
   }
 
@@ -244,6 +274,18 @@ export default function App() {
               </form>
               <div className="quick-title">استكشف أدوات دهب AI</div>
               <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
+            </div>
+          ) : active === 'code' ? (
+            <div className="code-panel">
+              <form className="code-form" onSubmit={generateCode}>
+                <h2>مبرمج دهب AI</h2>
+                <p>اكتب وصف البرنامج أو الميزة المطلوبة، وسيولّد لك المساعد الكود مع شرح طريقة تشغيله.</p>
+                <textarea value={codePrompt} onChange={(event) => setCodePrompt(event.target.value)} maxLength={4000} rows={6} placeholder="مثال: أنشئ صفحة تسجيل دخول React بتصميم ذهبي وأسود..." aria-label="وصف مهمة البرمجة" required />
+                {codeError && <div className="chat-error" role="alert">{codeError}</div>}
+                <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'ولّد الكود ✦'}</button>
+              </form>
+              {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>هذه مرحلة توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK تلقائياً بعد.</small></section>}
+              {!codeResult && !codeError && <div className="setup-status"><span className="status-dot" /><div><b>توليد الكود بالذكاء الاصطناعي</b><small>المرحلة الأولى من المبرمج الذاتي. تشغيل المشاريع وبناؤها سيُضاف بعد تجهيز بيئة تنفيذ معزولة.</small></div></div>}
             </div>
           ) : active === 'projects' ? (
             <div className="projects-panel">
