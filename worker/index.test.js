@@ -9,16 +9,29 @@ const ORIGIN = 'https://dahab-ai.zozosa03.workers.dev';
 
 function makeDb() {
   const projects = new Map();
+  const generationJobs = new Map();
   return {
     projects,
+    generationJobs,
     prepare(sql) {
       let values = [];
       return {
         bind(...args) { values = args; return this; },
         async all() {
+          if (sql.includes("FROM generation_jobs")) return { results: [...generationJobs.values()] };
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
+        async first() {
+          if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
+          return null;
+        },
         async run() {
+          if (sql.startsWith("INSERT INTO generation_jobs")) {
+            const [id, prompt] = values;
+            const now = new Date().toISOString();
+            generationJobs.set(id, { id, kind: "code", status: "queued", prompt, provider: "isolated-runner", error_message: null, created_at: now, updated_at: now });
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith('INSERT INTO projects')) {
             const [id, title, description] = values;
             const now = new Date().toISOString();
@@ -272,4 +285,38 @@ test('owner can generate code through the configured AI model', async () => {
   assert.match(data.code, /console\.log/);
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'اكتب برنامج hello world');
+});
+
+test('owner can enqueue and inspect a code workspace job without claiming it ran', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token, body: { prompt: 'أنشئ تطبيق قائمة مهام' }
+  }), env);
+  assert.equal(created.status, 202);
+  const job = await created.json();
+  assert.equal(job.status, 'queued');
+  assert.equal(job.executionConfigured, false);
+
+  const listed = await worker.fetch(request('/api/code/jobs', { token }), env);
+  assert.equal(listed.status, 200);
+  assert.equal((await listed.json()).jobs.length, 1);
+
+  const inspected = await worker.fetch(request('/api/code/jobs/' + job.id, { token }), env);
+  assert.equal(inspected.status, 200);
+  assert.equal((await inspected.json()).job.status, 'queued');
+});
+
+test('code workspace jobs reject invalid requests and require owner authentication', async () => {
+  const env = makeEnv();
+  const unauthorized = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', body: { prompt: 'hello' }
+  }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const token = await login(env);
+  const invalid = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token, body: { prompt: ' ' }
+  }), env);
+  assert.equal(invalid.status, 400);
 });
