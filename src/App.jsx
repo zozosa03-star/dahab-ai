@@ -177,9 +177,9 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">ذ</span><div><strong>دهب AI</strong><small>مساحة عملك الذكية</small></div></div>
-        <button className="new-work" onClick={() => { setActive('assistant'); setPrompt(''); }}>＋ <span>عمل جديد</span></button>
+        <button className="new-work" title="عمل جديد" aria-label="بدء عمل جديد" onClick={() => { setActive('assistant'); setPrompt(''); }}>＋ <span>عمل جديد</span></button>
         <div className="side-label">مساحة العمل</div>
-        <nav>{sections.map((item) => <button key={item.id} className={active === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span>{active === item.id && <i />}</button>)}</nav>
+        <nav>{sections.map((item) => <button key={item.id} title={item.title} aria-label={item.title} aria-current={active === item.id ? 'page' : undefined} className={active === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setActive(item.id)}><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.title}</span>{active === item.id && <i />}</button>)}</nav>
         <div className="sidebar-bottom"><div className="private-note"><span>♙</span><div><b>مساحتك الخاصة</b><small>الوصول للمالك فقط</small></div></div><div className="version">دهب AI · إصدار تأسيسي</div></div>
       </aside>
       <main className="main-area">
@@ -198,14 +198,14 @@ export default function App() {
                 <div className="prompt-actions"><span>المساعد غير مفعّل بعد — لم يتم ربط مزوّد ذكاء اصطناعي بالخادم.</span><button type="button" disabled title="سيُفعّل الإرسال بعد ربط محرك ذكاء اصطناعي فعلي">غير متاح حالياً</button></div>
               </div>
               <div className="quick-title">استكشف أدوات دهب AI</div>
-              <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
+              <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
             </div>
           ) : active === 'projects' ? (
             <div className="projects-panel">
               <form className="project-form" onSubmit={createProject}>
                 <h2>إنشاء مشروع جديد</h2>
-                <input value={projectTitle} onChange={(event) => setProjectTitle(event.target.value)} maxLength={100} placeholder="اسم المشروع" required />
-                <textarea value={projectDescription} onChange={(event) => setProjectDescription(event.target.value)} maxLength={2000} rows={3} placeholder="وصف مختصر للمشروع (اختياري)" />
+                <input aria-label="اسم المشروع" value={projectTitle} onChange={(event) => setProjectTitle(event.target.value)} maxLength={100} placeholder="اسم المشروع" required />
+                <textarea aria-label="وصف المشروع" value={projectDescription} onChange={(event) => setProjectDescription(event.target.value)} maxLength={2000} rows={3} placeholder="وصف مختصر للمشروع (اختياري)" />
                 <button type="submit" disabled={!projectTitle.trim() || savingProject}>{savingProject ? 'جارٍ الحفظ...' : 'حفظ المشروع'}</button>
               </form>
               {projectNotice && <div className="project-notice" role="status">{projectNotice}</div>}
