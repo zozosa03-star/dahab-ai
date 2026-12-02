@@ -208,6 +208,9 @@ test('owner chat sends validated conversation to Workers AI and returns the answ
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
   assert.equal(received.input.messages[0].role, 'system');
+  assert.match(received.input.messages[0].content, /رائد/);
+  assert.match(received.input.messages[0].content, /Raaddeeb/);
+  assert.match(received.input.messages[0].content, /مؤسس ومالك دهب AI/);
 });
 
 test('chat endpoint validates history and never accepts client system prompts', async () => {
