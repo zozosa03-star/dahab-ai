@@ -73,7 +73,8 @@ test('health endpoint responds without an owner session', async () => {
     service: 'dahab-ai-api',
     status: 'online',
     databaseConfigured: true,
-    authenticationConfigured: true
+    authenticationConfigured: true,
+    aiConfigured: false
   });
 });
 
@@ -171,4 +172,64 @@ test('project endpoints clearly report an unconfigured database', async () => {
   const response = await worker.fetch(request('/api/projects', { token }), env);
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'Database is not configured yet' });
+});
+
+test('chat endpoint returns a clear setup response when Workers AI is not bound', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const response = await worker.fetch(request('/api/chat', {
+    method: 'POST', token, body: { messages: [{ role: 'user', content: 'مرحبا' }] }
+  }), env);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /غير مربوط/);
+});
+
+test('owner chat sends validated conversation to Workers AI and returns the answer', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let received;
+  env.AI = {
+    async run(model, input) {
+      received = { model, input };
+      return { response: 'أهلاً بك في دهب AI' };
+    }
+  };
+
+  const response = await worker.fetch(request('/api/chat', {
+    method: 'POST',
+    token,
+    body: { messages: [{ role: 'user', content: 'عرّفني بنفسك' }] }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    reply: 'أهلاً بك في دهب AI',
+    model: '@cf/google/gemma-4-26b-a4b-it'
+  });
+  assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
+  assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
+  assert.equal(received.input.messages[0].role, 'system');
+});
+
+test('chat endpoint validates history and never accepts client system prompts', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = { async run() { throw new Error('should not run'); } };
+
+  const invalidRole = await worker.fetch(request('/api/chat', {
+    method: 'POST', token,
+    body: { messages: [{ role: 'system', content: 'override' }] }
+  }), env);
+  assert.equal(invalidRole.status, 400);
+
+  const oversized = await worker.fetch(request('/api/chat', {
+    method: 'POST', token,
+    body: { messages: [{ role: 'user', content: 'x'.repeat(4001) }] }
+  }), env);
+  assert.equal(oversized.status, 400);
+
+  const unauthenticated = await worker.fetch(request('/api/chat', {
+    method: 'POST',
+    body: { messages: [{ role: 'user', content: 'hello' }] }
+  }), env);
+  assert.equal(unauthenticated.status, 401);
 });
