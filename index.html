@@ -6,9 +6,25 @@
     <meta name="theme-color" content="#0b0b0d" />
     <meta name="description" content="دهب AI — مساحة العمل الذكية الخاصة بك" />
     <title>دهب AI</title>
+    <style>
+      html,body{margin:0;min-height:100%;background:#0b0b0d;color:#f4f0e7;font-family:Tahoma,Arial,sans-serif}
+      #startup{min-height:100vh;display:grid;place-items:center;padding:22px;box-sizing:border-box;background:radial-gradient(ellipse at 50% 0%,#332713 0%,#11100e 38%,#0b0b0d 75%)}
+      .startup-card{width:min(100%,360px);box-sizing:border-box;padding:32px 24px;text-align:center;border:1px solid #51432a;border-radius:18px;background:#121211}
+      .startup-mark{width:48px;height:48px;margin:0 auto 14px;display:grid;place-items:center;border-radius:14px;background:linear-gradient(145deg,#f5d98c,#b8872c);color:#211707;font-size:27px;font-weight:bold}
+      .startup-card h1{margin:0 0 10px;color:#f0d28e;font-size:26px}
+      .startup-card p{margin:0;color:#aaa18f;font-size:13px;line-height:1.9}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="startup">
+        <div class="startup-card">
+          <div class="startup-mark">ذ</div>
+          <h1>دهب AI</h1>
+          <p>جارٍ تشغيل مساحة العمل الخاصة بك...</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
