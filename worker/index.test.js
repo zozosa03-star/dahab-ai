@@ -236,3 +236,40 @@ test('chat endpoint validates history and never accepts client system prompts', 
   }), env);
   assert.equal(unauthenticated.status, 401);
 });
+
+
+test('code generation endpoint requires owner authentication and validates the task', async () => {
+  const env = makeEnv();
+  const unauthenticated = await worker.fetch(request('/api/code', {
+    method: 'POST', body: { prompt: 'اكتب تطبيقاً' }
+  }), env);
+  assert.equal(unauthenticated.status, 401);
+
+  const token = await login(env);
+  const invalid = await worker.fetch(request('/api/code', {
+    method: 'POST', token, body: { prompt: 'x'.repeat(4001) }
+  }), env);
+  assert.equal(invalid.status, 400);
+});
+
+test('owner can generate code through the configured AI model', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let received;
+  env.AI = {
+    async run(model, input) {
+      received = { model, input };
+      return { response: 'ملف: src/main.js\\n\\x60\\x60\\x60js\\nconsole.log("hello");\\n\\x60\\x60\\x60' };
+    }
+  };
+
+  const response = await worker.fetch(request('/api/code', {
+    method: 'POST', token, body: { prompt: 'اكتب برنامج hello world' }
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.executed, false);
+  assert.match(data.code, /console\\.log/);
+  assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
+  assert.equal(received.input.messages.at(-1).content, 'اكتب برنامج hello world');
+});
