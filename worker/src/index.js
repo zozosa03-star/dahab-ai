@@ -1,51 +1,77 @@
-const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store"
+};
+
+const SESSION_SECONDS = 12 * 60 * 60;
 
 function json(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extraHeaders } });
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...JSON_HEADERS, ...extraHeaders }
+  });
 }
 
-function base64UrlToBytes(value) {
+function base64UrlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecode(value) {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
   const binary = atob(padded);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-function decodePart(value) {
-  return JSON.parse(new TextDecoder().decode(base64UrlToBytes(value)));
+function constantTimeEqual(a, b) {
+  const left = new TextEncoder().encode(a);
+  const right = new TextEncoder().encode(b);
+  let diff = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) diff |= (left[i] || 0) ^ (right[i] || 0);
+  return diff === 0;
 }
 
-async function verifyAccessJwt(request, env) {
-  const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !env.OWNER_EMAIL) return false;
+async function importSessionKey(secret) {
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+}
+
+async function createSession(secret) {
+  const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
+    role: "owner",
+    exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
+  })));
+  const key = await importSessionKey(secret);
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(payload)
+  ));
+  return `${payload}.${base64UrlEncode(signature)}`;
+}
+
+async function verifySession(request, env) {
+  const authorization = request.headers.get("authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return false;
 
   try {
     const parts = token.split(".");
-    if (parts.length !== 3) return false;
-    const [encodedHeader, encodedPayload, encodedSignature] = parts;
-    if (!encodedHeader || !encodedPayload || !encodedSignature) return false;
-    const header = decodePart(encodedHeader);
-    const claims = decodePart(encodedPayload);
-    if (header.alg !== "RS256" || !header.kid) return false;
-
-    const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
-    const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    const now = Math.floor(Date.now() / 1000);
-    if (claims.iss !== issuer || !audience.includes(env.ACCESS_AUD)) return false;
-    if (typeof claims.exp !== "number" || claims.exp <= now) return false;
-    if (typeof claims.nbf === "number" && claims.nbf > now + 60) return false;
-    if (typeof claims.email !== "string" || claims.email.toLowerCase() !== env.OWNER_EMAIL.toLowerCase()) return false;
-
-    const certsResponse = await fetch(`${issuer}/cdn-cgi/access/certs`, { cf: { cacheTtl: 300, cacheEverything: true } });
-    if (!certsResponse.ok) return false;
-    const certs = await certsResponse.json();
-    const jwk = certs.keys?.find((key) => key.kid === header.kid && key.kty === "RSA");
-    if (!jwk) return false;
-
-    const publicKey = await crypto.subtle.importKey(
-      "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
+    if (parts.length !== 2) return false;
+    const [payloadPart, signaturePart] = parts;
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadPart)));
+    if (payload.role !== "owner" || typeof payload.exp !== "number" ||
+        payload.exp <= Math.floor(Date.now() / 1000)) return false;
+    const key = await importSessionKey(env.SESSION_SECRET);
+    return crypto.subtle.verify(
+      "HMAC", key, base64UrlDecode(signaturePart),
+      new TextEncoder().encode(payloadPart)
     );
-    const signingInput = new TextEncoder().encode(`${encodedHeader}.${encodedPayload}`);
-    return crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, base64UrlToBytes(encodedSignature), signingInput);
   } catch {
     return false;
   }
@@ -53,13 +79,14 @@ async function verifyAccessJwt(request, env) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("origin");
-  const allowed = env.APP_ORIGIN && origin === env.APP_ORIGIN ? origin : "";
-  return allowed ? {
-    "access-control-allow-origin": allowed,
+  if (!origin || !env.APP_ORIGIN || origin !== env.APP_ORIGIN) return {};
+  return {
+    "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-    "access-control-allow-headers": "content-type, cf-access-jwt-assertion",
+    "access-control-allow-headers": "content-type, authorization",
+    "access-control-max-age": "86400",
     "vary": "Origin"
-  } : {};
+  };
 }
 
 function validTitle(value) {
@@ -80,11 +107,25 @@ export default {
       return json({ ok: true, service: "dahab-ai-api", status: "ready" }, 200, headers);
     }
 
+    if (url.pathname === "/api/login" && request.method === "POST") {
+      if (!env.OWNER_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
+        return json({ error: "Authentication is not configured" }, 503, headers);
+      }
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
+      if (!body || typeof body.password !== "string" ||
+          !constantTimeEqual(body.password, env.OWNER_PASSWORD)) {
+        return json({ error: "كلمة المرور غير صحيحة" }, 401, headers);
+      }
+      const token = await createSession(env.SESSION_SECRET);
+      return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
+    }
+
     if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
-    if (!(await verifyAccessJwt(request, env))) return json({ error: "Unauthorized" }, 401, headers);
+    if (!(await verifySession(request, env))) return json({ error: "Unauthorized" }, 401, headers);
 
     if (url.pathname === "/api/me" && request.method === "GET") {
-      return json({ owner: true, email: env.OWNER_EMAIL, app: "Dahab AI" }, 200, headers);
+      return json({ owner: true, app: "Dahab AI" }, 200, headers);
     }
 
     if (!env.DB) return json({ error: "Database is not configured yet" }, 503, headers);
@@ -99,7 +140,9 @@ export default {
     if (url.pathname === "/api/projects" && request.method === "POST") {
       let body;
       try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
-      if (!body || typeof body !== "object" || Array.isArray(body) || !validTitle(body.title)) return json({ error: "Title is required (maximum 100 characters)" }, 400, headers);
+      if (!body || typeof body !== "object" || Array.isArray(body) || !validTitle(body.title)) {
+        return json({ error: "Title is required (maximum 100 characters)" }, 400, headers);
+      }
       const id = crypto.randomUUID();
       const description = typeof body.description === "string" ? body.description.slice(0, 2000) : "";
       await env.DB.prepare(
