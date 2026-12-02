@@ -152,11 +152,6 @@ export default function App() {
     setActive('assistant');
   }
 
-  function submitPrompt(event) {
-    event.preventDefault();
-    // AI generation will be enabled after a provider is selected and securely configured.
-  }
-
   if (checking) {
     return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ التحقق من جلسة الدخول...</p></div></div>;
   }
@@ -198,10 +193,10 @@ export default function App() {
           {active === 'assistant' ? (
             <div className="assistant-panel">
               <div className="panel-heading"><div><span className="sparkle">✦</span><b>ابدأ محادثة جديدة</b></div><span className="model-tag">المساعد الذكي</span></div>
-              <form className="prompt-box" onSubmit={submitPrompt}>
-                <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="اكتب فكرتك أو سؤالك هنا..." rows={4} />
-                <div className="prompt-actions"><span>المحادثة الذكية قيد تجهيز ربط المحرك</span><button type="submit" disabled={!prompt.trim()}>إرسال <span>←</span></button></div>
-              </form>
+              <div className="prompt-box">
+                <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="اكتب فكرتك أو سؤالك هنا..." rows={4} aria-label="رسالتك للمساعد الذكي" />
+                <div className="prompt-actions"><span>المساعد غير مفعّل بعد — لم يتم ربط مزوّد ذكاء اصطناعي بالخادم.</span><button type="button" disabled title="سيُفعّل الإرسال بعد ربط محرك ذكاء اصطناعي فعلي">غير متاح حالياً</button></div>
+              </div>
               <div className="quick-title">استكشف أدوات دهب AI</div>
               <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
             </div>
