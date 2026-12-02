@@ -19,7 +19,9 @@ async function verifyAccessJwt(request, env) {
   if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || !env.OWNER_EMAIL) return false;
 
   try {
-    const [encodedHeader, encodedPayload, encodedSignature] = token.split(".");
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const [encodedHeader, encodedPayload, encodedSignature] = parts;
     if (!encodedHeader || !encodedPayload || !encodedSignature) return false;
     const header = decodePart(encodedHeader);
     const claims = decodePart(encodedPayload);
@@ -97,7 +99,7 @@ export default {
     if (url.pathname === "/api/projects" && request.method === "POST") {
       let body;
       try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
-      if (!validTitle(body.title)) return json({ error: "Title is required (maximum 100 characters)" }, 400, headers);
+      if (!body || typeof body !== "object" || Array.isArray(body) || !validTitle(body.title)) return json({ error: "Title is required (maximum 100 characters)" }, 400, headers);
       const id = crypto.randomUUID();
       const description = typeof body.description === "string" ? body.description.slice(0, 2000) : "";
       await env.DB.prepare(
