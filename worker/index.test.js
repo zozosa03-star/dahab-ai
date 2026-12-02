@@ -134,6 +134,19 @@ test('project creation validates title and CORS rejects an unapproved origin', a
 });
 
 
+test('approved CORS preflight returns the required headers', async () => {
+  const env = makeEnv();
+  const response = await worker.fetch(request('/api/projects', {
+    method: 'OPTIONS',
+    origin: ORIGIN
+  }), env);
+
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.match(response.headers.get('access-control-allow-methods') || '', /POST/);
+  assert.match(response.headers.get('access-control-allow-headers') || '', /authorization/i);
+});
+
 test('database failures return a safe JSON error without leaking internals', async () => {
   const env = makeEnv();
   const token = await login(env);
