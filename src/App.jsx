@@ -33,6 +33,7 @@ export default function App() {
   const [codeResult, setCodeResult] = useState('');
   const [codeError, setCodeError] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
+  const [codeActivity, setCodeActivity] = useState([]);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -99,7 +100,9 @@ export default function App() {
     setGeneratingCode(true);
     setCodeError('');
     setCodeResult('');
+    setCodeActivity([{ id: 1, text: 'تم استلام طلب البرمجة من الهاتف', state: 'done', time: new Date().toLocaleTimeString('ar') }]);
     try {
+      setCodeActivity((items) => [...items, { id: 2, text: 'جارٍ إرسال المهمة إلى محرك الذكاء الاصطناعي على الخادم', state: 'running', time: new Date().toLocaleTimeString('ar') }]);
       const response = await fetch(`${API_BASE}/api/code`, {
         method: 'POST',
         headers: {
@@ -111,8 +114,10 @@ export default function App() {
       const data = await response.json();
       if (!response.ok || !data.code) throw new Error(data.error || 'تعذّر توليد الكود');
       setCodeResult(data.code);
+      setCodeActivity((items) => [...items.map((item) => item.state === 'running' ? { ...item, state: 'done' } : item), { id: 3, text: 'وصلت نتيجة التوليد إلى شاشة العمل', state: 'done', time: new Date().toLocaleTimeString('ar') }]);
     } catch (error) {
       setCodeError(error.message || 'تعذّر الاتصال بمحرك البرمجة');
+      setCodeActivity((items) => [...items.map((item) => item.state === 'running' ? { ...item, state: 'failed' } : item), { id: 4, text: 'توقفت المهمة بسبب خطأ في الاتصال أو التوليد', state: 'failed', time: new Date().toLocaleTimeString('ar') }]);
     } finally {
       setGeneratingCode(false);
     }
@@ -284,8 +289,22 @@ export default function App() {
                 {codeError && <div className="chat-error" role="alert">{codeError}</div>}
                 <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'ولّد الكود ✦'}</button>
               </form>
-              {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>هذه مرحلة توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK تلقائياً بعد.</small></section>}
-              {!codeResult && !codeError && <div className="setup-status"><span className="status-dot" /><div><b>توليد الكود بالذكاء الاصطناعي</b><small>المرحلة الأولى من المبرمج الذاتي. تشغيل المشاريع وبناؤها سيُضاف بعد تجهيز بيئة تنفيذ معزولة.</small></div></div>}
+              <section className="code-workbench" aria-live="polite">
+                <div className="workbench-title"><b>شاشة عمل المبرمج</b><span className={generatingCode ? 'work-state busy' : codeError ? 'work-state failed' : codeResult ? 'work-state complete' : 'work-state'}>{generatingCode ? 'يعمل الآن' : codeError ? 'توقف بخطأ' : codeResult ? 'اكتمل التوليد' : 'بانتظار المهمة'}</span></div>
+                <div className="workbench-screen">
+                  <div className="screen-toolbar"><span className="screen-lights"><i /><i /><i /></span><span>DAHAB AI · WORKSPACE</span><span>مراقبة المهمة</span></div>
+                  <div className="screen-content">
+                    <div className="screen-sidebar"><b>مراحل العمل</b><span>01 · استلام الطلب</span><span>02 · توليد الكود</span><span>03 · استلام النتيجة</span><small>بيئة التنفيذ قيد التجهيز</small></div>
+                    <div className="screen-terminal"><div className="terminal-caption">سجل التنفيذ الفعلي</div>
+                      {codeActivity.length === 0 ? <p className="terminal-empty">ستظهر هنا الأحداث الفعلية عند إرسال مهمة برمجية.</p> : codeActivity.map((item) => <div className="terminal-line" key={item.id}><span>{item.time}</span><i className={item.state}>{item.state === 'failed' ? '×' : item.state === 'running' ? '…' : '✓'}</i><b>{item.text}</b></div>)}
+                    </div>
+                  </div>
+                  <div className="screen-footer"><span>عرض مباشر لحالة طلب التوليد</span><span>لا توجد محاكاة لحركة ماوس أو شاشة كمبيوتر</span></div>
+                </div>
+                <div className="desktop-pending"><b>سطح المكتب والتحكم بالماوس والكيبورد</b><small>سيظهر هنا بثّ شاشة بيئة التشغيل السحابية والتحكم باللمس من هاتفك بعد تجهيز الخادم المعزول. هذا الجزء غير متصل حالياً، لذلك لن نعرض حركة وهمية.</small></div>
+              </section>
+              {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
+              {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
             </div>
           ) : active === 'projects' ? (
             <div className="projects-panel">
