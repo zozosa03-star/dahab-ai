@@ -95,6 +95,7 @@ function validTitle(value) {
 
 export default {
   async fetch(request, env) {
+    try {
     const url = new URL(request.url);
     const headers = corsHeaders(request, env);
 
@@ -158,5 +159,13 @@ export default {
     }
 
     return json({ error: "Not found" }, 404, headers);
+    } catch (error) {
+      // Keep internal database/runtime details out of public responses.
+      return json(
+        { error: "حدث خطأ داخلي في الخادم. حاول مرة أخرى لاحقاً." },
+        500,
+        corsHeaders(request, env)
+      );
+    }
   }
 };
