@@ -1,31 +1,38 @@
 # Dahab AI API
 
-Private API starter for Dahab AI. This Worker is separate from Dahab Play.
+Private API for Dahab AI. This Worker and its D1 database are independent from Dahab Play. Never reuse Dahab Play resources.
 
-## Security model
+## Authentication
 
-- Every `/api/*` route except the non-sensitive health check requires a valid Cloudflare Access JWT.
-- The JWT signature is checked against Cloudflare Access public keys.
-- Issuer, audience, expiry, not-before, and the configured owner email are checked.
-- Configure a Cloudflare Access application with an allow policy for the owner's email only.
-- Keep provider API keys in Worker secrets. Never put secrets in frontend code or Git.
+- `GET /api/health` is public and returns only service status.
+- `POST /api/login` accepts `{ "password": "..." }` and returns a signed owner session.
+- Protected routes require `Authorization: Bearer <session>`.
+- Sessions are HMAC-SHA256 signed and expire after 12 hours.
+- The Worker requires the secrets `OWNER_PASSWORD` and `SESSION_SECRET` (at least 32 characters), plus the plain variable `APP_ORIGIN` set to the exact HTTPS origin of the Dahab AI frontend.
+- Never put passwords, session secrets, provider keys, or Cloudflare tokens in Git or frontend code.
 
-## Setup (new resources only)
+## D1 database setup
 
-1. Create a NEW Cloudflare Worker named `dahab-ai-api`.
-2. Create a NEW D1 database named `dahab-ai-db`. Do not select or reuse any Dahab Play resource.
-3. Update `database_id` in `wrangler.toml` with the new database ID.
-4. Apply `schema.sql` to this new D1 database.
-5. Create a Cloudflare Access self-hosted application for the API hostname. Its allow policy must contain only the owner's email.
-6. Set Worker variables/secrets: `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `OWNER_EMAIL`, and `APP_ORIGIN`.
-7. Deploy and test `GET /api/health`, then test a protected endpoint while signed in through Cloudflare Access.
+The D1 binding in `wrangler.toml` is named `DB` and points to the dedicated database `dahab-ai-db`.
+
+From this directory, install dependencies and apply the checked-in migration to the remote Dahab AI database:
+
+```bash
+npm install
+npm run db:migrate:remote
+```
+
+The initial migration is `migrations/0001_initial_schema.sql`. It creates the projects, generation_jobs, and stored_assets tables and their indexes. Do not run it against any Dahab Play database.
 
 ## API
 
-- `GET /api/health` — public health status only; returns no personal data.
-- `GET /api/me` — owner identity check.
-- `GET /api/projects` — list the owner's projects.
-- `POST /api/projects` — create a project with `title` and optional `description`.
-- `DELETE /api/projects/:uuid` — delete a project.
+- `GET /api/health` — public health status.
+- `POST /api/login` — owner password login; returns a 12-hour bearer session.
+- `GET /api/me` — validates the owner session.
+- `GET /api/projects` — list up to 100 projects.
+- `POST /api/projects` — create a project with a title and optional description.
+- `DELETE /api/projects/:uuid` — delete one project.
 
-The API intentionally does not pretend to generate AI content yet. Image, video, audio, chat, and code providers will be integrated server-side after provider selection and secure credentials are configured.
+## AI provider status
+
+The current frontend still contains a placeholder for chat and the image, video, audio, and code sections are not connected to generation providers. They must remain clearly marked as unavailable until a provider is selected, its secret is configured on the Worker, and each end-to-end workflow is implemented and tested. Do not represent a placeholder as a working AI feature.
