@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import BrowserWorkspace from './BrowserWorkspace.jsx';
 
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
 
@@ -302,6 +303,7 @@ export default function App() {
                   <div className="screen-footer"><span>عرض مباشر لحالة طلب التوليد</span><span>لا توجد محاكاة لحركة ماوس أو شاشة كمبيوتر</span></div>
                 </div>
                 <div className="desktop-pending"><b>سطح المكتب والتحكم بالماوس والكيبورد</b><small>سيظهر هنا بثّ شاشة بيئة التشغيل السحابية والتحكم باللمس من هاتفك بعد تجهيز الخادم المعزول. هذا الجزء غير متصل حالياً، لذلك لن نعرض حركة وهمية.</small></div>
+                <BrowserWorkspace />
               </section>
               {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
