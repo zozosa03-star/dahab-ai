@@ -136,6 +136,46 @@ export default {
         return json({ owner: true, app: "Dahab AI" }, 200, headers);
       }
 
+      if (url.pathname === "/api/code/jobs" && request.method === "POST") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        if (!body || typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 4000) {
+          return json({ error: "اكتب مهمة برمجية لا تتجاوز 4000 حرف." }, 400, headers);
+        }
+        const id = crypto.randomUUID();
+        const prompt = body.prompt.trim();
+        await env.DB.prepare(
+          "INSERT INTO generation_jobs (id, kind, status, prompt, provider) VALUES (?, 'code', 'queued', ?, 'isolated-runner')"
+        ).bind(id, prompt).run();
+        return json({
+          id,
+          kind: "code",
+          status: "queued",
+          executionConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN)
+        }, 202, headers);
+      }
+
+      if (url.pathname === "/api/code/jobs" && request.method === "GET") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const result = await env.DB.prepare(
+          "SELECT id, kind, status, provider, error_message, created_at, updated_at FROM generation_jobs WHERE kind = 'code' ORDER BY created_at DESC LIMIT 30"
+        ).all();
+        return json({ jobs: result.results ?? [], executionConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN) }, 200, headers);
+      }
+
+      const codeJobMatch = url.pathname.match(/^\\/api\\/code\\/jobs\\/([0-9a-f-]{36})$/i);
+      if (codeJobMatch && request.method === "GET") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const job = await env.DB.prepare(
+          "SELECT id, kind, status, provider, error_message, created_at, updated_at FROM generation_jobs WHERE id = ? AND kind = 'code'"
+        ).bind(codeJobMatch[1]).first();
+        if (!job) return json({ error: "المهمة غير موجودة." }, 404, headers);
+        return json({ job, executionConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN) }, 200, headers);
+      }
+
       if (url.pathname === "/api/code" && request.method === "POST") {
         let body;
         try { body = await request.json(); } catch {
