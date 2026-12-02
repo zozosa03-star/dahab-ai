@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
 
