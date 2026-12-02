@@ -7,13 +7,13 @@
 - **واجهة المالك:** تبقى على Worker الحالي `dahab-ai`.
 - **API والمصادقة:** Worker الحالي `dahab-ai-api`، مع إبقاء جميع الطلبات محمية بجلسة المالك.
 - **بيانات الوظائف:** D1 الحالي `dahab-ai-db`؛ جدول `generation_jobs` موجود في الترحيل الأولي.
-- **ملفات الصور والنتائج:** Cloudflare R2 في Standard storage، بعد إنشاء bucket مستقل وربطه باسم binding واضح. الحصة المجانية المنشورة: 10 GB-month، و1 مليون عملية Class A، و10 ملايين Class B شهرياً؛ تجاوز الحصة قد يسبب رسوماً، لذلك يجب وضع حدود حجم/عدد الملفات وتنظيف تلقائي.
+- **ملفات الصور والنتائج:** الخيار البديل المقترح حالياً هو Filebase Object Storage عبر S3 API، لأن التسجيل المجاني المعلن لا يتطلب بطاقة. الحد المجاني المنشور 5 GB تخزين و5 GB نقل شهرياً وBucket واحد. عند تجاوز حدود الخطة المجانية يصبح الحساب للقراءة فقط إلى أن يُخفّض الاستخدام أو تتم ترقية يدوية؛ لا نعتمد على ترقية تلقائية. يبقى Cloudflare R2 خياراً لاحقاً فقط إذا أمكن تفعيله دون إضافة وسيلة دفع.
 - **النص والصوت:** لا نثبت نموذج TTS قبل التحقق من توفره وشروطه وحدوده الحالية. نموذج MeloTTS المدرج في بعض الشروحات له تاريخ إيقاف مخطط مضى في 2026-11-20، لذلك لا نعتمده.
 - **توليد الفيديو الحركي:** Hugging Face ZeroGPU يمكن أن يكون بيئة اختبار مجانية مؤهلة، لكنه ليس استضافة إنتاج مضمونة. الحساب المجاني المؤهل يستطيع استضافة حتى مساحتين ZeroGPU، والحصة المجانية المنشورة 5 دقائق GPU يومياً. هذا لا يعني إمكانية توليد فيديو واحد مدته 5 دقائق؛ وقت GPU قد ينفد قبل ذلك، وقد توجد طوابير وانتظار.
 
 ## قواعد الخصوصية والتكلفة
 
-1. لا تُرسل صور المالك إلى Spaces عامة أو مزود لا يضمن خصوصية الملفات.
+1. لا تُرسل صور المالك إلى Spaces عامة أو مزود لا يضمن خصوصية الملفات. في Filebase يجب أن يكون الـ Bucket خاصاً (Private)، وهو الوضع الافتراضي.
 2. لا نضع مفاتيح أو أسراراً في React أو GitHub.
 3. لا نفعّل أي مزود مدفوع أو أي استهلاك يتجاوز الحصة المجانية تلقائياً.
 4. عند غياب المحرك أو نفاد الحصة، تعاد حالة واضحة مثل `provider_unavailable` أو `quota_exhausted` ولا نظهر نجاحاً وهمياً.
@@ -23,8 +23,10 @@
 ## مراحل التنفيذ
 
 ### المرحلة 1 — تجهيز التخزين والوظائف
-- إنشاء R2 bucket خاص بدهب AI فقط.
-- ربطه بالـ Worker بعد التأكد من أن الـ bucket في الحساب الصحيح.
+- إنشاء حساب Filebase مجاني والتحقق من استمرار شروط عدم طلب البطاقة وحدود 5 GB تخزين و5 GB نقل شهرياً.
+- إنشاء Bucket خاص مستقل بدهب AI فقط؛ لا تجعل الملفات عامة.
+- ربطه بالـ Worker عبر S3 API (`https://s3.filebase.io`، والمنطقة `auto`) بعد إنشاء الـ Bucket ومفاتيح الوصول.
+- تخزين `FILEBASE_KEY` و`FILEBASE_SECRET` كأسرار في إعدادات Worker فقط؛ لا تضعهما في GitHub أو React. مفاتيح Filebase الحالية على مستوى الحساب وتمنح صلاحية واسعة على كل Buckets، لذلك لا تستخدم هذا الحساب لمشاريع أخرى.
 - استخدام مفاتيح عشوائية للملفات وعدم جعل bucket عاماً.
 - استخدام D1 لتسجيل حالة كل عملية ومالكها ومفاتيح الملفات ونتيجة التنفيذ.
 
@@ -53,13 +55,19 @@
 
 - Worker وD1 وواجهة المالك موجودة في المستودع.
 - جدول الوظائف والملفات موجود في ترحيل D1 الأولي، لكن يجب التأكد من تطبيق الترحيل عن بعد.
-- R2 binding غير موجود في `worker/wrangler.toml` حتى الآن.
+- لم يتم إنشاء Bucket Filebase أو ربطه بعد، ولا يوجد تكامل S3 في Worker حتى الآن.
+- لا نضيف R2 binding ما دام تفعيل R2 في حساب Cloudflare يطلب وسيلة دفع.
 - لا يوجد Video Space خاص مربوط بالـ Worker.
 - لا يوجد محرك فيديو/صوت متكامل منشور.
 - أدوات النشر المتاحة في هذه الجلسة لا تمنح صلاحية نشر Workers أو إنشاء R2 bucket أو تطبيق D1 migrations؛ لذلك يلزم تنفيذ إعدادات Cloudflare الفعلية قبل اعتبار الميزة جاهزة.
 
 ## مراجع المزودين
 
+- Filebase free signup and limits: https://filebase.com/docs/get-started/sign-up
+- Filebase pricing and free-tier behavior: https://filebase.com/docs/account/pricing
+- Filebase private buckets: https://filebase.com/docs/concepts/public-vs-private-buckets
+- Filebase S3 API endpoint and authentication: https://filebase.com/docs/s3-api/overview
+- Filebase access-key security: https://filebase.com/docs/concepts/access-keys
 - Cloudflare R2 pricing: https://developers.cloudflare.com/r2/pricing/
 - Cloudflare R2 Workers API: https://developers.cloudflare.com/r2/get-started/
 - Hugging Face ZeroGPU: https://huggingface.co/docs/hub/spaces-zerogpu
