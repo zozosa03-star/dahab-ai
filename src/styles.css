@@ -41,3 +41,13 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .project-card small{font-size:9px;color:#746e62}
 .delete-project{flex-shrink:0;border:1px solid #633b35;border-radius:8px;background:#251513;color:#f0aaa0;padding:8px 11px;font:inherit;font-size:9px;cursor:pointer}
 @media(max-width:760px){.project-form{padding:15px}.project-card{align-items:flex-start}.projects-heading{margin-top:22px}}
+
+.chat-messages{display:grid;gap:12px;margin:0 0 16px;max-height:52vh;overflow:auto;padding:3px 2px 8px}
+.chat-message{max-width:88%;padding:13px 15px;border:1px solid #373022;border-radius:13px;background:#15140f}
+.chat-message b{display:block;font-size:10px;color:#e0bf78;margin-bottom:7px}
+.chat-message p{margin:0;color:#e8e1d4;font-size:11px;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere}
+.user-message{justify-self:start;border-color:#57452a;background:#201b12}
+.assistant-message{justify-self:stretch}
+.prompt-box{display:block}
+.prompt-actions button{min-width:92px}
+.chat-error{padding:9px 11px;margin:5px 0 10px;border:1px solid #633b35;border-radius:8px;background:#251513;color:#ffb5a8;font-size:10px;line-height:1.8}
