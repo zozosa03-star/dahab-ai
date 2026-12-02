@@ -110,7 +110,8 @@ export default {
           service: "dahab-ai-api",
           status: "online",
           databaseConfigured: Boolean(env.DB),
-          authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32)
+          authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
+          aiConfigured: Boolean(env.AI && typeof env.AI.run === "function")
         }, 200, headers);
       }
   
@@ -133,6 +134,59 @@ export default {
   
       if (url.pathname === "/api/me" && request.method === "GET") {
         return json({ owner: true, app: "Dahab AI" }, 200, headers);
+      }
+
+      if (url.pathname === "/api/chat" && request.method === "POST") {
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
+        }
+
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+
+        if (!body || !Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 12) {
+          return json({ error: "أرسل من رسالة واحدة إلى 12 رسالة كحد أقصى." }, 400, headers);
+        }
+
+        const messages = [];
+        let totalLength = 0;
+        for (const message of body.messages) {
+          if (!message || !["user", "assistant"].includes(message.role) ||
+              typeof message.content !== "string" || !message.content.trim()) {
+            return json({ error: "سجل المحادثة يحتوي على رسالة غير صالحة." }, 400, headers);
+          }
+          const content = message.content.trim();
+          if (content.length > 4000) {
+            return json({ error: "الرسالة الواحدة يجب ألا تتجاوز 4000 حرف." }, 400, headers);
+          }
+          totalLength += content.length;
+          messages.push({ role: message.role, content });
+        }
+        if (totalLength > 12000 || messages[messages.length - 1].role !== "user") {
+          return json({ error: "حجم المحادثة كبير أو أن آخر رسالة ليست من المستخدم." }, 400, headers);
+        }
+
+        try {
+          const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+            messages: [
+              {
+                role: "system",
+                content: "أنت مساعد دهب AI الشخصي. أجب باللغة العربية الواضحة ما لم يطلب المستخدم لغة أخرى. كن دقيقاً وعملياً، ولا تدّعِ تنفيذ إجراءات أو الوصول إلى بيانات لا تملكها."
+              },
+              ...messages
+            ],
+            chat_template_kwargs: { enable_thinking: false }
+          });
+          const reply = result?.response ?? result?.choices?.[0]?.message?.content;
+          if (typeof reply !== "string" || !reply.trim()) {
+            return json({ error: "لم يتمكن محرك الذكاء الاصطناعي من إنشاء إجابة. حاول مرة أخرى." }, 502, headers);
+          }
+          return json({ reply: reply.trim(), model: "@cf/google/gemma-4-26b-a4b-it" }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر الاتصال بمحرك الذكاء الاصطناعي. تحقق من تفعيل Workers AI في Cloudflare." }, 502, headers);
+        }
       }
   
       if (!env.DB) return json({ error: "Database is not configured yet" }, 503, headers);
