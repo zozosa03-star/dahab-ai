@@ -128,3 +128,30 @@ test('project creation validates title and CORS rejects an unapproved origin', a
   }), env);
   assert.equal(preflight.status, 403);
 });
+
+
+test('database failures return a safe JSON error without leaking internals', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.DB = {
+    prepare() {
+      throw new Error('private database connection details');
+    }
+  };
+
+  const response = await worker.fetch(request('/api/projects', { token }), env);
+  assert.equal(response.status, 500);
+  const data = await response.json();
+  assert.equal(data.error, 'حدث خطأ داخلي في الخادم. حاول مرة أخرى لاحقاً.');
+  assert.equal(JSON.stringify(data).includes('private database'), false);
+});
+
+test('project endpoints clearly report an unconfigured database', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  delete env.DB;
+
+  const response = await worker.fetch(request('/api/projects', { token }), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'Database is not configured yet' });
+});
