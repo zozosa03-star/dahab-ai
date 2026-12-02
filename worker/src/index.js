@@ -136,6 +136,38 @@ export default {
         return json({ owner: true, app: "Dahab AI" }, 200, headers);
       }
 
+      if (url.pathname === "/api/code" && request.method === "POST") {
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
+        }
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        if (!body || typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 4000) {
+          return json({ error: "اكتب مهمة برمجية لا تتجاوز 4000 حرف." }, 400, headers);
+        }
+        try {
+          const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+            messages: [
+              {
+                role: "system",
+                content: "أنت مهندس برمجيات خبير داخل دهب AI. حوّل طلب المالك إلى حل برمجي عملي. اذكر افتراضاتك باختصار، ثم أعطِ الملفات المطلوبة مع مسار كل ملف ومحتواه الكامل داخل كتل كود مناسبة. لا تدّعِ أنك شغّلت الكود أو اختبرته أو أنشأت APK. لا تطلب أسراراً أو مفاتيح. لا تنفذ أوامر ضارة، ولا تكتب تعليمات لسرقة بيانات أو تجاوز صلاحيات. أجب بالعربية، واجعل الكود قابلاً للنسخ."
+              },
+              { role: "user", content: body.prompt.trim() }
+            ],
+            chat_template_kwargs: { enable_thinking: false }
+          });
+          const code = result?.response ?? result?.choices?.[0]?.message?.content;
+          if (typeof code !== "string" || !code.trim()) {
+            return json({ error: "لم يتمكن محرك البرمجة من إنشاء الكود. حاول بصياغة أوضح." }, 502, headers);
+          }
+          return json({ code: code.trim(), model: "@cf/google/gemma-4-26b-a4b-it", executed: false }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر الاتصال بمحرك البرمجة. تحقق من تفعيل Workers AI." }, 502, headers);
+        }
+      }
+
       if (url.pathname === "/api/chat" && request.method === "POST") {
         if (!env.AI || typeof env.AI.run !== "function") {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
