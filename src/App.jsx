@@ -181,6 +181,8 @@ export default function App() {
     setToken('');
     setPassword('');
     setProjects([]);
+    setChatMessages([]);
+    setChatError('');
     setActive('assistant');
   }
 
