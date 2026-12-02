@@ -25,7 +25,7 @@ async function verifyAccessJwt(request, env) {
     const claims = decodePart(encodedPayload);
     if (header.alg !== "RS256" || !header.kid) return false;
 
-    const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\\/\\//, "").replace(/\\/$/, "")}`;
+    const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
     const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     const now = Math.floor(Date.now() / 1000);
     if (claims.iss !== issuer || !audience.includes(env.ACCESS_AUD)) return false;
