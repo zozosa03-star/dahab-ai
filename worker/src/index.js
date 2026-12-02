@@ -96,75 +96,76 @@ function validTitle(value) {
 export default {
   async fetch(request, env) {
     try {
-    const url = new URL(request.url);
-    const headers = corsHeaders(request, env);
-
-    if (request.method === "OPTIONS") {
-      if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
-      return new Response(null, { status: 204, headers });
-    }
-
-    if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({
-        ok: true,
-        service: "dahab-ai-api",
-        status: "online",
-        databaseConfigured: Boolean(env.DB),
-        authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32)
-      }, 200, headers);
-    }
-
-    if (url.pathname === "/api/login" && request.method === "POST") {
-      if (!env.OWNER_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
-        return json({ error: "Authentication is not configured" }, 503, headers);
+      const url = new URL(request.url);
+      const headers = corsHeaders(request, env);
+  
+      if (request.method === "OPTIONS") {
+        if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
+        return new Response(null, { status: 204, headers });
       }
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
-      if (!body || typeof body.password !== "string" ||
-          !constantTimeEqual(body.password, env.OWNER_PASSWORD)) {
-        return json({ error: "كلمة المرور غير صحيحة" }, 401, headers);
+  
+      if (url.pathname === "/api/health" && request.method === "GET") {
+        return json({
+          ok: true,
+          service: "dahab-ai-api",
+          status: "online",
+          databaseConfigured: Boolean(env.DB),
+          authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32)
+        }, 200, headers);
       }
-      const token = await createSession(env.SESSION_SECRET);
-      return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
-    }
-
-    if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
-    if (!(await verifySession(request, env))) return json({ error: "Unauthorized" }, 401, headers);
-
-    if (url.pathname === "/api/me" && request.method === "GET") {
-      return json({ owner: true, app: "Dahab AI" }, 200, headers);
-    }
-
-    if (!env.DB) return json({ error: "Database is not configured yet" }, 503, headers);
-
-    if (url.pathname === "/api/projects" && request.method === "GET") {
-      const result = await env.DB.prepare(
-        "SELECT id, title, description, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT 100"
-      ).all();
-      return json({ projects: result.results ?? [] }, 200, headers);
-    }
-
-    if (url.pathname === "/api/projects" && request.method === "POST") {
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
-      if (!body || typeof body !== "object" || Array.isArray(body) || !validTitle(body.title)) {
-        return json({ error: "Title is required (maximum 100 characters)" }, 400, headers);
+  
+      if (url.pathname === "/api/login" && request.method === "POST") {
+        if (!env.OWNER_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
+          return json({ error: "Authentication is not configured" }, 503, headers);
+        }
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
+        if (!body || typeof body.password !== "string" ||
+            !constantTimeEqual(body.password, env.OWNER_PASSWORD)) {
+          return json({ error: "كلمة المرور غير صحيحة" }, 401, headers);
+        }
+        const token = await createSession(env.SESSION_SECRET);
+        return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
       }
-      const id = crypto.randomUUID();
-      const description = typeof body.description === "string" ? body.description.slice(0, 2000) : "";
-      await env.DB.prepare(
-        "INSERT INTO projects (id, title, description) VALUES (?, ?, ?)"
-      ).bind(id, body.title.trim(), description).run();
-      return json({ id, title: body.title.trim(), description }, 201, headers);
-    }
-
-    const projectMatch = url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})$/i);
-    if (projectMatch && request.method === "DELETE") {
-      const result = await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(projectMatch[1]).run();
-      return json({ deleted: (result.meta?.changes ?? 0) > 0 }, 200, headers);
-    }
-
-    return json({ error: "Not found" }, 404, headers);
+  
+      if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
+      if (!(await verifySession(request, env))) return json({ error: "Unauthorized" }, 401, headers);
+  
+      if (url.pathname === "/api/me" && request.method === "GET") {
+        return json({ owner: true, app: "Dahab AI" }, 200, headers);
+      }
+  
+      if (!env.DB) return json({ error: "Database is not configured yet" }, 503, headers);
+  
+      if (url.pathname === "/api/projects" && request.method === "GET") {
+        const result = await env.DB.prepare(
+          "SELECT id, title, description, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT 100"
+        ).all();
+        return json({ projects: result.results ?? [] }, 200, headers);
+      }
+  
+      if (url.pathname === "/api/projects" && request.method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
+        if (!body || typeof body !== "object" || Array.isArray(body) || !validTitle(body.title)) {
+          return json({ error: "Title is required (maximum 100 characters)" }, 400, headers);
+        }
+        const id = crypto.randomUUID();
+        const description = typeof body.description === "string" ? body.description.slice(0, 2000) : "";
+        await env.DB.prepare(
+          "INSERT INTO projects (id, title, description) VALUES (?, ?, ?)"
+        ).bind(id, body.title.trim(), description).run();
+        return json({ id, title: body.title.trim(), description }, 201, headers);
+      }
+  
+      const projectMatch = url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})$/i);
+      if (projectMatch && request.method === "DELETE") {
+        const result = await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(projectMatch[1]).run();
+        return json({ deleted: (result.meta?.changes ?? 0) > 0 }, 200, headers);
+      }
+  
+      return json({ error: "Not found" }, 404, headers);
+  
     } catch (error) {
       // Keep internal database/runtime details out of public responses.
       return json(
