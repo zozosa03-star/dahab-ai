@@ -19,6 +19,13 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [active, setActive] = useState('assistant');
   const [prompt, setPrompt] = useState('');
+  const [projects, setProjects] = useState([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [projectsError, setProjectsError] = useState('');
+  const [projectTitle, setProjectTitle] = useState('');
+  const [projectDescription, setProjectDescription] = useState('');
+  const [savingProject, setSavingProject] = useState(false);
+  const [projectNotice, setProjectNotice] = useState('');
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -44,6 +51,28 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    if (active !== 'projects' || !token) return;
+    loadProjects();
+  }, [active, token]);
+
+  async function loadProjects() {
+    setProjectsLoading(true);
+    setProjectsError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/projects`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر تحميل المشاريع');
+      setProjects(Array.isArray(data.projects) ? data.projects : []);
+    } catch (error) {
+      setProjectsError(error.message || 'تعذّر الاتصال بالخادم');
+    } finally {
+      setProjectsLoading(false);
+    }
+  }
+
   async function handleLogin(event) {
     event.preventDefault();
     setLoginError('');
@@ -66,16 +95,66 @@ export default function App() {
     }
   }
 
+  async function createProject(event) {
+    event.preventDefault();
+    if (!projectTitle.trim()) return;
+    setSavingProject(true);
+    setProjectsError('');
+    setProjectNotice('');
+    try {
+      const response = await fetch(`${API_BASE}/api/projects`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          title: projectTitle.trim(),
+          description: projectDescription.trim()
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر حفظ المشروع');
+      setProjectTitle('');
+      setProjectDescription('');
+      setProjectNotice('تم حفظ المشروع بنجاح');
+      await loadProjects();
+    } catch (error) {
+      setProjectsError(error.message || 'تعذّر حفظ المشروع');
+    } finally {
+      setSavingProject(false);
+    }
+  }
+
+  async function removeProject(id) {
+    if (!window.confirm('هل تريد حذف هذا المشروع؟')) return;
+    setProjectsError('');
+    setProjectNotice('');
+    try {
+      const response = await fetch(`${API_BASE}/api/projects/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok || !data.deleted) throw new Error(data.error || 'تعذّر حذف المشروع');
+      setProjects((items) => items.filter((item) => item.id !== id));
+      setProjectNotice('تم حذف المشروع');
+    } catch (error) {
+      setProjectsError(error.message || 'تعذّر حذف المشروع');
+    }
+  }
+
   function logout() {
     sessionStorage.removeItem('dahab_owner_session');
     setToken('');
     setPassword('');
+    setProjects([]);
     setActive('assistant');
   }
 
   function submitPrompt(event) {
     event.preventDefault();
-    // Real AI generation will be connected after choosing and configuring a provider.
+    // AI generation will be enabled after a provider is selected and securely configured.
   }
 
   if (checking) {
@@ -121,16 +200,37 @@ export default function App() {
               <div className="panel-heading"><div><span className="sparkle">✦</span><b>ابدأ محادثة جديدة</b></div><span className="model-tag">المساعد الذكي</span></div>
               <form className="prompt-box" onSubmit={submitPrompt}>
                 <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="اكتب فكرتك أو سؤالك هنا..." rows={4} />
-                <div className="prompt-actions"><span>سيتم تفعيل الاتصال بمحرك الذكاء الاصطناعي بعد إعداد الخادم</span><button type="submit" disabled={!prompt.trim()}>إرسال <span>←</span></button></div>
+                <div className="prompt-actions"><span>المحادثة الذكية قيد تجهيز ربط المحرك</span><button type="submit" disabled={!prompt.trim()}>إرسال <span>←</span></button></div>
               </form>
               <div className="quick-title">استكشف أدوات دهب AI</div>
               <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
+            </div>
+          ) : active === 'projects' ? (
+            <div className="projects-panel">
+              <form className="project-form" onSubmit={createProject}>
+                <h2>إنشاء مشروع جديد</h2>
+                <input value={projectTitle} onChange={(event) => setProjectTitle(event.target.value)} maxLength={100} placeholder="اسم المشروع" required />
+                <textarea value={projectDescription} onChange={(event) => setProjectDescription(event.target.value)} maxLength={2000} rows={3} placeholder="وصف مختصر للمشروع (اختياري)" />
+                <button type="submit" disabled={!projectTitle.trim() || savingProject}>{savingProject ? 'جارٍ الحفظ...' : 'حفظ المشروع'}</button>
+              </form>
+              {projectNotice && <div className="project-notice" role="status">{projectNotice}</div>}
+              {projectsError && <div className="login-error" role="alert">{projectsError}</div>}
+              <div className="projects-heading"><h2>مشاريعك المحفوظة</h2><button type="button" onClick={loadProjects} disabled={projectsLoading}>{projectsLoading ? 'جارٍ التحديث...' : 'تحديث'}</button></div>
+              {projectsLoading ? <p className="projects-empty">جارٍ تحميل المشاريع...</p> :
+                projects.length === 0 ? <p className="projects-empty">ما عندك مشاريع محفوظة حالياً. أنشئ أول مشروع من النموذج أعلاه.</p> :
+                <div className="projects-list">{projects.map((project) => (
+                  <article className="project-card" key={project.id}>
+                    <div><h3>{project.title}</h3><p>{project.description || 'لا يوجد وصف لهذا المشروع'}</p><small>{project.updated_at ? new Date(project.updated_at).toLocaleString('ar') : ''}</small></div>
+                    <button type="button" className="delete-project" onClick={() => removeProject(project.id)}>حذف</button>
+                  </article>
+                ))}</div>
+              }
             </div>
           ) : (
             <div className="feature-panel">
               <div className="feature-icon">{current.icon}</div>
               <h2>{current.title}</h2><p>{current.desc}</p>
-              <div className="setup-status"><span className="status-dot" /><div><b>بانتظار ربط المحرك</b><small>هذه المساحة جاهزة لدمج خدمة الذكاء الاصطناعي الحقيقية بشكل آمن عبر الخادم.</small></div></div>
+              <div className="setup-status"><span className="status-dot" /><div><b>بانتظار ربط المحرك</b><small>سنربط هذه الأداة بمحرك فعلي بعد إعداد مزود الخدمة ومفتاحه بشكل آمن على الخادم.</small></div></div>
               <button className="back-button" onClick={() => setActive('assistant')}>العودة للمساعد <span>←</span></button>
             </div>
           )}
