@@ -19,6 +19,9 @@ export default function App() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [active, setActive] = useState('assistant');
   const [prompt, setPrompt] = useState('');
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatError, setChatError] = useState('');
+  const [sendingMessage, setSendingMessage] = useState(false);
   const [projects, setProjects] = useState([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState('');
@@ -55,6 +58,35 @@ export default function App() {
     if (active !== 'projects' || !token) return;
     loadProjects();
   }, [active, token]);
+
+  async function sendMessage(event) {
+    event.preventDefault();
+    const content = prompt.trim();
+    if (!content || sendingMessage) return;
+
+    const nextMessages = [...chatMessages, { role: 'user', content }].slice(-12);
+    setChatMessages(nextMessages);
+    setPrompt('');
+    setChatError('');
+    setSendingMessage(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ messages: nextMessages })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على إجابة');
+      setChatMessages((items) => [...items, { role: 'assistant', content: data.reply }].slice(-12));
+    } catch (error) {
+      setChatError(error.message || 'تعذّر الاتصال بالمساعد');
+    } finally {
+      setSendingMessage(false);
+    }
+  }
 
   async function loadProjects() {
     setProjectsLoading(true);
@@ -192,11 +224,22 @@ export default function App() {
           </div>
           {active === 'assistant' ? (
             <div className="assistant-panel">
-              <div className="panel-heading"><div><span className="sparkle">✦</span><b>ابدأ محادثة جديدة</b></div><span className="model-tag">المساعد الذكي</span></div>
-              <div className="prompt-box">
-                <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="اكتب فكرتك أو سؤالك هنا..." rows={4} aria-label="رسالتك للمساعد الذكي" />
-                <div className="prompt-actions"><span>المساعد غير مفعّل بعد — لم يتم ربط مزوّد ذكاء اصطناعي بالخادم.</span><button type="button" disabled title="سيُفعّل الإرسال بعد ربط محرك ذكاء اصطناعي فعلي">غير متاح حالياً</button></div>
-              </div>
+              <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك مع دهب AI</b></div><span className="model-tag">Workers AI · Gemma 4</span></div>
+              {chatMessages.length > 0 && (
+                <div className="chat-messages" aria-live="polite">
+                  {chatMessages.map((message, index) => (
+                    <article className={message.role === 'user' ? 'chat-message user-message' : 'chat-message assistant-message'} key={index}>
+                      <b>{message.role === 'user' ? 'أنت' : 'دهب AI'}</b>
+                      <p>{message.content}</p>
+                    </article>
+                  ))}
+                </div>
+              )}
+              <form className="prompt-box" onSubmit={sendMessage}>
+                <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="اكتب سؤالك أو فكرتك هنا..." rows={4} aria-label="رسالتك للمساعد الذكي" maxLength={4000} />
+                {chatError && <div className="chat-error" role="alert">{chatError}</div>}
+                <div className="prompt-actions"><span>{sendingMessage ? 'دهب AI يفكر الآن...' : 'محادثة خاصة — تُرسل بأمان إلى خادم دهب AI.'}</span><button type="submit" disabled={!prompt.trim() || sendingMessage}>{sendingMessage ? 'جارٍ التفكير...' : 'إرسال ✦'}</button></div>
+              </form>
               <div className="quick-title">استكشف أدوات دهب AI</div>
               <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
             </div>
