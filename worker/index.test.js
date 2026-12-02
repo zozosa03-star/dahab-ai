@@ -269,7 +269,7 @@ test('owner can generate code through the configured AI model', async () => {
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.equal(data.executed, false);
-  assert.match(data.code, /console\\.log/);
+  assert.match(data.code, /console\.log/);
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'اكتب برنامج hello world');
 });
