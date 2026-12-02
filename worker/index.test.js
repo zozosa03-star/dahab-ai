@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+const { default: worker } = await import('./src/index.js');
+const ORIGIN = 'https://dahab-ai.zozosa03.workers.dev';
+
+function makeDb() {
+  const projects = new Map();
+  return {
+    projects,
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async all() {
+          return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
+        },
+        async run() {
+          if (sql.startsWith('INSERT INTO projects')) {
+            const [id, title, description] = values;
+            const now = new Date().toISOString();
+            projects.set(id, { id, title, description, created_at: now, updated_at: now });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith('DELETE FROM projects')) {
+            return { meta: { changes: projects.delete(values[0]) ? 1 : 0 } };
+          }
+          throw new Error('Unexpected SQL in test: ' + sql);
+        }
+      };
+    }
+  };
+}
+
+function makeEnv() {
+  return {
+    OWNER_PASSWORD: 'test-owner-password',
+    SESSION_SECRET: 'test-session-secret-that-is-at-least-32-characters-long',
+    APP_ORIGIN: ORIGIN,
+    DB: makeDb()
+  };
+}
+
+function request(path, { method = 'GET', body, token, origin = ORIGIN } = {}) {
+  const headers = {};
+  if (origin) headers.origin = origin;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (token) headers.authorization = `Bearer ${token}`;
+  return new Request(`https://api.example.test${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+async function login(env) {
+  const response = await worker.fetch(request('/api/login', {
+    method: 'POST',
+    body: { password: env.OWNER_PASSWORD }
+  }), env);
+  assert.equal(response.status, 200);
+  return (await response.json()).token;
+}
+
+test('health endpoint responds without an owner session', async () => {
+  const response = await worker.fetch(request('/api/health'), makeEnv());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true, service: 'dahab-ai-api', status: 'ready'
+  });
+});
+
+test('login rejects an incorrect password and issues a session for the owner', async () => {
+  const env = makeEnv();
+  const rejected = await worker.fetch(request('/api/login', {
+    method: 'POST', body: { password: 'wrong-password' }
+  }), env);
+  assert.equal(rejected.status, 401);
+
+  const token = await login(env);
+  const me = await worker.fetch(request('/api/me', { token }), env);
+  assert.equal(me.status, 200);
+  assert.deepEqual(await me.json(), { owner: true, app: 'Dahab AI' });
+});
+
+test('protected endpoints reject missing or invalid sessions', async () => {
+  const env = makeEnv();
+  const missing = await worker.fetch(request('/api/projects'), env);
+  assert.equal(missing.status, 401);
+  const invalid = await worker.fetch(request('/api/projects', { token: 'not-a-session' }), env);
+  assert.equal(invalid.status, 401);
+});
+
+test('owner can create, list and delete a project', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/projects', {
+    method: 'POST', token, body: { title: 'مشروعي', description: 'اختبار حفظ' }
+  }), env);
+  assert.equal(created.status, 201);
+  const project = await created.json();
+  assert.equal(project.title, 'مشروعي');
+
+  const listed = await worker.fetch(request('/api/projects', { token }), env);
+  assert.equal(listed.status, 200);
+  assert.equal((await listed.json()).projects.length, 1);
+
+  const deleted = await worker.fetch(request(`/api/projects/${project.id}`, {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { deleted: true });
+});
+
+test('project creation validates title and CORS rejects an unapproved origin', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const invalid = await worker.fetch(request('/api/projects', {
+    method: 'POST', token, body: { title: '   ' }
+  }), env);
+  assert.equal(invalid.status, 400);
+
+  const preflight = await worker.fetch(request('/api/projects', {
+    method: 'OPTIONS', origin: 'https://untrusted.example'
+  }), env);
+  assert.equal(preflight.status, 403);
+});
