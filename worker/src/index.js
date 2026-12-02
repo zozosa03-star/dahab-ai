@@ -105,7 +105,13 @@ export default {
     }
 
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({\n        ok: true,\n        service: "dahab-ai-api",\n        status: "online",\n        databaseConfigured: Boolean(env.DB),\n        authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32)\n      }, 200, headers);
+      return json({
+        ok: true,
+        service: "dahab-ai-api",
+        status: "online",
+        databaseConfigured: Boolean(env.DB),
+        authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32)
+      }, 200, headers);
     }
 
     if (url.pathname === "/api/login" && request.method === "POST") {
