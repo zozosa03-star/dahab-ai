@@ -1,0 +1,30 @@
+name: Self-heal CI
+
+on:
+  workflow_run:
+    workflows: ["Verify Dahab AI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-failed-checks-once:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retry failed verification jobs once
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runId = context.payload.workflow_run.id;
+            core.notice(`Verification run ${runId} failed. Retrying failed jobs once.`);
+            await github.rest.actions.reRunFailedJobs({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: runId
+            });
