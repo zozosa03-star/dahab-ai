@@ -316,7 +316,7 @@ export default function BrowserWorkspace() {
   async function createBrowserEntry(kind) {
     const pod = podRef.current;
     const name = newEntryName.trim().normalize('NFKC');
-    const basePath = browsePath.replace(/\\/+$/, '') || '/';
+    const basePath = browsePath.replace(/\/+$/, '') || '/';
     if (!pod || status !== 'ready') {
       setFileListNotice('شغّل بيئة البرمجة أولاً.');
       return;
@@ -326,7 +326,7 @@ export default function BrowserWorkspace() {
       return;
     }
     if (!name || name.length > 100 || name === '.' || name === '..' || name.includes('..') ||
-        /[\\/\\\\\\x00-\\x1f\\x7f]/.test(name)) {
+        /[\/\\\x00-\x1f\x7f]/.test(name)) {
       setFileListNotice('اكتب اسماً صالحاً حتى 100 محرف، دون / أو \\ أو نقطتين متتاليتين.');
       return;
     }
@@ -358,7 +358,7 @@ export default function BrowserWorkspace() {
       const process = await pod.run('node', ['-e', script, targetPath, kind], { terminal, echo: false });
       const exitCode = await process;
       const output = fileListOutputRef.current;
-      const errorLine = output.split(/\\r?\\n/).find(line => line.includes('DAHAB_CREATE_ERROR:'));
+      const errorLine = output.split(/\r?\n/).find(line => line.includes('DAHAB_CREATE_ERROR:'));
       const successLine = output.split(/\\r?\\n/).find(line => line.includes('DAHAB_CREATE_OK:'));
       if (exitCode !== 0 || !successLine) {
         let detail = {};
