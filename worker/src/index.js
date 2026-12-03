@@ -200,7 +200,7 @@ export default {
         return json({ jobs: result.results ?? [] }, 200, headers);
       }
 
-      const selfHealJobMatch = url.pathname.match(/^\\/api\\/self-heal\\/jobs\\/([0-9a-f-]{36})$/i);
+      const selfHealJobMatch = url.pathname.match(/^\/api\/self-heal\/jobs\/([0-9a-f-]{36})$/i);
       if (selfHealJobMatch && request.method === "GET") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const job = await env.DB.prepare(
