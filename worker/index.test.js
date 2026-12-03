@@ -413,3 +413,41 @@ test('self-heal planner rejects protected paths and destructive proposals', asyn
     assert.equal(response.status, 422);
   }
 });
+
+
+test('self-heal planner blocks hidden config, root auth files, and malformed paths', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const unsafeChanges = [
+    { path: '.github/dependabot.yml', action: 'modify', rationale: 'protected', patch: 'change config' },
+    { path: 'src/auth.js', action: 'modify', rationale: 'protected', patch: 'change auth' },
+    { path: ' secrets.txt', action: 'modify', rationale: 'bad path', patch: 'change file' }
+  ];
+  for (const change of unsafeChanges) {
+    env.AI = {
+      async run() {
+        return { response: JSON.stringify({ summary: 'Unsafe', findings: [], changes: [change] }) };
+      }
+    };
+    const response = await worker.fetch(request('/api/self-heal/plan', {
+      method: 'POST', token, body: { report: 'A reported failure' }
+    }), env);
+    assert.equal(response.status, 422);
+  }
+});
+
+test('self-heal planner rejects oversized or malformed plan metadata', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = {
+    async run() {
+      return { response: JSON.stringify({
+        summary: 'x'.repeat(501), findings: [], changes: []
+      }) };
+    }
+  };
+  const response = await worker.fetch(request('/api/self-heal/plan', {
+    method: 'POST', token, body: { report: 'A reported failure' }
+  }), env);
+  assert.equal(response.status, 502);
+});
