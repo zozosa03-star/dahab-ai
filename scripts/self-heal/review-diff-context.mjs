@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
+import { TextDecoder } from 'node:util';
 import path from 'node:path';
 import { validatePlanUnifiedDiffs } from './validate-plan-diff.mjs';
 
@@ -39,27 +40,57 @@ function extractHunks(patch) {
     if (!header) return { ok: false, reason: 'malformed_hunk_header' };
     const oldStart = Number(header[1]);
     const oldCount = header[2] === undefined ? 1 : Number(header[2]);
+    const newCount = header[4] === undefined ? 1 : Number(header[4]);
     index++;
     const oldLines = [];
+    let previousKind = null;
+    let previousOldIndex = -1;
+    let oldNoNewlineIndex = -1;
+    let seenOld = 0;
+    let seenNew = 0;
+
     while (index < lines.length && !lines[index].startsWith('@@ ')) {
       const line = lines[index];
       if (line === '\\ No newline at end of file') {
+        if (!previousKind || (previousKind !== 'context' && previousKind !== 'delete') || oldNoNewlineIndex !== -1) {
+          return { ok: false, reason: 'invalid_no_newline_marker' };
+        }
+        oldNoNewlineIndex = previousOldIndex;
+        previousKind = null;
         index++;
         continue;
       }
-      if (line.startsWith(' ') || line.startsWith('-')) oldLines.push(line.slice(1));
+      if (line.startsWith(' ') || line.startsWith('-')) {
+        oldLines.push(line.slice(1));
+        seenOld++;
+        previousOldIndex = oldLines.length - 1;
+        previousKind = line.startsWith(' ') ? 'context' : 'delete';
+      } else if (line.startsWith('+')) {
+        seenNew++;
+        previousOldIndex = -1;
+        previousKind = 'add';
+      } else {
+        return { ok: false, reason: 'invalid_hunk_line' };
+      }
+      if (seenOld > oldCount || seenNew > newCount) return { ok: false, reason: 'hunk_line_count_mismatch' };
       index++;
     }
-    hunks.push({ oldStart, oldCount, oldLines });
+    if (seenOld !== oldCount || seenNew !== newCount) {
+      return { ok: false, reason: 'hunk_line_count_mismatch' };
+    }
+    hunks.push({ oldStart, oldCount, oldLines, oldNoNewlineIndex });
   }
   return { ok: true, hunks };
 }
 
 function comparePatchToBaseline(patch, baseline) {
+  if (baseline.includes('\r')) return { ok: false, reason: 'crlf_or_carriage_return_not_supported' };
   const parsed = extractHunks(patch);
   if (!parsed.ok) return parsed;
+
+  const hasFinalNewline = baseline.endsWith('\n');
   const sourceLines = baseline === '' ? [] : baseline.split('\n');
-  if (sourceLines.length && sourceLines.at(-1) === '') sourceLines.pop();
+  if (hasFinalNewline) sourceLines.pop();
   let previousEnd = 0;
 
   for (const [hunkIndex, hunk] of parsed.hunks.entries()) {
@@ -72,9 +103,7 @@ function comparePatchToBaseline(patch, baseline) {
       return { ok: false, reason: 'hunk_source_count_mismatch', hunk: hunkIndex + 1 };
     }
     for (let offset = 0; offset < hunk.oldLines.length; offset++) {
-      const expected = sourceLines[start + offset];
-      const actual = hunk.oldLines[offset];
-      if (expected !== actual) {
+      if (sourceLines[start + offset] !== hunk.oldLines[offset]) {
         return {
           ok: false,
           reason: 'context_mismatch',
@@ -82,6 +111,16 @@ function comparePatchToBaseline(patch, baseline) {
           sourceLine: start + offset + 1
         };
       }
+    }
+
+    const reachesEof = hunk.oldCount > 0 && start + hunk.oldCount === sourceLines.length;
+    if (hunk.oldNoNewlineIndex !== -1) {
+      if (!reachesEof || hasFinalNewline ||
+          hunk.oldNoNewlineIndex !== hunk.oldLines.length - 1) {
+        return { ok: false, reason: 'no_newline_marker_mismatch', hunk: hunkIndex + 1 };
+      }
+    } else if (reachesEof && !hasFinalNewline) {
+      return { ok: false, reason: 'missing_no_newline_marker', hunk: hunkIndex + 1 };
     }
     previousEnd = start + hunk.oldCount;
   }
@@ -137,7 +176,16 @@ export async function reviewDiffContext(plan, { root = process.cwd() } = {}) {
           comparisons.push({ path: change.path, action: change.action, matchesContext: false, reason: 'binary_target_not_supported' });
           continue;
         }
-        baseline = contents.toString('utf8');
+        if (contents.includes(0x0d)) {
+          comparisons.push({ path: change.path, action: change.action, matchesContext: false, reason: 'crlf_or_carriage_return_not_supported' });
+          continue;
+        }
+        try {
+          baseline = new TextDecoder('utf-8', { fatal: true }).decode(contents);
+        } catch {
+          comparisons.push({ path: change.path, action: change.action, matchesContext: false, reason: 'invalid_utf8_target' });
+          continue;
+        }
         currentSha256 = createHash('sha256').update(contents).digest('hex');
       } catch {
         comparisons.push({ path: change.path, action: change.action, matchesContext: false, reason: 'file_read_failed' });
