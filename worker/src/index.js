@@ -442,6 +442,55 @@ export default {
         }
       }
   
+
+      // Persistent, per-project memory files. Only the six known Markdown files are writable.
+      const memoryFileNames = ["PROJECT_MEMORY.md", "PROGRESS.md", "DECISIONS.md", "ARCHITECTURE.md", "CHANGELOG.md", "TODO.md"];
+      const memoryMatch = url.pathname.match(/^\\/api\\/projects\\/([0-9a-f-]{36})\\/memory(?:\\/([^/]+))?$/i);
+      if (memoryMatch && (request.method === "GET" || request.method === "PUT")) {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const projectId = memoryMatch[1];
+        const project = await env.DB.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first();
+        if (!project) return json({ error: "المشروع غير موجود." }, 404, headers);
+        if (request.method === "GET" && !memoryMatch[2]) {
+          const defaults = {
+            "PROJECT_MEMORY.md": "# ذاكرة المشروع\\n\\nالهدف:\\n\\nالمتطلبات الأساسية:\\n\\nملاحظات مهمة:\\n",
+            "PROGRESS.md": "# التقدم\\n\\nآخر مرحلة:\\n\\nما تم إنجازه:\\n\\nالخطوة التالية:\\n",
+            "DECISIONS.md": "# القرارات\\n\\nسجّل هنا القرارات التي وافق عليها المالك وأسبابها.\\n",
+            "ARCHITECTURE.md": "# البنية التقنية\\n\\nالواجهة:\\n\\nالخادم:\\n\\nقاعدة البيانات:\\n\\nالتكاملات:\\n",
+            "CHANGELOG.md": "# سجل التغييرات\\n\\n",
+            "TODO.md": "# المهام القادمة\\n\\n- [ ] تحديد أول مهمة\\n"
+          };
+          for (const [name, content] of Object.entries(defaults)) {
+            await env.DB.prepare("INSERT OR IGNORE INTO project_memory_files (project_id, file_name, content) VALUES (?, ?, ?)")
+              .bind(projectId, name, content).run();
+          }
+          const result = await env.DB.prepare("SELECT file_name AS name, content, updated_at FROM project_memory_files WHERE project_id = ? ORDER BY file_name")
+            .bind(projectId).all();
+          return json({ projectId, files: result.results ?? [] }, 200, headers);
+        }
+        if (request.method === "PUT" && memoryMatch[2]) {
+          let fileName;
+          try { fileName = decodeURIComponent(memoryMatch[2]); } catch {
+            return json({ error: "اسم ملف الذاكرة غير صالح." }, 400, headers);
+          }
+          if (!memoryFileNames.includes(fileName)) return json({ error: "هذا الملف غير مسموح ضمن ملفات ذاكرة المشروع." }, 400, headers);
+          let body;
+          try {
+            const raw = await request.text();
+            if (raw.length > 24000) return json({ error: "حجم ملف الذاكرة أكبر من الحد المسموح." }, 413, headers);
+            body = JSON.parse(raw);
+          } catch { return json({ error: "صيغة الطلب غير صالحة." }, 400, headers); }
+          if (!body || typeof body.content !== "string" || body.content.length > 20000) {
+            return json({ error: "محتوى الملف يجب أن يكون نصاً لا يتجاوز 20000 حرف." }, 400, headers);
+          }
+          await env.DB.prepare("INSERT INTO project_memory_files (project_id, file_name, content, updated_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT(project_id, file_name) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at")
+            .bind(projectId, fileName, body.content).run();
+          const saved = await env.DB.prepare("SELECT file_name AS name, content, updated_at FROM project_memory_files WHERE project_id = ? AND file_name = ?")
+            .bind(projectId, fileName).first();
+          return json({ saved: true, ...saved }, 200, headers);
+        }
+      }
+
       if (!env.DB) return json({ error: "Database is not configured yet" }, 503, headers);
   
       if (url.pathname === "/api/projects" && request.method === "GET") {
