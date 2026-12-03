@@ -3,7 +3,7 @@
 الأمر `npm run review:self-heal-diff < repair-plan.json` يفحص الخطة أولاً، ثم يقارن كل أسطر السياق والحذف في مقاطع unified diff مع الملف الموجود في نسخة العمل الحالية.
 
 يمكن تمرير مسار نسخة العمل كوسيط اختياري:
-`npm run review:self-heal-diff -- < repair-plan.json /path/to/checkout`
+`npm run review:self-heal-diff -- /path/to/checkout < repair-plan.json`
 
 ## ما الذي يتحقق منه؟
 
