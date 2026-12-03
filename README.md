@@ -74,3 +74,8 @@ npx wrangler deploy
 ## تجهيز الوسائط على خدمات مجانية
 
 راجع [خطة مسار الوسائط المجاني والخاص](docs/free-media-pipeline.md) لمعرفة بنية التخزين والوظائف وحدود ZeroGPU وخطوات التفعيل. هذه الخطة لا تعني أن توليد الفيديو منشور أو متاح بعد؛ يلزم إعداد R2 ومحرك فيديو خاص واختباره فعلياً.
+
+
+## تطبيق Android الأصلي
+
+يوجد الآن مشروع Android أصلي مبني بـ Kotlin وJetpack Compose داخل `android-native/`. راجع `docs/android-native.md` للبناء محلياً، ويتولى GitHub Actions بناء APK تجريبي ورفعه كـ Artifact باسم `dahab-ai-kotlin-compose-debug`.
