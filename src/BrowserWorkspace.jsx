@@ -21,6 +21,11 @@ export default function BrowserWorkspace() {
   const [browserFiles, setBrowserFiles] = useState([]);
   const [fileListLoading, setFileListLoading] = useState(false);
   const [fileListNotice, setFileListNotice] = useState('');
+  const [editPath, setEditPath] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editNotice, setEditNotice] = useState('');
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [status, setStatus] = useState('idle');
@@ -229,6 +234,81 @@ export default function BrowserWorkspace() {
     }
   }
 
+  async function openTextFile(item) {
+    const pod = podRef.current;
+    const extension = item.name.toLowerCase().split('.').pop();
+    const textExtensions = new Set(['js','jsx','ts','tsx','json','md','txt','css','html','htm','xml','yml','yaml','toml','sh','py','rs','c','h','cpp','java','go','sql','csv','svg','env','ini','conf']);
+    const isDotEnv = item.name === '.env' || item.name.startsWith('.env.');
+    if (!textExtensions.has(extension) && !isDotEnv) {
+      setEditNotice('هذا النوع غير معروف كملف نصي؛ اختر ملف كود أو نص لتجنب فتح ملف ثنائي بترميز خاطئ.');
+      return;
+    }
+    if (item.size === null || item.size > 1024 * 1024) {
+      setEditNotice('المحرر يدعم حالياً الملفات النصية حتى 1 ميغابايت.');
+      return;
+    }
+    if (!pod || status !== 'ready') return;
+    setEditLoading(true);
+    setEditNotice('جارٍ فتح الملف…');
+    try {
+      const file = await pod.openFile(item.path, 'utf-8');
+      let content;
+      try { content = await file.read(Math.max(item.size, 1)); }
+      finally { await file.close(); }
+      setEditPath(item.path);
+      setEditContent(content);
+      setEditNotice('تم فتح الملف. التعديلات لا تُحفظ إلا عند الضغط على زر الحفظ.');
+    } catch (cause) {
+      setEditNotice(cause?.message || 'تعذّر فتح الملف النصي.');
+    } finally {
+      setEditLoading(false);
+    }
+  }
+
+  async function saveTextFile() {
+    const pod = podRef.current;
+    if (!pod || status !== 'ready' || !editPath.startsWith('/home/user/')) {
+      setEditNotice('لا يمكن حفظ هذا المسار خارج مجلد المستخدم.');
+      return;
+    }
+    const encoded = new TextEncoder().encode(editContent);
+    if (encoded.byteLength > 1024 * 1024) {
+      setEditNotice('حجم النص بعد التعديل يتجاوز حد المحرر البالغ 1 ميغابايت.');
+      return;
+    }
+    setEditSaving(true);
+    setEditNotice('جارٍ حفظ التعديلات بأمان…');
+    const tempPath = editPath + '.dahab-tmp-' + Date.now();
+    let tempFile;
+    try {
+      tempFile = await pod.createFile(tempPath, 'utf-8');
+      await tempFile.write(editContent);
+      await tempFile.close();
+      tempFile = null;
+      const terminal = fileListTerminalRef.current || await pod.createCustomTerminal({
+        cols: 100,
+        rows: 8,
+        onOutput: (buffer) => {
+          if (fileListOutputRef.current.length < 256 * 1024) {
+            fileListOutputRef.current += fileListDecoderRef.current.decode(buffer, { stream: true });
+          }
+        },
+      });
+      fileListTerminalRef.current = terminal;
+      const renameScript = "const fs = require('node:fs/promises'); fs.rename(process.argv[1], process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });";
+      const process = await pod.run('node', ['-e', renameScript, tempPath, editPath], { terminal, echo: false });
+      const exitCode = await process;
+      if (exitCode !== 0) throw new Error('فشل استبدال الملف الأصلي؛ بقيت نسخته الأصلية دون تغيير.');
+      setEditNotice('تم حفظ الملف بنجاح داخل بيئة البرمجة.');
+      await refreshFileList(browsePath);
+    } catch (cause) {
+      try { await tempFile?.close(); } catch {}
+      setEditNotice(cause?.message || 'تعذّر حفظ الملف.');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   function openFileFolder(path) {
     setBrowsePath(path);
     refreshFileList(path);
@@ -272,8 +352,19 @@ export default function BrowserWorkspace() {
             <button type="button" className="browser-file-name" dir="auto" onClick={() => item.type === 'directory' ? openFileFolder(item.path) : setExportPath(item.path)} title={item.path}>{item.name}</button>
             <small>{item.type === 'directory' ? 'مجلد' : item.type === 'file' ? (item.size === null ? 'ملف' : formatFileSize(item.size)) : 'عنصر'}</small>
             {item.type === 'file' && <button type="button" className="browser-file-select" onClick={() => { setExportPath(item.path); setExportNotice('تم اختيار الملف للتصدير.'); }}>اختيار</button>}
+            {item.type === 'file' && <button type="button" className="browser-file-edit" onClick={() => openTextFile(item)} disabled={editLoading}>تحرير</button>}
           </div>)}
         </div>
+        {editNotice && <div className="browser-file-list-notice" role="status">{editNotice}</div>}
+        {editPath && <div className="browser-code-editor">
+          <div className="browser-code-editor-head"><b>محرر الملفات</b><small dir="ltr">{editPath}</small></div>
+          <textarea value={editContent} onChange={(event) => setEditContent(event.target.value)} spellCheck={false} autoCapitalize="off" autoCorrect="off" dir="ltr" aria-label="محتوى الملف النصي" />
+          <div className="browser-code-editor-actions">
+            <button type="button" onClick={saveTextFile} disabled={editSaving || editLoading}>{editSaving ? 'جارٍ الحفظ…' : 'حفظ التعديلات'}</button>
+            <button type="button" onClick={() => { setEditPath(''); setEditContent(''); setEditNotice(''); }} disabled={editSaving}>إغلاق المحرر</button>
+          </div>
+          <small>يدعم الملفات النصية حتى 1 ميغابايت. يُحفظ الملف الأصلي بعد تجهيز نسخة مؤقتة واستبداله بنجاح.</small>
+        </div>}
         <small className="browser-file-browser-help">اضغط على اسم المجلد لفتحه، أو اختر الملف ليُملأ مسار التصدير. التصفح للقراءة فقط ولا يعدّل ملفاتك.</small>
       </div>}
       {status !== 'ready' && <button type="button" onClick={startWorkspace} disabled={status === 'booting'}>{status === 'booting' ? 'جارٍ تجهيز البيئة...' : 'تشغيل الطرفية الحقيقية'}</button>}

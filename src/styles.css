@@ -117,3 +117,17 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .browser-file-select{padding:5px 7px!important;font-size:8px!important}
 .browser-file-list-notice{padding:8px 10px;border:1px solid #4b402b;border-radius:7px;color:#d8c38e;font-size:9px;line-height:1.7}
 @media(max-width:520px){.browser-file-browser{padding:10px}.browser-file-browser-actions button{flex:1}.browser-file-row{gap:6px;padding:6px}.browser-file-row>small{font-size:7px}.browser-file-select{padding:5px!important}}
+
+
+.browser-file-edit{padding:5px 7px!important;border:1px solid #80632d!important;background:#211b10!important;color:#e8d4a5!important;font-size:8px!important}
+.browser-code-editor{display:grid;gap:8px;padding:11px;border:1px solid #80632d;border-radius:9px;background:#100f0c}
+.browser-code-editor-head{display:grid;gap:5px}
+.browser-code-editor-head b{font-size:10px;color:#e8d4a5}
+.browser-code-editor-head small{font-size:8px;color:#958b78;overflow-wrap:anywhere}
+.browser-code-editor textarea{width:100%;min-height:240px;max-height:60vh;resize:vertical;padding:11px;border:1px solid #393326;border-radius:8px;background:#080a09;color:#e8e1d4;font:11px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2}
+.browser-code-editor textarea:focus{outline:none;border-color:#c9a45b}
+.browser-code-editor-actions{display:flex;gap:7px;flex-wrap:wrap}
+.browser-code-editor-actions button{padding:8px 12px;font-size:9px}
+.browser-code-editor-actions button+button{border:1px solid #51432a;background:#17140e;color:#d9c28e}
+.browser-code-editor>small{font-size:8px;line-height:1.7;color:#898273}
+@media(max-width:520px){.browser-code-editor textarea{min-height:200px;font-size:10px}.browser-file-edit{padding:5px!important}}
