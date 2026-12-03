@@ -161,6 +161,26 @@ test('approved CORS preflight returns the required headers', async () => {
   assert.match(response.headers.get('access-control-allow-headers') || '', /authorization/i);
 });
 
+test('CORS accepts APP_ORIGIN with a harmless trailing slash', async () => {
+  const env = makeEnv();
+  env.APP_ORIGIN = ORIGIN + '/';
+
+  const preflight = await worker.fetch(request('/api/login', {
+    method: 'OPTIONS',
+    origin: ORIGIN
+  }), env);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), ORIGIN);
+
+  const response = await worker.fetch(request('/api/login', {
+    method: 'POST',
+    origin: ORIGIN,
+    body: { password: env.OWNER_PASSWORD }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
+});
+
 test('database failures return a safe JSON error without leaking internals', async () => {
   const env = makeEnv();
   const token = await login(env);
