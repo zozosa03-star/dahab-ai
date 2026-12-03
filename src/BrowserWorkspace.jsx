@@ -26,13 +26,10 @@ export default function BrowserWorkspace() {
       // awaiting it would wait until the owner exits bash.
       const shellProcess = pod.run('bash', [], { terminal });
       setStatus('ready');
-      void shellProcess.then((exitCode) => {
+      void shellProcess.then(() => {
         if (podRef.current !== pod) return;
         podRef.current = null;
         setStatus('stopped');
-        if (exitCode !== 0) {
-          setError(`انتهت جلسة الطرفية برمز خروج ${exitCode}.`);
-        }
       }).catch((cause) => {
         if (podRef.current !== pod) return;
         podRef.current = null;
