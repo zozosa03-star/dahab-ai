@@ -80,7 +80,9 @@ export default function BrowserWorkspace() {
         const source = selected[index];
         const safeName = source.name
           .normalize('NFKC')
-          .replace(/[\\\\/\\u0000-\\u001f]/g, '_')
+          .replaceAll('/', '_')
+          .replaceAll('\\\\', '_')
+          .replace(/[\\x00-\\x1f]/g, '_')
           .replace(/^\\.+$/, 'file')
           .slice(0, 140) || 'file';
         const targetPath = `/home/user/imports/${Date.now()}-${index}-${safeName}`;
