@@ -86,7 +86,7 @@ export default function BrowserWorkspace() {
           .replaceAll('/', '_')
           .replaceAll('\\', '_')
           .replace(/[\x00-\x1f]/g, '_')
-          .replace(/^\\.+$/, 'file')
+          .replace(/^\.+$/, 'file')
           .slice(0, 140) || 'file';
         const targetPath = `/home/user/imports/${Date.now()}-${index}-${safeName}`;
         const target = await pod.createFile(targetPath, 'binary');
@@ -126,9 +126,6 @@ export default function BrowserWorkspace() {
       const bytes = await file.read(40 * 1024 * 1024 + 1);
       if (bytes.byteLength > 40 * 1024 * 1024) {
         throw new Error('حجم الملف أكبر من حد التصدير البالغ 40 ميغابايت.');
-      }
-      if (bytes.byteLength === 0) {
-        throw new Error('الملف فارغ أو لا يحتوي على بيانات قابلة للتصدير.');
       }
       const name = path.slice(path.lastIndexOf('/') + 1).replaceAll('\\', '_').replaceAll('\0', '_') || 'dahab-export.bin';
       const blob = new Blob([bytes], { type: 'application/octet-stream' });
