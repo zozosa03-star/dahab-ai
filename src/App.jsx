@@ -37,6 +37,7 @@ export default function App() {
   const [generatingCode, setGeneratingCode] = useState(false);
   const [codeActivity, setCodeActivity] = useState([]);
   const [repairReport, setRepairReport] = useState('');
+  const [repairContext, setRepairContext] = useState('');
   const [repairPlan, setRepairPlan] = useState(null);
   const [repairError, setRepairError] = useState('');
   const [planningRepair, setPlanningRepair] = useState(false);
@@ -143,7 +144,7 @@ export default function App() {
           'content-type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ report })
+        body: JSON.stringify({ report, context: repairContext })
       });
       const data = await response.json();
       if (!response.ok || !data.plan) throw new Error(data.error || 'تعذّر إعداد خطة الإصلاح');
@@ -350,6 +351,9 @@ export default function App() {
               <p>أرسل تقرير الخطأ أو سجل الفشل، وسيحلله دهب AI ويقترح خطة تغييرات آمنة للمراجعة.</p>
               <form className="code-form" onSubmit={createRepairPlan}>
                 <textarea value={repairReport} onChange={(event) => setRepairReport(event.target.value)} maxLength={8000} rows={7} placeholder="الصق رسالة الخطأ أو وصف المشكلة هنا..." aria-label="تقرير الخطأ" required />
+                <label htmlFor="repair-context">مقتطفات الملفات المرتبطة (اختياري — بحد أقصى 6000 حرف)</label>
+                <textarea id="repair-context" value={repairContext} onChange={(event) => setRepairContext(event.target.value)} maxLength={6000} rows={6} placeholder={"الصق مقتطفات نصية مع مسار كل ملف، مثال:\nFILE: src/example.js\n...محتوى المقتطف..."} aria-label="مقتطفات الملفات المرتبطة" />
+                <small>لا تلصق كلمات مرور أو مفاتيح أو بيانات خاصة. المقتطفات تُرسل إلى محرك الذكاء الاصطناعي كبيانات غير موثوقة، وقد تكون غير كاملة.</small>
                 {repairError && <div className="chat-error" role="alert">{repairError}</div>}
                 <button type="submit" disabled={!repairReport.trim() || planningRepair}>{planningRepair ? 'جارٍ تحليل الخطأ...' : 'حلّل وأنشئ خطة إصلاح ✦'}</button>
               </form>
