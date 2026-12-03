@@ -3,11 +3,13 @@ import React, { useRef, useState } from 'react';
 export default function BrowserWorkspace() {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
+  const bootingRef = useRef(false);
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
 
   async function startWorkspace() {
-    if (podRef.current || status === 'booting') return;
+    if (podRef.current || bootingRef.current) return;
+    bootingRef.current = true;
     setStatus('booting');
     setError('');
     terminalHost.current?.replaceChildren();
@@ -32,6 +34,7 @@ export default function BrowserWorkspace() {
       // run() returns a thenable Process. Do not await an interactive shell here:
       // awaiting it would wait until the owner exits bash.
       const shellProcess = pod.run('bash', [], { terminal });
+      bootingRef.current = false;
       setStatus('ready');
       void shellProcess.then(() => {
         if (podRef.current !== pod) return;
@@ -45,6 +48,7 @@ export default function BrowserWorkspace() {
       });
     } catch (cause) {
       podRef.current = null;
+      bootingRef.current = false;
       setError(cause?.message || 'تعذّر تشغيل بيئة البرمجة على هذا المتصفح.');
       setStatus('error');
     }
