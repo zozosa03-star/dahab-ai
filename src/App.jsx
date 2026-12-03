@@ -157,7 +157,11 @@ export default function App() {
       setToken(data.token);
       setPassword('');
     } catch (error) {
-      setLoginError(error.message || 'تعذّر الاتصال بالخادم');
+      if (error instanceof TypeError) {
+        setLoginError('تعذّر الوصول إلى خادم تسجيل الدخول. غالباً إعداد CORS أو أن تحديث خادم API لم يُنشر بعد؛ هذا الخطأ لا يعني أن كلمة المرور خاطئة.');
+      } else {
+        setLoginError(error.message || 'تعذّر الاتصال بالخادم');
+      }
     } finally {
       setLoggingIn(false);
     }
