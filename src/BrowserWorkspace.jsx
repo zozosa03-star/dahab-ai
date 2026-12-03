@@ -5,6 +5,9 @@ export default function BrowserWorkspace() {
   const podRef = useRef(null);
   const bootingRef = useRef(false);
   const importInput = useRef(null);
+  const [exportPath, setExportPath] = useState('/home/user/imports/');
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState('');
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [status, setStatus] = useState('idle');
@@ -102,6 +105,51 @@ export default function BrowserWorkspace() {
     }
   }
 
+
+  async function exportFileToDevice() {
+    const path = exportPath.trim();
+    const pod = podRef.current;
+    if (!pod || status !== 'ready') {
+      setExportNotice('شغّل الطرفية أولاً قبل تصدير الملفات.');
+      return;
+    }
+    if (!path.startsWith('/') || path.includes('\\0') || path.split('/').includes('..') || path.endsWith('/')) {
+      setExportNotice('اكتب مسار ملف صحيحاً وكاملاً، مثل /home/user/imports/example.zip');
+      return;
+    }
+
+    setExporting(true);
+    setExportNotice('جارٍ تجهيز الملف من مساحة BrowserPod المحلية…');
+    let file;
+    try {
+      file = await pod.openFile(path, 'binary');
+      const bytes = await file.read(40 * 1024 * 1024 + 1);
+      if (bytes.byteLength > 40 * 1024 * 1024) {
+        throw new Error('حجم الملف أكبر من حد التصدير البالغ 40 ميغابايت.');
+      }
+      if (bytes.byteLength === 0) {
+        throw new Error('الملف فارغ أو لا يحتوي على بيانات قابلة للتصدير.');
+      }
+      const name = path.slice(path.lastIndexOf('/') + 1).replace(/[\\\\/\\x00-\\x1f]/g, '_') || 'dahab-export.bin';
+      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = name;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setExportNotice(`بدأ تنزيل الملف ${name} إلى جهازك. لم يُرفع إلى أي خادم.`);
+    } catch (cause) {
+      setExportNotice(cause?.message || 'تعذّر تصدير الملف. تأكد من صحة المسار.');
+    } finally {
+      try { await file?.close(); } catch {}
+      setExporting(false);
+    }
+  }
+
   return (
     <section className="browser-workspace" aria-label="بيئة برمجة محلية">
       <div className="browser-workspace-head">
@@ -115,6 +163,15 @@ export default function BrowserWorkspace() {
         <small>حتى 30 ملفاً و40 ميغابايت في المرة الواحدة</small>
       </div>}
       {importNotice && <div className="browser-import-notice" role="status" aria-live="polite">{importNotice}</div>}
+      {status === 'ready' && <div className="browser-export">
+        <label htmlFor="browser-export-path">تصدير ملف إلى الهاتف</label>
+        <div className="browser-export-row">
+          <input id="browser-export-path" type="text" dir="ltr" value={exportPath} onChange={(event) => setExportPath(event.target.value)} placeholder="/home/user/project/file.zip" />
+          <button type="button" onClick={exportFileToDevice} disabled={exporting || !exportPath.trim()}>{exporting ? 'جارٍ التجهيز…' : 'تصدير وتنزيل'}</button>
+        </div>
+        <small>اكتب المسار الكامل للملف داخل بيئة البرمجة. الحد الأقصى 40 ميغابايت.</small>
+      </div>}
+      {exportNotice && <div className="browser-import-notice" role="status" aria-live="polite">{exportNotice}</div>}
       {status !== 'ready' && <button type="button" onClick={startWorkspace} disabled={status === 'booting'}>{status === 'booting' ? 'جارٍ تجهيز البيئة...' : 'تشغيل الطرفية الحقيقية'}</button>}
       {error && <div className="browser-workspace-error" role="alert">{error}</div>}
       <div className="browser-terminal" ref={terminalHost} />
