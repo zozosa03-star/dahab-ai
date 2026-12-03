@@ -1,0 +1,23 @@
+workflows:
+  dahab-ai-android-debug:
+    name: دهب AI - Android APK تجريبي
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    scripts:
+      - name: إعداد Java 17 وAndroid SDK
+        script: |
+          export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/android-native/local.properties"
+          java -version
+      - name: تنزيل Gradle 8.13
+        script: |
+          curl --fail --location --retry 3 "https://services.gradle.org/distributions/gradle-8.13-bin.zip" --output /tmp/gradle-8.13-bin.zip
+          unzip -q -o /tmp/gradle-8.13-bin.zip -d /tmp
+          /tmp/gradle-8.13/bin/gradle --version
+      - name: بناء APK التجريبي
+        script: |
+          export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+          cd "$CM_BUILD_DIR/android-native"
+          /tmp/gradle-8.13/bin/gradle --no-daemon assembleDebug
+    artifacts:
+      - android-native/app/build/outputs/apk/debug/app-debug.apk
