@@ -1,7 +1,18 @@
 package com.dahabai.app
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -22,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,12 +41,79 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.core.content.ContextCompat
 
 private val Ink = Color(0xFF0B0B0D)
 private val Panel = Color(0xFF171613)
 private val Gold = Color(0xFFD7B56D)
 private val Cream = Color(0xFFF4F0E7)
 private val Muted = Color(0xFFAAA394)
+
+
+private class DahabVoiceAssistant(
+    context: Context,
+    private val onRecognized: (String) -> Unit,
+    private val onListeningChanged: (Boolean) -> Unit
+) {
+    private val recognizer: SpeechRecognizer? =
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    private val tts = TextToSpeech(context) { status ->
+        if (status == TextToSpeech.SUCCESS) ttsReady = true
+    }
+    @Volatile private var ttsReady = false
+
+    init {
+        tts.language = Locale("ar")
+        recognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { onListeningChanged(true) }
+            override fun onBeginningOfSpeech() { onListeningChanged(true) }
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() { onListeningChanged(false) }
+            override fun onError(error: Int) { onListeningChanged(false) }
+            override fun onResults(results: Bundle?) {
+                onListeningChanged(false)
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!text.isNullOrBlank()) onRecognized(text)
+            }
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+    }
+
+    fun start() {
+        val speechRecognizer = recognizer ?: run {
+            onListeningChanged(false)
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "احكي لدهب AI")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        onListeningChanged(true)
+        speechRecognizer.startListening(intent)
+    }
+
+    fun stopListening() {
+        recognizer?.stopListening()
+        onListeningChanged(false)
+    }
+
+    fun speak(text: String) {
+        if (ttsReady && text.isNotBlank()) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "dahab-ai-reply")
+    }
+
+    fun stopSpeaking() { tts.stop() }
+
+    fun release() {
+        recognizer?.destroy()
+        tts.stop()
+        tts.shutdown()
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,6 +234,23 @@ private fun MainScreen(vm: DahabViewModel) {
     var projectTitle by remember { mutableStateOf("") }
     var projectDescription by remember { mutableStateOf("") }
     var codePrompt by remember { mutableStateOf("") }
+    var listening by remember { mutableStateOf(false) }
+    var speakReplies by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val onRecognized by rememberUpdatedState<(String) -> Unit>({ recognized -> draft = recognized })
+    val voice = remember(context) {
+        DahabVoiceAssistant(context, { onRecognized(it) }, { listening = it })
+    }
+    DisposableEffect(voice) { onDispose { voice.release() } }
+    val microphonePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) voice.start()
+    }
+    LaunchedEffect(vm.messages.size, speakReplies) {
+        val latest = vm.messages.lastOrNull()
+        if (speakReplies && latest?.role == "assistant") voice.speak(latest.content)
+    }
     Scaffold(
         containerColor = Ink,
         bottomBar = {
@@ -182,8 +278,22 @@ private fun MainScreen(vm: DahabViewModel) {
                         if (vm.busy) item { Text("دهب AI عم يجهّز الرد...", color = Gold) }
                     }
                     if (vm.error.isNotBlank()) ErrorText(vm.error)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                        Text(if (listening) "عم اسمعك..." else "الردود الصوتية", color = Muted, style = MaterialTheme.typography.labelSmall)
+                        Switch(checked = speakReplies, onCheckedChange = { speakReplies = it })
+                        IconButton(onClick = { voice.stopSpeaking() }) { Icon(Icons.Rounded.VolumeOff, "إيقاف الصوت", tint = Muted) }
+                    }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("اكتب رسالتك...") }, maxLines = 4)
+                        IconButton(
+                            onClick = {
+                                if (listening) voice.stopListening()
+                                else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) voice.start()
+                                else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        ) {
+                            Icon(if (listening) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (listening) "إيقاف الاستماع" else "تحدث", tint = if (listening) Color(0xFFFF8A80) else Gold)
+                        }
                         IconButton(onClick = { vm.sendMessage(draft, selectedProject); draft = "" }, enabled = !vm.busy && draft.isNotBlank()) { Icon(Icons.Rounded.Send, "إرسال", tint = Gold) }
                     }
                     Spacer(Modifier.height(8.dp))
