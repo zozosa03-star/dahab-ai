@@ -166,7 +166,7 @@ export default {
             plan.findings.some((item) => typeof item !== "string" || item.length > 1000)) {
           return json({ error: "خطة الإصلاح غير صالحة للحفظ." }, 400, headers);
         }
-        const protectedPath = /(^\.github($|\/)|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)(\/|\.[^/]+$)|(^|\/)migrations?(\/|$)|(^|\/)(auth|authentication|security)(\/|\.[^/]+$)|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$)/i;
+        const protectedPath = /(^\.github($|\/))|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)(\/|\.[^/]+$)|(^|\/)migrations?(\/|$)|(^|\/)(auth|authentication|security)(\/|\.[^/]+$)|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$)/i;
         const seenPaths = new Set();
         for (const change of plan.changes) {
           if (!change || typeof change.path !== "string" || typeof change.rationale !== "string" ||
