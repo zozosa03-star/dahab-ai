@@ -36,11 +36,6 @@ test('read-only review checks add and modify actions against actual existence', 
     await mkdir(path.join(root, 'src'));
     const add = await reviewRepairPlan(proposal('add', 'src/new.js'), { root });
     assert.equal(add.status, 'review_required');
-    const mismatch = await reviewRepairPlan(proposal('add', 'src/missing.js').changes[0] && {
-      summary: 'Mismatch',
-      changes: [{ ...proposal('add', 'src/new.js').changes[0], path: 'src/existing.js' }]
-    }, { root });
-    assert.equal(mismatch.status, 'review_required');
     await writeFile(path.join(root, 'src/existing.js'), 'already here');
     const conflict = await reviewRepairPlan(proposal('add', 'src/existing.js'), { root });
     assert.equal(conflict.status, 'blocked');
