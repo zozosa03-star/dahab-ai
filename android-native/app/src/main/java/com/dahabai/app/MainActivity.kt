@@ -27,6 +27,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF0B0B0D)
 private val Panel = Color(0xFF171613)
@@ -75,7 +77,7 @@ class DahabViewModel : ViewModel() {
 
     fun login(password: String) = viewModelScope.launch {
         busy = true; error = ""
-        runCatching { api.login(password) }
+        runCatching { withContext(Dispatchers.IO) { api.login(password) } }
             .onSuccess { token = it; loggedIn = true; loadProjects() }
             .onFailure { error = it.message ?: "تعذّر تسجيل الدخول" }
         busy = false
@@ -85,7 +87,7 @@ class DahabViewModel : ViewModel() {
 
     fun loadProjects() = viewModelScope.launch {
         if (token.isBlank()) return@launch
-        runCatching { api.projects(token) }
+        runCatching { withContext(Dispatchers.IO) { api.projects(token) } }
             .onSuccess { projects = it }
             .onFailure { error = it.message ?: "تعذّر تحميل المشاريع" }
     }
@@ -93,7 +95,7 @@ class DahabViewModel : ViewModel() {
     fun createProject(title: String, description: String) = viewModelScope.launch {
         if (title.isBlank()) return@launch
         busy = true; error = ""
-        runCatching { api.createProject(token, title, description) }
+        runCatching { withContext(Dispatchers.IO) { api.createProject(token, title, description) } }
             .onSuccess { loadProjects() }
             .onFailure { error = it.message ?: "تعذّر إنشاء المشروع" }
         busy = false
@@ -103,7 +105,7 @@ class DahabViewModel : ViewModel() {
         if (text.isBlank()) return@launch
         messages = messages + ChatLine("user", text)
         busy = true; error = ""
-        runCatching { api.chat(token, messages.takeLast(12), projectId) }
+        runCatching { withContext(Dispatchers.IO) { api.chat(token, messages.takeLast(12), projectId) } }
             .onSuccess { messages = messages + ChatLine("assistant", it) }
             .onFailure { error = it.message ?: "تعذّر الاتصال بالمساعد" }
         busy = false
@@ -112,7 +114,7 @@ class DahabViewModel : ViewModel() {
     fun generateCode(prompt: String) = viewModelScope.launch {
         if (prompt.isBlank()) return@launch
         busy = true; error = ""; generatedCode = ""
-        runCatching { api.generateCode(token, prompt) }
+        runCatching { withContext(Dispatchers.IO) { api.generateCode(token, prompt) } }
             .onSuccess { generatedCode = it }
             .onFailure { error = it.message ?: "تعذّر توليد الكود" }
         busy = false
