@@ -23,6 +23,8 @@ export default function App() {
   const [active, setActive] = useState('assistant');
   const [prompt, setPrompt] = useState('');
   const [chatMessages, setChatMessages] = useState([]);
+  const [chatProjectId, setChatProjectId] = useState('');
+  const [chatMemoryStatus, setChatMemoryStatus] = useState('');
   const [chatError, setChatError] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [projects, setProjects] = useState([]);
@@ -75,9 +77,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (active !== 'projects' || !token) return;
+    if (!token) return;
     loadProjects();
-  }, [active, token]);
+  }, [token]);
 
   useEffect(() => {
     if (active !== 'selfheal' || !token) return;
@@ -101,11 +103,12 @@ export default function App() {
           'content-type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ messages: nextMessages })
+        body: JSON.stringify({ messages: nextMessages, projectId: chatProjectId || null })
       });
       const data = await response.json();
       if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على إجابة');
       setChatMessages((items) => [...items, { role: 'assistant', content: data.reply }].slice(-12));
+      setChatMemoryStatus(data.memory?.updated ? 'تم تحديث ذاكرة المشروع تلقائياً.' : (chatProjectId ? 'وصل الرد؛ لم تُضف معلومات جديدة للذاكرة.' : ''));
     } catch (error) {
       setChatError(error.message || 'تعذّر الاتصال بالمساعد');
     } finally {
@@ -229,7 +232,9 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر تحميل المشاريع');
-      setProjects(Array.isArray(data.projects) ? data.projects : []);
+      const nextProjects = Array.isArray(data.projects) ? data.projects : [];
+      setProjects(nextProjects);
+      setChatProjectId((currentId) => currentId && nextProjects.some((project) => project.id === currentId) ? currentId : (nextProjects[0]?.id || ''));
     } catch (error) {
       setProjectsError(error.message || 'تعذّر الاتصال بالخادم');
     } finally {
@@ -318,6 +323,8 @@ export default function App() {
     setPassword('');
     setProjects([]);
     setChatMessages([]);
+    setChatProjectId('');
+    setChatMemoryStatus('');
     setChatError('');
     setActive('assistant');
   }
@@ -363,6 +370,15 @@ export default function App() {
           {active === 'assistant' ? (
             <div className="assistant-panel">
               <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك مع دهب AI</b></div><span className="model-tag">Workers AI · Gemma 4</span></div>
+              <div className="chat-project-memory">
+                <label htmlFor="chat-project-select">المشروع المرتبط بالمحادثة</label>
+                <select id="chat-project-select" value={chatProjectId} onChange={(event) => { setChatProjectId(event.target.value); setChatMessages([]); setChatMemoryStatus(''); }}>
+                  <option value="">محادثة عامة — بدون ذاكرة مشروع</option>
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+                </select>
+                <small>{chatProjectId ? 'سيقرأ دهب AI ملفات هذا المشروع ويحفظ ملخصات التقدم والقرارات تلقائياً.' : 'اختر مشروعاً لتفعيل الذاكرة الدائمة.'}</small>
+                {chatMemoryStatus && <small role="status">{chatMemoryStatus}</small>}
+              </div>
               {chatMessages.length > 0 && (
                 <div className="chat-messages" aria-live="polite">
                   {chatMessages.map((message, index) => (
