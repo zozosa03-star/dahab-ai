@@ -31,21 +31,16 @@ export default function BrowserWorkspace() {
       });
       podRef.current = pod;
       const terminal = await pod.createDefaultTerminal(terminalHost.current);
-      // run() returns a thenable Process. Do not await an interactive shell here:
-      // awaiting it would wait until the owner exits bash.
-      const shellProcess = pod.run('bash', [], { terminal });
+      // pod.run() first resolves to a Process handle; awaiting that handle
+      // then waits until the interactive shell exits.
+      const shellProcess = await pod.run('bash', [], { terminal });
       bootingRef.current = false;
       setStatus('ready');
-      void shellProcess.then(() => {
-        if (podRef.current !== pod) return;
+      await shellProcess;
+      if (podRef.current === pod) {
         podRef.current = null;
         setStatus('stopped');
-      }).catch((cause) => {
-        if (podRef.current !== pod) return;
-        podRef.current = null;
-        setError(cause?.message || 'توقفت جلسة الطرفية بسبب خطأ.');
-        setStatus('error');
-      });
+      }
     } catch (cause) {
       podRef.current = null;
       bootingRef.current = false;
