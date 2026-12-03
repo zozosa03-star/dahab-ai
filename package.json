@@ -7,7 +7,9 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test:worker": "npm --prefix worker test"
+    "test:worker": "npm --prefix worker test",
+    "test:self-heal": "node --test scripts/self-heal/*.test.mjs",
+    "test": "npm run test:self-heal && npm run test:worker"
   },
   "dependencies": {
     "react": "^19.0.0",
