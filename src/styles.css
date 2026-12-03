@@ -102,3 +102,33 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .chat-project-memory label{font-size:10px;color:#e5c77f}
 .chat-project-memory select{width:100%;border:1px solid #51432a;border-radius:8px;background:#090b0b;color:#e8e1d4;padding:10px;font:inherit;font-size:11px}
 .chat-project-memory small{font-size:9px;color:#a69a80;line-height:1.7}
+
+
+/* Android / narrow-screen navigation */
+@media(max-width:760px){
+  .app-shell{display:block;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .sidebar{
+    position:fixed;z-index:50;inset:auto 0 0;width:100%;height:auto;
+    padding:7px 8px calc(7px + env(safe-area-inset-bottom));
+    border-left:0;border-top:1px solid #51432a;background:#10100ff2;
+    backdrop-filter:blur(14px);display:block;
+  }
+  .sidebar>.brand,.sidebar>.new-work,.sidebar>.side-label,.sidebar>.sidebar-bottom{display:none}
+  .sidebar nav{display:flex;gap:5px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+  .sidebar nav::-webkit-scrollbar{display:none}
+  .sidebar .nav-item{
+    flex:0 0 auto;min-width:68px;min-height:56px;padding:6px 8px;
+    display:flex;flex-direction:column;justify-content:center;gap:3px;
+    font-size:9px;border-radius:9px;white-space:nowrap;
+  }
+  .sidebar .nav-item>span:not(.nav-icon){display:block}
+  .sidebar .nav-icon{width:auto;font-size:17px;line-height:1.2}
+  .sidebar .nav-item i{display:none}
+  .main-area{width:100%;min-width:0}
+  .topbar{padding-inline:12px}
+  .workspace{padding:34px 12px 24px}
+}
+@media(max-width:380px){
+  .sidebar .nav-item{min-width:61px;font-size:8px;padding-inline:5px}
+  .breadcrumb{font-size:10px}
+}
