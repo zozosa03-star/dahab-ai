@@ -84,8 +84,8 @@ export default function BrowserWorkspace() {
         const safeName = source.name
           .normalize('NFKC')
           .replaceAll('/', '_')
-          .replaceAll('\\\\', '_')
-          .replace(/[\\x00-\\x1f]/g, '_')
+          .replaceAll('\\', '_')
+          .replace(/[\x00-\x1f]/g, '_')
           .replace(/^\\.+$/, 'file')
           .slice(0, 140) || 'file';
         const targetPath = `/home/user/imports/${Date.now()}-${index}-${safeName}`;
@@ -113,7 +113,7 @@ export default function BrowserWorkspace() {
       setExportNotice('شغّل الطرفية أولاً قبل تصدير الملفات.');
       return;
     }
-    if (!path.startsWith('/') || path.includes('\\0') || path.split('/').includes('..') || path.endsWith('/')) {
+    if (!path.startsWith('/') || path.includes('\0') || path.split('/').includes('..') || path.endsWith('/')) {
       setExportNotice('اكتب مسار ملف صحيحاً وكاملاً، مثل /home/user/imports/example.zip');
       return;
     }
@@ -130,7 +130,7 @@ export default function BrowserWorkspace() {
       if (bytes.byteLength === 0) {
         throw new Error('الملف فارغ أو لا يحتوي على بيانات قابلة للتصدير.');
       }
-      const name = path.slice(path.lastIndexOf('/') + 1).replace(/[\\\\/\\x00-\\x1f]/g, '_') || 'dahab-export.bin';
+      const name = path.slice(path.lastIndexOf('/') + 1).replaceAll('\\', '_').replaceAll('\0', '_') || 'dahab-export.bin';
       const blob = new Blob([bytes], { type: 'application/octet-stream' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
