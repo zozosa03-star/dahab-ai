@@ -10,7 +10,8 @@
     "test:worker": "npm --prefix worker test",
     "test:self-heal": "node --test scripts/self-heal/*.test.mjs",
     "test": "npm run test:self-heal && npm run test:worker",
-    "review:self-heal": "node scripts/self-heal/review-plan.mjs"
+    "review:self-heal": "node scripts/self-heal/review-plan.mjs",
+    "validate:self-heal-diff": "node scripts/self-heal/validate-plan-diff-cli.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
