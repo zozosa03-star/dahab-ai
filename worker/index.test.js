@@ -628,3 +628,18 @@ test('self-heal planner rejects oversized raw request bodies before AI invocatio
   }), env);
   assert.equal(response.status, 413);
 });
+
+test('stored self-heal plans reject destructive SQL and shell operations', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const unsafePatches = ['DROP TABLE projects;', 'TRUNCATE TABLE projects;', 'DELETE FROM projects;'];
+  for (const patch of unsafePatches) {
+    const response = await worker.fetch(request('/api/self-heal/jobs', {
+      method: 'POST', token,
+      body: { plan: { summary: 'Unsafe patch', findings: [], changes: [
+        { path: 'src/example.js', action: 'modify', rationale: 'Must be blocked', patch }
+      ] } }
+    }), env);
+    assert.equal(response.status, 422, patch);
+  }
+});
