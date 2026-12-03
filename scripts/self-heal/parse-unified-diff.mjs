@@ -23,7 +23,7 @@ export function parseUnifiedDiff(diff, { expectedPath, action } = {}) {
   if (typeof diff !== 'string' || !diff.trim() || diff.length > MAX_PATCH_LENGTH) {
     return fail('Patch must be a non-empty unified diff of at most 30000 characters.');
   }
-  if (typeof expectedPath !== 'string' || !expectedPath || !['add', 'modify'].includes(action)) {
+  if (typeof expectedPath !== 'string' || !expectedPath || safeDiffPath('b/' + expectedPath, 'new') !== expectedPath || !['add', 'modify'].includes(action)) {
     return fail('An expected relative path and add/modify action are required.');
   }
   if (diff.includes('\r')) return fail('Only LF line endings are supported.');
