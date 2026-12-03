@@ -121,18 +121,21 @@ async function persistProjectMemory(env, projectId, messages) {
       .bind(projectId, name, content).run();
   }
   const rows = await env.DB.prepare("SELECT file_name, content FROM project_memory_files WHERE project_id = ?").bind(projectId).all();
-  const currentMemory = Object.fromEntries((rows.results ?? []).map((row) => [row.file_name, row.content.slice(-1600)]));
+  const fullMemory = Object.fromEntries((rows.results ?? []).map((row) => [row.file_name, row.content]));
+  // Keep the model prompt bounded without truncating the authoritative stored files.
+  const promptMemory = Object.fromEntries(Object.entries(fullMemory).map(([name, content]) => [name, content.slice(-1600)]));
   const userMessages = messages.filter((message) => message.role === "user").map((message) => message.content).join("\n").slice(-9000);
   const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
     messages: [
       { role: "system", content: "استخرج فقط معلومات دائمة جديدة صرّح بها المستخدم عن المشروع من رسائله. لا تستنتج حقائق، ولا تحفظ كلمات مرور أو أسراراً أو مفاتيح API أو رموز دخول أو بيانات شخصية حساسة. أعد JSON صالحاً فقط بهذا الشكل {\"updates\":{\"PROJECT_MEMORY.md\":\"...\",\"PROGRESS.md\":\"...\",\"DECISIONS.md\":\"...\",\"ARCHITECTURE.md\":\"...\",\"CHANGELOG.md\":\"...\",\"TODO.md\":\"...\"}}. اترك القيم الفارغة إذا لا توجد إضافة مناسبة. أرسل إضافات موجزة فقط، ولا تعِد كتابة الذاكرة القديمة." },
-      { role: "user", content: JSON.stringify({ userMessages, currentMemory }) }
+      { role: "user", content: JSON.stringify({ userMessages, currentMemory: promptMemory }) }
     ],
     chat_template_kwargs: { enable_thinking: false },
     max_tokens: 1000
   });
   const raw = (result?.response ?? result?.choices?.[0]?.message?.content ?? "").trim();
-  const parsed = JSON.parse(raw);
+  const jsonText = raw.replace(/^\s*```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
+  const parsed = JSON.parse(jsonText);
   if (!parsed || !parsed.updates || typeof parsed.updates !== "object") return false;
   let updated = false;
   for (const name of names) {
@@ -140,7 +143,7 @@ async function persistProjectMemory(env, projectId, messages) {
     if (typeof addition !== "string" || !addition.trim()) continue;
     const safe = addition.trim().slice(0, 1500);
     if (/\b(password|passphrase|api[_ -]?key|secret|access token|bearer)\s*[:=]|كلمة المرور\s*[:=]|مفتاح API\s*[:=]|رمز الدخول\s*[:=]/i.test(safe)) continue;
-    const previous = currentMemory[name] || defaults[name];
+    const previous = fullMemory[name] || defaults[name];
     if (previous.includes(safe)) continue;
     const next = (previous + "\n\n" + safe).slice(-19500);
     await env.DB.prepare("UPDATE project_memory_files SET content = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE project_id = ? AND file_name = ?")
@@ -486,7 +489,7 @@ export default {
             messages: [
               {
                 role: "system",
-                content: "أنت دهب AI، المساعد الذكي الشخصي لصاحب المنصة. خاطب المستخدم باحترام وبأسلوب عربي واضح. لا تكشف أسرار الدخول أو مفاتيح API أو بيانات حساسة، ولا تدّعِ تنفيذ إجراءات لم تنفذها. أجب باللغة العربية الواضحة ما لم يطلب المستخدم لغة أخرى. كن دقيقاً وعملياً." + projectMemoryContext
+                content: "أنت دهب AI، المساعد الذكي الشخصي لصاحب المنصة. صاحبك ومؤسس ومالك المنصة هو رائد، وتوقيعه المعتمد Raaddeeb. إذا سألك «أنا مين؟» أو «من أنا؟» فأجبه بوضوح: «أنت رائد، مؤسس ومالك دهب AI، وتوقيعك المعتمد Raaddeeb». خاطبه باحترام وبأسلوب عربي واضح. لا تكشف أسرار الدخول أو مفاتيح API أو بيانات حساسة، ولا تدّعِ تنفيذ إجراءات لم تنفذها. أجب باللغة العربية الواضحة ما لم يطلب المستخدم لغة أخرى. كن دقيقاً وعملياً." + projectMemoryContext
               },
               ...messages
             ],
@@ -501,11 +504,12 @@ export default {
             try { memoryUpdated = await persistProjectMemory(env, projectId, messages); }
             catch { memoryUpdated = false; }
           }
-          return json({
+          const payload = {
             reply: reply.trim(),
-            model: "@cf/google/gemma-4-26b-a4b-it",
-            memory: { projectId, updated: memoryUpdated }
-          }, 200, headers);
+            model: "@cf/google/gemma-4-26b-a4b-it"
+          };
+          if (projectId) payload.memory = { projectId, updated: memoryUpdated };
+          return json(payload, 200, headers);
         } catch {
           return json({ error: "تعذّر الاتصال بمحرك الذكاء الاصطناعي. تحقق من تفعيل Workers AI في Cloudflare." }, 502, headers);
         }
