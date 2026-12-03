@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import BrowserWorkspace from './BrowserWorkspace.jsx';
+import ProjectMemory from './ProjectMemory.jsx';
 
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
 
@@ -25,6 +26,7 @@ export default function App() {
   const [chatError, setChatError] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [projects, setProjects] = useState([]);
+  const [memoryProject, setMemoryProject] = useState(null);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState('');
   const [projectTitle, setProjectTitle] = useState('');
@@ -490,10 +492,11 @@ export default function App() {
                 <div className="projects-list">{projects.map((project) => (
                   <article className="project-card" key={project.id}>
                     <div><h3>{project.title}</h3><p>{project.description || 'لا يوجد وصف لهذا المشروع'}</p><small>{project.updated_at ? new Date(project.updated_at).toLocaleString('ar') : ''}</small></div>
-                    <button type="button" className="delete-project" onClick={() => removeProject(project.id)}>حذف</button>
+                    <div className="project-card-actions"><button type="button" onClick={() => setMemoryProject(project)}>ملفات الذاكرة</button><button type="button" className="delete-project" onClick={() => removeProject(project.id)}>حذف</button></div>
                   </article>
                 ))}</div>
               }
+              {memoryProject && <ProjectMemory project={memoryProject} token={token} onClose={() => setMemoryProject(null)} />}
             </div>
           ) : (
             <div className="feature-panel">
