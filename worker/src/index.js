@@ -193,7 +193,11 @@ export default {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
         }
         let body;
-        try { body = await request.json(); } catch {
+        try {
+          const rawBody = await request.text();
+          if (rawBody.length > 16000) return json({ error: "حجم تقرير التشخيص أكبر من الحد المسموح." }, 413, headers);
+          body = JSON.parse(rawBody);
+        } catch {
           return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
         }
         if (!body || typeof body.report !== "string" || !body.report.trim() || body.report.length > 8000) {
@@ -223,6 +227,7 @@ export default {
           if (typeof raw !== "string" || !raw.trim()) {
             return json({ error: "لم يتمكن محرك التشخيص من إعداد خطة." }, 502, headers);
           }
+          if (raw.length > 100000) return json({ error: "حجم خطة الإصلاح الناتجة أكبر من الحد المسموح." }, 502, headers);
           const cleaned = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
           let plan;
           try { plan = JSON.parse(cleaned); } catch {
