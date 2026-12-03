@@ -16,3 +16,6 @@ migrations_dir = "migrations"
 # Cloudflare Workers AI binding (available as env.AI).
 [ai]
 binding = "AI"
+
+# Enable Cloudflare Workers Builds preview deployments for pull requests.
+[previews]
