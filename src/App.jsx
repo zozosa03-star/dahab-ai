@@ -10,6 +10,7 @@ const sections = [
   { id: 'voice', icon: '♫', title: 'الصوت', desc: 'تحويل النص إلى كلام' },
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
   { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
+  { id: 'selfheal', icon: '⟳', title: 'الإصلاح الذاتي', desc: 'شخّص الأخطاء وجهّز خطة إصلاح آمنة' },
 ];
 
 export default function App() {
@@ -35,6 +36,17 @@ export default function App() {
   const [codeError, setCodeError] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
   const [codeActivity, setCodeActivity] = useState([]);
+  const [repairReport, setRepairReport] = useState('');
+  const [repairContext, setRepairContext] = useState('');
+  const [repairPlan, setRepairPlan] = useState(null);
+  const [repairError, setRepairError] = useState('');
+  const [planningRepair, setPlanningRepair] = useState(false);
+  const [repairJobs, setRepairJobs] = useState([]);
+  const [repairJobsLoading, setRepairJobsLoading] = useState(false);
+  const [repairJobsError, setRepairJobsError] = useState('');
+  const [selectedRepairJob, setSelectedRepairJob] = useState(null);
+  const [selectedRepairLoading, setSelectedRepairLoading] = useState(false);
+  const [selectedRepairError, setSelectedRepairError] = useState('');
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -63,6 +75,11 @@ export default function App() {
   useEffect(() => {
     if (active !== 'projects' || !token) return;
     loadProjects();
+  }, [active, token]);
+
+  useEffect(() => {
+    if (active !== 'selfheal' || !token) return;
+    loadRepairJobs();
   }, [active, token]);
 
   async function sendMessage(event) {
@@ -121,6 +138,83 @@ export default function App() {
       setCodeActivity((items) => [...items.map((item) => item.state === 'running' ? { ...item, state: 'failed' } : item), { id: 4, text: 'توقفت المهمة بسبب خطأ في الاتصال أو التوليد', state: 'failed', time: new Date().toLocaleTimeString('ar') }]);
     } finally {
       setGeneratingCode(false);
+    }
+  }
+
+  async function createRepairPlan(event) {
+    event.preventDefault();
+    const report = repairReport.trim();
+    if (!report || planningRepair) return;
+    setPlanningRepair(true);
+    setRepairError('');
+    setRepairPlan(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/self-heal/plan`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ report, context: repairContext })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.plan) throw new Error(data.error || 'تعذّر إعداد خطة الإصلاح');
+      setRepairPlan({ ...data, jobId: null, saved: false });
+      try {
+        const savedResponse = await fetch(`${API_BASE}/api/self-heal/jobs`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ plan: data.plan })
+        });
+        const saved = await savedResponse.json();
+        if (!savedResponse.ok || !saved.id) throw new Error(saved.error || 'تعذّر حفظ سجل الخطة');
+        setRepairPlan({ ...data, jobId: saved.id, saved: true });
+        await loadRepairJobs();
+      } catch (saveError) {
+        setRepairError(`الخطة جاهزة للعرض، لكن تعذّر حفظها في السجل: ${saveError.message || 'خطأ غير معروف'}`);
+      }
+    } catch (error) {
+      setRepairError(error.message || 'تعذّر الاتصال بمحرك التشخيص');
+    } finally {
+      setPlanningRepair(false);
+    }
+  }
+
+  async function loadRepairJobs() {
+    setRepairJobsLoading(true);
+    setRepairJobsError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/self-heal/jobs`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر تحميل سجل الإصلاح');
+      setRepairJobs(Array.isArray(data.jobs) ? data.jobs : []);
+    } catch (error) {
+      setRepairJobsError(error.message || 'تعذّر الاتصال بسجل الإصلاح');
+    } finally {
+      setRepairJobsLoading(false);
+    }
+  }
+
+  async function openRepairJob(id) {
+    setSelectedRepairLoading(true);
+    setSelectedRepairError('');
+    setSelectedRepairJob(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/self-heal/jobs/${id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok || !data.job) throw new Error(data.error || 'تعذّر تحميل تفاصيل المهمة');
+      setSelectedRepairJob(data.job);
+    } catch (error) {
+      setSelectedRepairError(error.message || 'تعذّر تحميل تفاصيل المهمة');
+    } finally {
+      setSelectedRepairLoading(false);
     }
   }
 
@@ -311,6 +405,74 @@ export default function App() {
               </section>
               {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
+            </div>
+          ) : active === 'selfheal' ? (
+            <div className="feature-panel">
+              <div className="feature-icon">⟳</div>
+              <h2>مركز الإصلاح الذاتي</h2>
+              <p>أرسل تقرير الخطأ أو سجل الفشل، وسيحلله دهب AI ويقترح خطة تغييرات آمنة للمراجعة.</p>
+              <form className="code-form" onSubmit={createRepairPlan}>
+                <textarea value={repairReport} onChange={(event) => setRepairReport(event.target.value)} maxLength={8000} rows={7} placeholder="الصق رسالة الخطأ أو وصف المشكلة هنا..." aria-label="تقرير الخطأ" required />
+                <label htmlFor="repair-context">مقتطفات الملفات المرتبطة (اختياري — بحد أقصى 6000 حرف)</label>
+                <textarea id="repair-context" value={repairContext} onChange={(event) => setRepairContext(event.target.value)} maxLength={6000} rows={6} placeholder={"الصق مقتطفات نصية مع مسار كل ملف، مثال:\nFILE: src/example.js\n...محتوى المقتطف..."} aria-label="مقتطفات الملفات المرتبطة" />
+                <small>لا تلصق كلمات مرور أو مفاتيح أو بيانات خاصة. المقتطفات تُرسل إلى محرك الذكاء الاصطناعي كبيانات غير موثوقة، وقد تكون غير كاملة.</small>
+                {repairError && <div className="chat-error" role="alert">{repairError}</div>}
+                <button type="submit" disabled={!repairReport.trim() || planningRepair}>{planningRepair ? 'جارٍ تحليل الخطأ...' : 'حلّل وأنشئ خطة إصلاح ✦'}</button>
+              </form>
+              {repairPlan && (
+                <section className="code-result" aria-live="polite">
+                  <div className="code-result-head"><b>خطة الإصلاح المقترحة</b><span className="work-state">تحتاج مراجعة</span></div>
+                  <p>{repairPlan.plan.summary}</p>
+                  <small>{repairPlan.saved ? `رقم مهمة الإصلاح: ${repairPlan.jobId}` : 'الخطة معروضة محلياً ولم تُحفظ في سجل المهام.'}</small>
+                  <small>{repairPlan.saved ? 'تم حفظ الخطة في سجل المراجعة فقط.' : 'احتفظ بهذه الخطة؛ يمكنك نسخها قبل مغادرة الصفحة.'} لم يتم تنفيذ أي تعديل أو نشر.</small>
+                  <ul>{repairPlan.plan.findings.map((finding, index) => <li key={index}>{finding}</li>)}</ul>
+                  {repairPlan.plan.changes.length === 0 ? <p>لا توجد تعديلات مقترحة حالياً؛ التقرير يحتاج أدلة إضافية.</p> :
+                    repairPlan.plan.changes.map((change, index) => (
+                      <article className="project-card" key={index}>
+                        <div><h3 dir="ltr">{change.path}</h3><p>{change.rationale}</p><pre>{change.patch}</pre></div>
+                      </article>
+                    ))
+                  }
+                  <small>الحالة: review_required · التنفيذ: لا · النشر: لا</small>
+                </section>
+              )}
+              <section className="projects-panel" aria-label="سجل مهام الإصلاح">
+                <div className="projects-heading"><h2>سجل مهام الإصلاح</h2><button type="button" onClick={loadRepairJobs} disabled={repairJobsLoading}>{repairJobsLoading ? 'جارٍ التحديث...' : 'تحديث السجل'}</button></div>
+                {repairJobsError && <div className="login-error" role="alert">{repairJobsError}</div>}
+                {repairJobsLoading ? <p className="projects-empty">جارٍ تحميل سجل المهام...</p> :
+                  repairJobs.length === 0 ? <p className="projects-empty">لا توجد مهام محفوظة. بعد إنشاء خطة وحفظها ستظهر هنا.</p> :
+                  <div className="projects-list">{repairJobs.map((job) => (
+                    <article className="project-card" key={job.id}>
+                      <div>
+                        <h3>{job.summary}</h3>
+                        <small>الحالة: {job.status === 'review_required' ? 'تحتاج مراجعة' : job.status}</small>
+                        <small>{job.created_at ? new Date(job.created_at).toLocaleString('ar') : ''}</small>
+                        <small dir="ltr">{job.id}</small>
+                      </div>
+                      <button type="button" onClick={() => openRepairJob(job.id)}>عرض التفاصيل</button>
+                    </article>
+                  ))}</div>
+                }
+                {selectedRepairLoading && <p className="projects-empty">جارٍ تحميل تفاصيل المهمة...</p>}
+                {selectedRepairError && <div className="login-error" role="alert">{selectedRepairError}</div>}
+                {selectedRepairJob && (
+                  <section className="code-result" aria-live="polite">
+                    <div className="code-result-head"><b>تفاصيل المهمة المحددة</b><span className="work-state">تحتاج مراجعة</span></div>
+                    <p>{selectedRepairJob.summary}</p>
+                    <small dir="ltr">{selectedRepairJob.id}</small>
+                    <ul>{(selectedRepairJob.findings || []).map((finding, index) => <li key={index}>{finding}</li>)}</ul>
+                    {(selectedRepairJob.changes || []).length === 0 ? <p>لا توجد تغييرات مقترحة.</p> :
+                      selectedRepairJob.changes.map((change, index) => (
+                        <article className="project-card" key={index}>
+                          <div><h3 dir="ltr">{change.path}</h3><p>{change.rationale}</p><pre>{change.patch}</pre></div>
+                        </article>
+                      ))
+                    }
+                    <small>التنفيذ: {selectedRepairJob.executed ? 'نعم' : 'لا'} · النشر: {selectedRepairJob.deployed ? 'نعم' : 'لا'}</small>
+                  </section>
+                )}
+              </section>
+              <div className="setup-status"><span className="status-dot" /><div><b>حماية التنفيذ مفعّلة</b><small>الخطط الحساسة والمقترحات المدمرة تُرفض. التنفيذ والنشر التلقائي غير متاحين بعد.</small></div></div>
             </div>
           ) : active === 'projects' ? (
             <div className="projects-panel">

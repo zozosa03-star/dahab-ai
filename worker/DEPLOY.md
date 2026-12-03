@@ -35,6 +35,12 @@ npm run db:migrate:remote
 
 بعد إعداد الأسرار والربط وتطبيق migration، انشر كود `worker/src/index.js` إلى Worker `dahab-ai-api`. لا تستبدل كود Worker الواجهة `dahab-ai` بهذا الكود.
 
+## إعداد Cloudflare Workers Builds للعامل API
+
+إذا كان العامل `dahab-ai-api` مربوطاً بمستودع GitHub عبر Workers Builds، اضبط **Root directory** الخاص بهذا العامل على `worker`، لأن ملف الإعداد الصحيح موجود في `worker/wrangler.toml` ومدخل العامل في `worker/src/index.js`. لا تترك الجذر على `/` لهذا العامل؛ وإلا قد يبحث البناء عن إعداد الجذر أو ملفات الحزمة الخاصة بالواجهة بدلاً من إعداد API.
+
+بعد حفظ الإعداد، أعد تشغيل البناء وتحقق من أن سجل Cloudflare يقرأ `worker/wrangler.toml` ويستهدف اسم العامل `dahab-ai-api`. هذا التعديل يخص إعداد بناء Cloudflare فقط؛ لا يغيّر إعدادات أسرار المالك أو قاعدة D1، ولا يعني نجاح النشر قبل ظهور نتيجة Build ناجحة.
+
 ## الاختبار
 
 - افتح `/api/health` للتأكد أن API يعمل.
