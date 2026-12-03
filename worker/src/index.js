@@ -229,11 +229,12 @@ export default {
             return json({ error: "أعاد محرك الذكاء الاصطناعي خطة غير صالحة بصيغة JSON." }, 502, headers);
           }
           if (!plan || typeof plan !== "object" || Array.isArray(plan) ||
-              typeof plan.summary !== "string" || !Array.isArray(plan.findings) ||
+              typeof plan.summary !== "string" || !plan.summary.trim() || plan.summary.length > 500 ||
+              !Array.isArray(plan.findings) || plan.findings.length > 12 ||
               !Array.isArray(plan.changes) || plan.changes.length > 8) {
             return json({ error: "بنية خطة الإصلاح غير صالحة." }, 502, headers);
           }
-          const protectedPath = /(^\.github\/workflows\/|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)\/|(^|\/)(migrations?|auth|authentication|security)\/|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$))/i;
+          const protectedPath = /(^\.github\/|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)\/|(^|\/)(migrations?|auth|authentication|security)(\/|\.[^/]+$)|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$)/i;
           const seenPaths = new Set();
           for (const change of plan.changes) {
             if (!change || typeof change.path !== "string" || typeof change.rationale !== "string" ||
@@ -241,11 +242,15 @@ export default {
               return json({ error: "تحتوي الخطة على تغيير غير صالح." }, 502, headers);
             }
             const normalized = change.path;
-            if (!normalized || normalized.includes("\\") || normalized.startsWith("/") ||
-                normalized.split("/").some((part) => !part || part === "." || part === "..") ||
-                normalized.startsWith(".git/") || protectedPath.test(normalized) ||
-                seenPaths.has(normalized) || change.patch.length > 12000 || !change.patch.trim() ||
-                /\bDROP\s+(TABLE|DATABASE)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b|\brm\s+-rf\b|\bwrangler\s+secret\b/i.test(change.patch)) {
+            if (!normalized || normalized !== normalized.trim() || normalized.length > 240 ||
+                normalized.includes("\\") || normalized.includes(":") || normalized.includes("\\0") ||
+                normalized.startsWith("/") || normalized.split("/").some((part) =>
+                  !part || part === "." || part === ".." || part.length > 100) ||
+                normalized === ".git" || normalized.startsWith(".git/") ||
+                protectedPath.test(normalized) || seenPaths.has(normalized) ||
+                !change.rationale.trim() || change.rationale.length > 1000 ||
+                change.patch.length > 12000 || !change.patch.trim() ||
+                /\bDROP\s+(TABLE|DATABASE)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b|\bALTER\s+USER\b|\bchmod\s+777\b|\brm\s+-rf\b|\b(wrangler|gh)\s+secret\b/i.test(change.patch)) {
               return json({ error: "رفضت بوابة الأمان خطة تحتوي على مسار أو تعديل غير مسموح." }, 422, headers);
             }
             seenPaths.add(normalized);
