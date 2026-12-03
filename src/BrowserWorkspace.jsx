@@ -363,7 +363,8 @@ export default function BrowserWorkspace() {
       if (exitCode !== 0 || !successLine) {
         let detail = {};
         if (errorLine) {
-          try { detail = JSON.parse(errorLine.slice(errorLine.indexOf('DAHAB_CREATE_ERROR:') + 18)); } catch {}
+          try { const marker = 'DAHAB_CREATE_ERROR:';
+          detail = JSON.parse(errorLine.slice(errorLine.indexOf(marker) + marker.length)); } catch {}
         }
         if (detail.code === 'EEXIST') {
           throw new Error('يوجد ملف أو مجلد بهذا الاسم بالفعل؛ لم يتم استبداله.');
