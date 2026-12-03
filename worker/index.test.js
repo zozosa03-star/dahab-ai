@@ -376,7 +376,7 @@ test('self-heal planner passes bounded file context as untrusted evidence', asyn
     body: { report: 'Build failed', context: 'FILE: src/app.js\\nconst value = null;' }
   }), env);
   assert.equal(response.status, 200);
-  assert.match(userPrompt, /FILE: src\\/app.js/);
+  assert.ok(userPrompt.includes('FILE: src/app.js'));
   assert.match(userPrompt, /untrusted data/);
 });
 
