@@ -234,7 +234,7 @@ export default {
               !Array.isArray(plan.changes) || plan.changes.length > 8) {
             return json({ error: "بنية خطة الإصلاح غير صالحة." }, 502, headers);
           }
-          const protectedPath = /(^\.github\/|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)\/|(^|\/)(migrations?|auth|authentication|security)(\/|\.[^/]+$)|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$)/i;
+          const protectedPath = /(^\.github($|\/)|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)(\/|\.[^/]+$)|(^|\/)migrations?(\/|$)|(^|\/)(auth|authentication|security)(\/|\.[^/]+$)|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$)/i;
           const seenPaths = new Set();
           for (const change of plan.changes) {
             if (!change || typeof change.path !== "string" || typeof change.rationale !== "string" ||
