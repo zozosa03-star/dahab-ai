@@ -10,6 +10,7 @@ export default function BrowserWorkspace() {
     if (podRef.current || status === 'booting') return;
     setStatus('booting');
     setError('');
+    terminalHost.current?.replaceChildren();
     try {
       const { BrowserPod } = await import('@leaningtech/browserpod');
       const network = await BrowserPod.createFetchNetwork({
@@ -21,8 +22,23 @@ export default function BrowserWorkspace() {
       });
       podRef.current = pod;
       const terminal = await pod.createDefaultTerminal(terminalHost.current);
-      await pod.run('bash', [], { terminal });
+      // run() returns a thenable Process. Do not await an interactive shell here:
+      // awaiting it would wait until the owner exits bash.
+      const shellProcess = pod.run('bash', [], { terminal });
       setStatus('ready');
+      void shellProcess.then((exitCode) => {
+        if (podRef.current !== pod) return;
+        podRef.current = null;
+        setStatus('stopped');
+        if (exitCode !== 0) {
+          setError(`انتهت جلسة الطرفية برمز خروج ${exitCode}.`);
+        }
+      }).catch((cause) => {
+        if (podRef.current !== pod) return;
+        podRef.current = null;
+        setError(cause?.message || 'توقفت جلسة الطرفية بسبب خطأ.');
+        setStatus('error');
+      });
     } catch (cause) {
       podRef.current = null;
       setError(cause?.message || 'تعذّر تشغيل بيئة البرمجة على هذا المتصفح.');
@@ -34,7 +50,7 @@ export default function BrowserWorkspace() {
     <section className="browser-workspace" aria-label="بيئة برمجة محلية">
       <div className="browser-workspace-head">
         <b>طرفية برمجة حقيقية على جهازك</b>
-        <small>{status === 'ready' ? 'متصلة محلياً' : status === 'booting' ? 'جارٍ التشغيل...' : status === 'error' ? 'تعذّر التشغيل' : 'غير مشغّلة'}</small>
+        <small>{status === 'ready' ? 'متصلة محلياً' : status === 'booting' ? 'جارٍ التشغيل...' : status === 'error' ? 'تعذّر التشغيل' : status === 'stopped' ? 'انتهت الجلسة' : 'غير مشغّلة'}</small>
       </div>
       <p>تشغّل Node.js وbash داخل المتصفح باستخدام WebAssembly. التنفيذ على هاتفك وليس على سيرفر سحابي، وهذه طرفية وليست سطح مكتب رسومي. اتصال الشبكة المجاني يعتمد على سماح المواقع بطلبات المتصفح (CORS).</p>
       {status !== 'ready' && <button type="button" onClick={startWorkspace} disabled={status === 'booting'}>{status === 'booting' ? 'جارٍ تجهيز البيئة...' : 'تشغيل الطرفية الحقيقية'}</button>}
