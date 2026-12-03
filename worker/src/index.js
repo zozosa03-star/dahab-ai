@@ -243,7 +243,7 @@ export default {
             }
             const normalized = change.path;
             if (!normalized || normalized !== normalized.trim() || normalized.length > 240 ||
-                normalized.includes("\\") || normalized.includes(":") || normalized.includes("\\0") ||
+                normalized.includes("\\") || normalized.includes(":") || normalized.includes("\0") ||
                 normalized.startsWith("/") || normalized.split("/").some((part) =>
                   !part || part === "." || part === ".." || part.length > 100) ||
                 normalized === ".git" || normalized.startsWith(".git/") ||
