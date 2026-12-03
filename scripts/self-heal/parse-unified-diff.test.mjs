@@ -9,7 +9,7 @@ const modify = [
   ' const ready = true;',
   '-const oldValue = 1;',
   '+const newValue = 2;'
-].join('\\n');
+].join('\n');
 
 test('accepts a valid single-file modify diff and reports hunk metadata', () => {
   const result = parseUnifiedDiff(modify, { expectedPath: 'src/app.js', action: 'modify' });
@@ -19,7 +19,7 @@ test('accepts a valid single-file modify diff and reports hunk metadata', () => 
 });
 
 test('accepts a valid add diff using /dev/null', () => {
-  const patch = ['--- /dev/null', '+++ b/src/new.js', '@@ -0,0 +1,1 @@', '+export const value = 1;'].join('\\n');
+  const patch = ['--- /dev/null', '+++ b/src/new.js', '@@ -0,0 +1,1 @@', '+export const value = 1;'].join('\n');
   assert.equal(parseUnifiedDiff(patch, { expectedPath: 'src/new.js', action: 'add' }).ok, true);
 });
 
@@ -37,7 +37,7 @@ test('rejects git metadata, renames, binary patches, and mode changes', () => {
     'GIT binary patch',
     'old mode 100644'
   ]) {
-    assert.equal(parseUnifiedDiff(metadata + '\\n' + modify, { expectedPath: 'src/app.js', action: 'modify' }).ok, false);
+    assert.equal(parseUnifiedDiff(metadata + '\n' + modify, { expectedPath: 'src/app.js', action: 'modify' }).ok, false);
   }
 });
 
@@ -45,8 +45,8 @@ test('rejects malformed or incomplete hunk ranges and content', () => {
   const bad = [
     modify.replace('@@ -1,2 +1,2 @@', '@@ -1,3 +1,2 @@'),
     modify.replace('+const newValue = 2;', '?const newValue = 2;'),
-    modify.replace('@@ -1,2 +1,2 @@', '@@ -1,2 +1,2 @@\\n@@ -2,1 +2,1 @@'),
-    modify.replace(' const ready = true;\\n', '')
+    modify.replace('@@ -1,2 +1,2 @@', '@@ -1,2 +1,2 @@\n@@ -2,1 +2,1 @@'),
+    modify.replace(' const ready = true;\n', '')
   ];
   for (const patch of bad) {
     assert.equal(parseUnifiedDiff(patch, { expectedPath: 'src/app.js', action: 'modify' }).ok, false);
