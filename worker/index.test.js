@@ -451,3 +451,14 @@ test('self-heal planner rejects oversized or malformed plan metadata', async () 
   }), env);
   assert.equal(response.status, 502);
 });
+
+
+test('self-heal planner rejects oversized raw request bodies before AI invocation', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = { async run() { throw new Error('AI must not be called'); } };
+  const response = await worker.fetch(request('/api/self-heal/plan', {
+    method: 'POST', token, body: { report: 'x'.repeat(17000) }
+  }), env);
+  assert.equal(response.status, 413);
+});
