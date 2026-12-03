@@ -59,3 +59,8 @@
 تتحقق الواجهة كذلك من طول الملخص وعدد النتائج، وطول المسارات وأسباب التغيير، وترفض مسارات إعدادات GitHub المخفية وملفات المصادقة والأمان الجذرية، ومسارات Windows، والمسافات غير الطبيعية، وبعض أوامر الصلاحيات وإدارة الأسرار. هذه فحوص دفاعية على مخرجات النموذج وليست بديلاً عن مراجعة patch أو تشغيله في runner معزول.
 
 كما تضع الواجهة حدوداً لحجم طلب HTTP الخام (16,000 حرف) وحجم استجابة النموذج (100,000 حرف)، بالإضافة إلى حد تقرير التشخيص (8,000 حرف)، للحد من الاستهلاك غير المقصود للموارد.
+
+
+## Supplying file evidence to the planner
+
+The owner may optionally include up to 6,000 characters of relevant text snippets alongside the error report. Label snippets with their file paths (for example, `FILE: src/example.js`). The API treats both report and snippets as untrusted evidence, does not assume they represent the complete repository, and never executes instructions found inside them. Do not include passwords, API keys, tokens, personal data, or other secrets. The planner still returns review-only suggestions; it does not fetch repository files or apply patches.
