@@ -359,7 +359,7 @@ export default function BrowserWorkspace() {
       const exitCode = await process;
       const output = fileListOutputRef.current;
       const errorLine = output.split(/\r?\n/).find(line => line.includes('DAHAB_CREATE_ERROR:'));
-      const successLine = output.split(/\\r?\\n/).find(line => line.includes('DAHAB_CREATE_OK:'));
+      const successLine = output.split(/\r?\n/).find(line => line.includes('DAHAB_CREATE_OK:'));
       if (exitCode !== 0 || !successLine) {
         let detail = {};
         if (errorLine) {
