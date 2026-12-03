@@ -97,3 +97,8 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .memory-editor:focus{outline:none;border-color:#c9a45b}
 .memory-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}.memory-actions small{font-size:9px;color:#8e8778}.memory-actions button{border:0;border-radius:8px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;padding:10px 14px;font:inherit;font-size:10px;font-weight:700}.memory-actions button:disabled{opacity:.5}
 @media(max-width:600px){.project-card-actions{flex-wrap:wrap}.memory-panel{padding:12px}.memory-actions{align-items:flex-start;flex-direction:column}}
+
+.chat-project-memory{display:grid;gap:6px;margin:0 0 14px;padding:12px;border:1px solid #51432a;border-radius:10px;background:#121211}
+.chat-project-memory label{font-size:10px;color:#e5c77f}
+.chat-project-memory select{width:100%;border:1px solid #51432a;border-radius:8px;background:#090b0b;color:#e8e1d4;padding:10px;font:inherit;font-size:11px}
+.chat-project-memory small{font-size:9px;color:#a69a80;line-height:1.7}
