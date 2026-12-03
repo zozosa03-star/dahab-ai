@@ -10,22 +10,32 @@ const ORIGIN = 'https://dahab-ai.zozosa03.workers.dev';
 function makeDb() {
   const projects = new Map();
   const generationJobs = new Map();
+  const selfHealJobs = new Map();
   return {
     projects,
     generationJobs,
+    selfHealJobs,
     prepare(sql) {
       let values = [];
       return {
         bind(...args) { values = args; return this; },
         async all() {
           if (sql.includes("FROM generation_jobs")) return { results: [...generationJobs.values()] };
+          if (sql.includes("FROM self_heal_jobs")) return { results: [...selfHealJobs.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)) };
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
         async first() {
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
+          if (sql.includes("FROM self_heal_jobs")) return selfHealJobs.get(values[0]) ?? null;
           return null;
         },
         async run() {
+          if (sql.startsWith("INSERT INTO self_heal_jobs")) {
+            const [id, summary, findings_json, changes_json] = values;
+            const now = new Date().toISOString();
+            selfHealJobs.set(id, { id, status: "review_required", summary, findings_json, changes_json, created_at: now, updated_at: now });
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("INSERT INTO generation_jobs")) {
             const [id, prompt] = values;
             const now = new Date().toISOString();
@@ -359,6 +369,48 @@ test('self-heal planner requires owner authentication and a bounded diagnostic r
     method: 'POST', token, body: { report: 'x'.repeat(8001) }
   }), env);
   assert.equal(oversized.status, 400);
+});
+
+test('self-heal jobs persist validated plans without executing or deploying them', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const saved = await worker.fetch(request('/api/self-heal/jobs', {
+    method: 'POST', token,
+    body: { plan: { summary: 'Review null guard', findings: ['Possible null value'], changes: [
+      { path: 'src/example.js', action: 'modify', rationale: 'Guard null', patch: 'if (!value) return;' }
+    ] } }
+  }), env);
+  assert.equal(saved.status, 201);
+  const created = await saved.json();
+  assert.equal(created.status, 'review_required');
+  assert.equal(created.executed, false);
+  assert.equal(created.deployed, false);
+
+  const detail = await worker.fetch(request('/api/self-heal/jobs/' + created.id, { token }), env);
+  assert.equal(detail.status, 200);
+  const job = (await detail.json()).job;
+  assert.equal(job.summary, 'Review null guard');
+  assert.equal(job.changes.length, 1);
+  assert.equal(job.executed, false);
+
+  const list = await worker.fetch(request('/api/self-heal/jobs', { token }), env);
+  assert.equal((await list.json()).jobs.length, 1);
+});
+
+test('self-heal job storage rejects unsafe plans and requires owner authentication', async () => {
+  const env = makeEnv();
+  const unauthorized = await worker.fetch(request('/api/self-heal/jobs', {
+    method: 'POST', body: { plan: { summary: 'x', findings: [], changes: [] } }
+  }), env);
+  assert.equal(unauthorized.status, 401);
+  const token = await login(env);
+  const unsafe = await worker.fetch(request('/api/self-heal/jobs', {
+    method: 'POST', token,
+    body: { plan: { summary: 'Unsafe', findings: [], changes: [
+      { path: '../secret', action: 'modify', rationale: 'bad', patch: 'x' }
+    ] } }
+  }), env);
+  assert.equal(unsafe.status, 422);
 });
 
 test('self-heal planner passes bounded file context as untrusted evidence', async () => {
