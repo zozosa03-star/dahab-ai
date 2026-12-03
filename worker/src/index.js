@@ -445,7 +445,7 @@ export default {
 
       // Persistent, per-project memory files. Only the six known Markdown files are writable.
       const memoryFileNames = ["PROJECT_MEMORY.md", "PROGRESS.md", "DECISIONS.md", "ARCHITECTURE.md", "CHANGELOG.md", "TODO.md"];
-      const memoryMatch = url.pathname.match(/^\\/api\\/projects\\/([0-9a-f-]{36})\\/memory(?:\\/([^/]+))?$/i);
+      const memoryMatch = url.pathname.match(/^\/api\/projects\/([0-9a-f-]{36})\/memory(?:\/([^/]+))?$/i);
       if (memoryMatch && (request.method === "GET" || request.method === "PUT")) {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const projectId = memoryMatch[1];
@@ -453,12 +453,12 @@ export default {
         if (!project) return json({ error: "المشروع غير موجود." }, 404, headers);
         if (request.method === "GET" && !memoryMatch[2]) {
           const defaults = {
-            "PROJECT_MEMORY.md": "# ذاكرة المشروع\\n\\nالهدف:\\n\\nالمتطلبات الأساسية:\\n\\nملاحظات مهمة:\\n",
-            "PROGRESS.md": "# التقدم\\n\\nآخر مرحلة:\\n\\nما تم إنجازه:\\n\\nالخطوة التالية:\\n",
-            "DECISIONS.md": "# القرارات\\n\\nسجّل هنا القرارات التي وافق عليها المالك وأسبابها.\\n",
-            "ARCHITECTURE.md": "# البنية التقنية\\n\\nالواجهة:\\n\\nالخادم:\\n\\nقاعدة البيانات:\\n\\nالتكاملات:\\n",
-            "CHANGELOG.md": "# سجل التغييرات\\n\\n",
-            "TODO.md": "# المهام القادمة\\n\\n- [ ] تحديد أول مهمة\\n"
+            "PROJECT_MEMORY.md": "# ذاكرة المشروع\n\nالهدف:\n\nالمتطلبات الأساسية:\n\nملاحظات مهمة:\n",
+            "PROGRESS.md": "# التقدم\n\nآخر مرحلة:\n\nما تم إنجازه:\n\nالخطوة التالية:\n",
+            "DECISIONS.md": "# القرارات\n\nسجّل هنا القرارات التي وافق عليها المالك وأسبابها.\n",
+            "ARCHITECTURE.md": "# البنية التقنية\n\nالواجهة:\n\nالخادم:\n\nقاعدة البيانات:\n\nالتكاملات:\n",
+            "CHANGELOG.md": "# سجل التغييرات\n\n",
+            "TODO.md": "# المهام القادمة\n\n- [ ] تحديد أول مهمة\n"
           };
           for (const [name, content] of Object.entries(defaults)) {
             await env.DB.prepare("INSERT OR IGNORE INTO project_memory_files (project_id, file_name, content) VALUES (?, ?, ?)")
