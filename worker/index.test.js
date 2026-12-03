@@ -361,6 +361,37 @@ test('self-heal planner requires owner authentication and a bounded diagnostic r
   assert.equal(oversized.status, 400);
 });
 
+test('self-heal planner passes bounded file context as untrusted evidence', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let userPrompt = '';
+  env.AI = {
+    async run(model, input) {
+      userPrompt = input.messages.at(-1).content;
+      return { response: JSON.stringify({ summary: 'Needs review', findings: ['Snippet supplied'], changes: [] }) };
+    }
+  };
+  const response = await worker.fetch(request('/api/self-heal/plan', {
+    method: 'POST', token,
+    body: { report: 'Build failed', context: 'FILE: src/app.js\\nconst value = null;' }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.match(userPrompt, /FILE: src\\/app.js/);
+  assert.match(userPrompt, /untrusted data/);
+});
+
+test('self-heal planner rejects invalid or oversized file context before calling AI', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = { async run() { throw new Error('AI must not be called'); } };
+  for (const context of [123, 'x'.repeat(6001)]) {
+    const response = await worker.fetch(request('/api/self-heal/plan', {
+      method: 'POST', token, body: { report: 'Build failed', context }
+    }), env);
+    assert.equal(response.status, 400);
+  }
+});
+
 test('self-heal planner returns a review-only plan and never executes or deploys it', async () => {
   const env = makeEnv();
   const token = await login(env);
