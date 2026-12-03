@@ -10,6 +10,7 @@ const sections = [
   { id: 'voice', icon: '♫', title: 'الصوت', desc: 'تحويل النص إلى كلام' },
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
   { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
+  { id: 'selfheal', icon: '⟳', title: 'الإصلاح الذاتي', desc: 'شخّص الأخطاء وجهّز خطة إصلاح آمنة' },
 ];
 
 export default function App() {
@@ -35,6 +36,10 @@ export default function App() {
   const [codeError, setCodeError] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
   const [codeActivity, setCodeActivity] = useState([]);
+  const [repairReport, setRepairReport] = useState('');
+  const [repairPlan, setRepairPlan] = useState(null);
+  const [repairError, setRepairError] = useState('');
+  const [planningRepair, setPlanningRepair] = useState(false);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -121,6 +126,32 @@ export default function App() {
       setCodeActivity((items) => [...items.map((item) => item.state === 'running' ? { ...item, state: 'failed' } : item), { id: 4, text: 'توقفت المهمة بسبب خطأ في الاتصال أو التوليد', state: 'failed', time: new Date().toLocaleTimeString('ar') }]);
     } finally {
       setGeneratingCode(false);
+    }
+  }
+
+  async function createRepairPlan(event) {
+    event.preventDefault();
+    const report = repairReport.trim();
+    if (!report || planningRepair) return;
+    setPlanningRepair(true);
+    setRepairError('');
+    setRepairPlan(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/self-heal/plan`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ report })
+      });
+      const data = await response.json();
+      if (!response.ok || !data.plan) throw new Error(data.error || 'تعذّر إعداد خطة الإصلاح');
+      setRepairPlan(data);
+    } catch (error) {
+      setRepairError(error.message || 'تعذّر الاتصال بمحرك التشخيص');
+    } finally {
+      setPlanningRepair(false);
     }
   }
 
@@ -311,6 +342,33 @@ export default function App() {
               </section>
               {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
+            </div>
+          ) : active === 'selfheal' ? (
+            <div className="feature-panel">
+              <div className="feature-icon">⟳</div>
+              <h2>مركز الإصلاح الذاتي</h2>
+              <p>أرسل تقرير الخطأ أو سجل الفشل، وسيحلله دهب AI ويقترح خطة تغييرات آمنة للمراجعة.</p>
+              <form className="code-form" onSubmit={createRepairPlan}>
+                <textarea value={repairReport} onChange={(event) => setRepairReport(event.target.value)} maxLength={8000} rows={7} placeholder="الصق رسالة الخطأ أو وصف المشكلة هنا..." aria-label="تقرير الخطأ" required />
+                {repairError && <div className="chat-error" role="alert">{repairError}</div>}
+                <button type="submit" disabled={!repairReport.trim() || planningRepair}>{planningRepair ? 'جارٍ تحليل الخطأ...' : 'حلّل وأنشئ خطة إصلاح ✦'}</button>
+              </form>
+              {repairPlan && (
+                <section className="code-result" aria-live="polite">
+                  <div className="code-result-head"><b>خطة الإصلاح المقترحة</b><span className="work-state">تحتاج مراجعة</span></div>
+                  <p>{repairPlan.plan.summary}</p>
+                  <ul>{repairPlan.plan.findings.map((finding, index) => <li key={index}>{finding}</li>)}</ul>
+                  {repairPlan.plan.changes.length === 0 ? <p>لا توجد تعديلات مقترحة حالياً؛ التقرير يحتاج أدلة إضافية.</p> :
+                    repairPlan.plan.changes.map((change, index) => (
+                      <article className="project-card" key={index}>
+                        <div><h3 dir="ltr">{change.path}</h3><p>{change.rationale}</p><pre>{change.patch}</pre></div>
+                      </article>
+                    ))
+                  }
+                  <small>هذه خطة للمراجعة فقط. لم يتم تعديل الملفات أو تشغيل الكود أو النشر.</small>
+                </section>
+              )}
+              <div className="setup-status"><span className="status-dot" /><div><b>حماية التنفيذ مفعّلة</b><small>الخطط الحساسة والمقترحات المدمرة تُرفض. التنفيذ والنشر التلقائي غير متاحين بعد.</small></div></div>
             </div>
           ) : active === 'projects' ? (
             <div className="projects-panel">
