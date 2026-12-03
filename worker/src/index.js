@@ -148,6 +148,73 @@ export default {
         return json({ owner: true, app: "Dahab AI" }, 200, headers);
       }
 
+      if (url.pathname === "/api/self-heal/jobs" && request.method === "POST") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        let body;
+        try {
+          const rawBody = await request.text();
+          if (rawBody.length > 60000) return json({ error: "حجم خطة الإصلاح أكبر من الحد المسموح." }, 413, headers);
+          body = JSON.parse(rawBody);
+        } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        const plan = body?.plan;
+        if (!plan || typeof plan !== "object" || Array.isArray(plan) ||
+            typeof plan.summary !== "string" || !plan.summary.trim() || plan.summary.length > 500 ||
+            !Array.isArray(plan.findings) || plan.findings.length > 12 ||
+            !Array.isArray(plan.changes) || plan.changes.length > 8 ||
+            plan.findings.some((item) => typeof item !== "string" || item.length > 1000)) {
+          return json({ error: "خطة الإصلاح غير صالحة للحفظ." }, 400, headers);
+        }
+        const protectedPath = /(^\.github($|\/)|(^|\/)wrangler\.toml$|(^|\/)(\.env|\.env\..*)$|(^|\/)(secrets?|credentials?)(\/|\.[^/]+$)|(^|\/)migrations?(\/|$)|(^|\/)(auth|authentication|security)(\/|\.[^/]+$)|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock$)/i;
+        const seenPaths = new Set();
+        for (const change of plan.changes) {
+          if (!change || typeof change.path !== "string" || typeof change.rationale !== "string" ||
+              typeof change.patch !== "string" || !["add", "modify"].includes(change.action)) {
+            return json({ error: "تحتوي الخطة على تغيير غير صالح." }, 400, headers);
+          }
+          const path = change.path;
+          if (!path || path !== path.trim() || path.length > 240 || path.includes("\\") ||
+              path.includes(":") || path.includes("\0") || path.startsWith("/") ||
+              path.split("/").some((part) => !part || part === "." || part === ".." || part.length > 100) ||
+              path === ".git" || path.startsWith(".git/") || protectedPath.test(path) ||
+              seenPaths.has(path) || !change.rationale.trim() || change.rationale.length > 1000 ||
+              !change.patch.trim() || change.patch.length > 12000 ||
+              /\\bDROP\\s+(TABLE|DATABASE)\\b|\\bTRUNCATE\\b|\\bDELETE\\s+FROM\\b|\\bALTER\\s+USER\\b|\\bchmod\\s+777\\b|\\brm\\s+-rf\\b|\\b(wrangler|gh)\\s+secret\\b/i.test(change.patch)) {
+            return json({ error: "رفضت بوابة الأمان حفظ خطة تحتوي على مسار أو تعديل غير مسموح." }, 422, headers);
+          }
+          seenPaths.add(path);
+        }
+        const id = crypto.randomUUID();
+        await env.DB.prepare(
+          "INSERT INTO self_heal_jobs (id, status, summary, findings_json, changes_json) VALUES (?, 'review_required', ?, ?, ?)"
+        ).bind(id, plan.summary.trim(), JSON.stringify(plan.findings), JSON.stringify(plan.changes)).run();
+        return json({ id, status: "review_required", executed: false, deployed: false }, 201, headers);
+      }
+
+      if (url.pathname === "/api/self-heal/jobs" && request.method === "GET") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const result = await env.DB.prepare(
+          "SELECT id, status, summary, created_at, updated_at FROM self_heal_jobs ORDER BY created_at DESC LIMIT 30"
+        ).all();
+        return json({ jobs: result.results ?? [] }, 200, headers);
+      }
+
+      const selfHealJobMatch = url.pathname.match(/^\\/api\\/self-heal\\/jobs\\/([0-9a-f-]{36})$/i);
+      if (selfHealJobMatch && request.method === "GET") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const job = await env.DB.prepare(
+          "SELECT id, status, summary, findings_json, changes_json, created_at, updated_at FROM self_heal_jobs WHERE id = ?"
+        ).bind(selfHealJobMatch[1]).first();
+        if (!job) return json({ error: "مهمة الإصلاح غير موجودة." }, 404, headers);
+        return json({ job: {
+          id: job.id, status: job.status, summary: job.summary,
+          findings: JSON.parse(job.findings_json), changes: JSON.parse(job.changes_json),
+          created_at: job.created_at, updated_at: job.updated_at,
+          executed: false, deployed: false
+        } }, 200, headers);
+      }
+
       if (url.pathname === "/api/code/jobs" && request.method === "POST") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         let body;
