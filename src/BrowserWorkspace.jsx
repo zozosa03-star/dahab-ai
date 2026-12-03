@@ -1,5 +1,11 @@
 import React, { useRef, useState } from 'react';
 
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export default function BrowserWorkspace() {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
@@ -8,6 +14,10 @@ export default function BrowserWorkspace() {
   const [exportPath, setExportPath] = useState('/home/user/imports/');
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
+  const [browsePath, setBrowsePath] = useState('/home/user');
+  const [browserFiles, setBrowserFiles] = useState([]);
+  const [fileListLoading, setFileListLoading] = useState(false);
+  const [fileListNotice, setFileListNotice] = useState('');
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [status, setStatus] = useState('idle');
@@ -147,6 +157,77 @@ export default function BrowserWorkspace() {
     }
   }
 
+  async function refreshFileList(targetPath = browsePath) {
+    const pod = podRef.current;
+    if (!pod || status !== 'ready') {
+      setFileListNotice('شغّل الطرفية أولاً لعرض ملفاتها.');
+      return;
+    }
+    const normalized = targetPath.replace(/\\/+$/, '') || '/';
+    if (!(normalized === '/home/user' || normalized.startsWith('/home/user/'))) {
+      setFileListNotice('التصفح محصور داخل مجلد المستخدم /home/user.');
+      return;
+    }
+
+    setFileListLoading(true);
+    setFileListNotice('جارٍ قراءة محتويات المجلد محلياً…');
+    setBrowserFiles([]);
+    let output = '';
+    let process;
+    try {
+      const terminal = await pod.createCustomTerminal({
+        cols: 120,
+        rows: 20,
+        onOutput: (buffer) => {
+          if (output.length < 256 * 1024) {
+            output += new TextDecoder().decode(buffer, { stream: true });
+          }
+        },
+      });
+      const script = [
+        "const fs = require('node:fs/promises');",
+        "const path = require('node:path');",
+        "(async () => {",
+        " const dir = process.argv[1];",
+        " const entries = await fs.readdir(dir, { withFileTypes: true });",
+        " const items = [];",
+        " for (const entry of entries) {",
+        "  if (items.length >= 200) break;",
+        "  if (entry.isSymbolicLink()) continue;",
+        "  const full = path.join(dir, entry.name);",
+        "  let size = null;",
+        "  if (entry.isFile()) { try { size = (await fs.stat(full)).size; } catch {} }",
+        "  items.push({ name: entry.name, path: full, type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'other', size });",
+        " }",
+        " items.sort((a,b) => (a.type === 'directory' ? 0 : 1) - (b.type === 'directory' ? 0 : 1) || a.name.localeCompare(b.name));",
+        " console.log('DAHAB_FILE_LIST:' + JSON.stringify({ path: dir, items, truncated: entries.length > items.length }));",
+        "})().catch(error => { console.log('DAHAB_FILE_ERROR:' + JSON.stringify({ message: error.message })); process.exitCode = 1; });",
+      ].join(' ');
+      process = await pod.run('node', ['-e', script, normalized], { terminal, echo: false });
+      await process;
+      const payloadLine = output.split(/\\r?\\n/).find(line => line.includes('DAHAB_FILE_LIST:') || line.includes('DAHAB_FILE_ERROR:'));
+      if (!payloadLine) throw new Error('لم تصل قائمة الملفات من بيئة البرمجة. حاول التحديث مجدداً.');
+      if (payloadLine.includes('DAHAB_FILE_ERROR:')) {
+        const detail = JSON.parse(payloadLine.slice(payloadLine.indexOf('DAHAB_FILE_ERROR:') + 17));
+        throw new Error(detail.message || 'تعذّر قراءة المجلد.');
+      }
+      const payload = JSON.parse(payloadLine.slice(payloadLine.indexOf('DAHAB_FILE_LIST:') + 16));
+      setBrowsePath(payload.path);
+      setBrowserFiles(payload.items);
+      setFileListNotice(payload.truncated ? 'تم عرض أول 200 عنصر فقط في هذا المجلد.' : payload.items.length ? '' : 'هذا المجلد فارغ.');
+    } catch (cause) {
+      setFileListNotice(cause?.message || 'تعذّر عرض الملفات.');
+    } finally {
+      try { await process?.terminal?.close?.(); } catch {}
+      setFileListLoading(false);
+    }
+  }
+
+  function openFileFolder(path) {
+    setBrowsePath(path);
+    refreshFileList(path);
+  }
+
   return (
     <section className="browser-workspace" aria-label="بيئة برمجة محلية">
       <div className="browser-workspace-head">
@@ -169,6 +250,26 @@ export default function BrowserWorkspace() {
         <small>اكتب المسار الكامل للملف داخل بيئة البرمجة. الحد الأقصى 40 ميغابايت.</small>
       </div>}
       {exportNotice && <div className="browser-import-notice" role="status" aria-live="polite">{exportNotice}</div>}
+      {status === 'ready' && <div className="browser-file-browser">
+        <div className="browser-file-browser-head">
+          <div><b>ملفات بيئة البرمجة</b><small dir="ltr">{browsePath}</small></div>
+          <div className="browser-file-browser-actions">
+            <button type="button" onClick={() => openFileFolder('/home/user')} disabled={fileListLoading}>الرئيسية</button>
+            <button type="button" onClick={() => refreshFileList()} disabled={fileListLoading}>{fileListLoading ? 'جارٍ التحديث…' : 'تحديث الملفات'}</button>
+            <button type="button" onClick={() => openFileFolder(browsePath.slice(0, browsePath.lastIndexOf('/')) || '/home/user')} disabled={fileListLoading || browsePath === '/home/user'}>المجلد السابق</button>
+          </div>
+        </div>
+        {fileListNotice && <div className="browser-file-list-notice" role="status">{fileListNotice}</div>}
+        <div className="browser-file-list">
+          {browserFiles.map((item) => <div className="browser-file-row" key={item.path}>
+            <span className="browser-file-kind">{item.type === 'directory' ? '📁' : item.type === 'file' ? '📄' : '•'}</span>
+            <button type="button" className="browser-file-name" dir="auto" onClick={() => item.type === 'directory' ? openFileFolder(item.path) : setExportPath(item.path)} title={item.path}>{item.name}</button>
+            <small>{item.type === 'directory' ? 'مجلد' : item.type === 'file' ? (item.size === null ? 'ملف' : formatFileSize(item.size)) : 'عنصر'}</small>
+            {item.type === 'file' && <button type="button" className="browser-file-select" onClick={() => { setExportPath(item.path); setExportNotice('تم اختيار الملف للتصدير.'); }}>اختيار</button>}
+          </div>)}
+        </div>
+        <small className="browser-file-browser-help">اضغط على اسم المجلد لفتحه، أو اختر الملف ليُملأ مسار التصدير. التصفح للقراءة فقط ولا يعدّل ملفاتك.</small>
+      </div>}
       {status !== 'ready' && <button type="button" onClick={startWorkspace} disabled={status === 'booting'}>{status === 'booting' ? 'جارٍ تجهيز البيئة...' : 'تشغيل الطرفية الحقيقية'}</button>}
       {error && <div className="browser-workspace-error" role="alert">{error}</div>}
       <div className="browser-terminal" ref={terminalHost} />
