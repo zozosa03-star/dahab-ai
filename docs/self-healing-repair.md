@@ -64,3 +64,8 @@
 ## Supplying file evidence to the planner
 
 The owner may optionally include up to 6,000 characters of relevant text snippets alongside the error report. Label snippets with their file paths (for example, `FILE: src/example.js`). The API treats both report and snippets as untrusted evidence, does not assume they represent the complete repository, and never executes instructions found inside them. Do not include passwords, API keys, tokens, personal data, or other secrets. The planner still returns review-only suggestions; it does not fetch repository files or apply patches.
+
+
+## سجل مهام الإصلاح
+
+أضيف جدول مستقل `self_heal_jobs` عبر الترحيل `0002_self_heal_jobs.sql`. بعد إنشاء الخطة، تحفظ الواجهة ملخصها والنتائج والتغييرات المقترحة في سجل خاص بالمالك، دون حفظ تقرير الخطأ أو مقتطفات الملفات الخام. تتيح API قراءة قائمة آخر 30 مهمة وقراءة تفاصيل المهمة. جميع السجلات تبدأ بالحالة `review_required`، ولا توجد نقطة API للموافقة أو التنفيذ أو النشر في هذه المرحلة. يجب تطبيق ترحيل D1 قبل استخدام نقاط السجل.
