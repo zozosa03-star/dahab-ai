@@ -1,0 +1,6 @@
+name = "dahab-ai"
+compatibility_date = "2026-12-03"
+
+# Serve the Vite production build as Cloudflare Workers Static Assets.
+[assets]
+directory = "./dist"
