@@ -79,7 +79,19 @@ async function verifySession(request, env) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("origin");
-  if (!origin || !env.APP_ORIGIN || origin !== env.APP_ORIGIN) return {};
+  if (!origin || !env.APP_ORIGIN) return {};
+
+  // APP_ORIGIN is an origin, not a URL path. Normalize harmless formatting
+  // differences (such as a trailing slash) while still requiring an exact
+  // scheme + host + port match with the browser's Origin header.
+  let configuredOrigin;
+  try {
+    configuredOrigin = new URL(env.APP_ORIGIN).origin;
+  } catch {
+    return {};
+  }
+  if (origin !== configuredOrigin) return {};
+
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
