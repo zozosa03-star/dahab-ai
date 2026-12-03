@@ -643,3 +643,33 @@ test('stored self-heal plans reject destructive SQL and shell operations', async
     assert.equal(response.status, 422, patch);
   }
 });
+
+test('project memory rejects unauthorized writes, unknown files, oversized content, and missing projects', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/projects', {
+    method: 'POST', token, body: { title: 'اختبار حدود الذاكرة' }
+  }), env);
+  const project = await created.json();
+  const path = '/api/projects/' + project.id + '/memory/PROJECT_MEMORY.md';
+
+  const unauthorizedWrite = await worker.fetch(request(path, {
+    method: 'PUT', body: { content: 'لا يجب حفظ هذا' }
+  }), env);
+  assert.equal(unauthorizedWrite.status, 401);
+
+  const unknownFile = await worker.fetch(request('/api/projects/' + project.id + '/memory/secret.txt', {
+    method: 'PUT', token, body: { content: 'not allowed' }
+  }), env);
+  assert.equal(unknownFile.status, 400);
+
+  const oversized = await worker.fetch(request(path, {
+    method: 'PUT', token, body: { content: 'x'.repeat(20001) }
+  }), env);
+  assert.equal(oversized.status, 400);
+
+  const missingProject = await worker.fetch(request('/api/projects/00000000-0000-4000-8000-000000000000/memory', {
+    token
+  }), env);
+  assert.equal(missingProject.status, 404);
+});
