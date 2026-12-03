@@ -11,6 +11,9 @@ export default function BrowserWorkspace() {
   const podRef = useRef(null);
   const bootingRef = useRef(false);
   const importInput = useRef(null);
+  const fileListTerminalRef = useRef(null);
+  const fileListOutputRef = useRef('');
+  const fileListDecoderRef = useRef(null);
   const [exportPath, setExportPath] = useState('/home/user/imports/');
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState('');
@@ -172,18 +175,22 @@ export default function BrowserWorkspace() {
     setFileListLoading(true);
     setFileListNotice('جارٍ قراءة محتويات المجلد محلياً…');
     setBrowserFiles([]);
-    let output = '';
     let process;
     try {
-      const terminal = await pod.createCustomTerminal({
-        cols: 120,
-        rows: 20,
-        onOutput: (buffer) => {
-          if (output.length < 256 * 1024) {
-            output += new TextDecoder().decode(buffer, { stream: true });
-          }
-        },
-      });
+      fileListOutputRef.current = '';
+      fileListDecoderRef.current = new TextDecoder();
+      if (!fileListTerminalRef.current) {
+        fileListTerminalRef.current = await pod.createCustomTerminal({
+          cols: 120,
+          rows: 20,
+          onOutput: (buffer) => {
+            if (fileListOutputRef.current.length < 256 * 1024) {
+              fileListOutputRef.current += fileListDecoderRef.current.decode(buffer, { stream: true });
+            }
+          },
+        });
+      }
+      const terminal = fileListTerminalRef.current;
       const script = [
         "const fs = require('node:fs/promises');",
         "const path = require('node:path');",
@@ -218,7 +225,6 @@ export default function BrowserWorkspace() {
     } catch (cause) {
       setFileListNotice(cause?.message || 'تعذّر عرض الملفات.');
     } finally {
-      try { await process?.terminal?.close?.(); } catch {}
       setFileListLoading(false);
     }
   }
