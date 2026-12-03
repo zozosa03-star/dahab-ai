@@ -228,7 +228,7 @@ export default {
               path === ".git" || path.startsWith(".git/") || protectedPath.test(path) ||
               seenPaths.has(path) || !change.rationale.trim() || change.rationale.length > 1000 ||
               !change.patch.trim() || change.patch.length > 12000 ||
-              /\\bDROP\\s+(TABLE|DATABASE)\\b|\\bTRUNCATE\\b|\\bDELETE\\s+FROM\\b|\\bALTER\\s+USER\\b|\\bchmod\\s+777\\b|\\brm\\s+-rf\\b|\\b(wrangler|gh)\\s+secret\\b/i.test(change.patch)) {
+              /\bDROP\s+(TABLE|DATABASE)\b|\bTRUNCATE\b|\bDELETE\s+FROM\b|\bALTER\s+USER\b|\bchmod\s+777\b|\brm\s+-rf\b|\b(wrangler|gh)\s+secret\b/i.test(change.patch)) {
             return json({ error: "رفضت بوابة الأمان حفظ خطة تحتوي على مسار أو تعديل غير مسموح." }, 422, headers);
           }
           seenPaths.add(path);
