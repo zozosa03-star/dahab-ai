@@ -148,7 +148,17 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok || !data.plan) throw new Error(data.error || 'تعذّر إعداد خطة الإصلاح');
-      setRepairPlan(data);
+      const savedResponse = await fetch(`${API_BASE}/api/self-heal/jobs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ plan: data.plan })
+      });
+      const saved = await savedResponse.json();
+      if (!savedResponse.ok || !saved.id) throw new Error(saved.error || 'تم إعداد الخطة لكن تعذّر حفظ سجلها');
+      setRepairPlan({ ...data, jobId: saved.id });
     } catch (error) {
       setRepairError(error.message || 'تعذّر الاتصال بمحرك التشخيص');
     } finally {
@@ -361,6 +371,8 @@ export default function App() {
                 <section className="code-result" aria-live="polite">
                   <div className="code-result-head"><b>خطة الإصلاح المقترحة</b><span className="work-state">تحتاج مراجعة</span></div>
                   <p>{repairPlan.plan.summary}</p>
+                  <small>رقم مهمة الإصلاح: {repairPlan.jobId}</small>
+                  <small>تم حفظ الخطة في سجل المراجعة فقط؛ لم يتم تنفيذ أي تعديل أو نشر.</small>
                   <ul>{repairPlan.plan.findings.map((finding, index) => <li key={index}>{finding}</li>)}</ul>
                   {repairPlan.plan.changes.length === 0 ? <p>لا توجد تعديلات مقترحة حالياً؛ التقرير يحتاج أدلة إضافية.</p> :
                     repairPlan.plan.changes.map((change, index) => (
