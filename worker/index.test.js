@@ -83,11 +83,7 @@ test('health endpoint responds without an owner session', async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
-    service: 'dahab-ai-api',
-    status: 'online',
-    databaseConfigured: true,
-    authenticationConfigured: true,
-    aiConfigured: false
+    service: 'dahab-ai-api'
   });
 });
 
