@@ -173,7 +173,7 @@ export default function BrowserWorkspace() {
       setFileListNotice('شغّل الطرفية أولاً لعرض ملفاتها.');
       return;
     }
-    const normalized = targetPath.replace(/\\/+$/, '') || '/';
+    const normalized = targetPath.replace(/\/+$/, '') || '/';
     if (!(normalized === '/home/user' || normalized.startsWith('/home/user/'))) {
       setFileListNotice('التصفح محصور داخل مجلد المستخدم /home/user.');
       return;
