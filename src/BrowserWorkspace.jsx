@@ -285,6 +285,8 @@ export default function BrowserWorkspace() {
       await tempFile.write(editContent);
       await tempFile.close();
       tempFile = null;
+      fileListOutputRef.current = '';
+      fileListDecoderRef.current = new TextDecoder();
       const terminal = fileListTerminalRef.current || await pod.createCustomTerminal({
         cols: 100,
         rows: 8,
@@ -365,7 +367,7 @@ export default function BrowserWorkspace() {
           </div>
           <small>يدعم الملفات النصية حتى 1 ميغابايت. يُحفظ الملف الأصلي بعد تجهيز نسخة مؤقتة واستبداله بنجاح.</small>
         </div>}
-        <small className="browser-file-browser-help">اضغط على اسم المجلد لفتحه، أو اختر الملف ليُملأ مسار التصدير. التصفح للقراءة فقط ولا يعدّل ملفاتك.</small>
+        <small className="browser-file-browser-help">اضغط على اسم المجلد لفتحه، أو اختر الملف للتصدير أو التحرير. لا تُحفظ أي تعديلات إلا بعد ضغط زر الحفظ في المحرر.</small>
       </div>}
       {status !== 'ready' && <button type="button" onClick={startWorkspace} disabled={status === 'booting'}>{status === 'booting' ? 'جارٍ تجهيز البيئة...' : 'تشغيل الطرفية الحقيقية'}</button>}
       {error && <div className="browser-workspace-error" role="alert">{error}</div>}
