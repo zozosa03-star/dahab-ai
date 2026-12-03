@@ -12,6 +12,13 @@ export default function BrowserWorkspace() {
     setError('');
     terminalHost.current?.replaceChildren();
     try {
+      if (!window.isSecureContext) {
+        throw new Error('يجب فتح دهب AI عبر اتصال HTTPS آمن حتى تعمل بيئة البرمجة.');
+      }
+      if (!window.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
+        throw new Error('المتصفح لم يفعّل العزل المطلوب لتشغيل BrowserPod. تحقّق من ترويسات COOP: same-origin وCOEP: require-corp في استضافة دهب AI، ثم أعد تحميل الصفحة.');
+      }
+
       const { BrowserPod } = await import('@leaningtech/browserpod');
       const network = await BrowserPod.createFetchNetwork({
         fetch: BrowserPod.opinionatedFetch,
