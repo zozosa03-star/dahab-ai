@@ -26,6 +26,8 @@ export default function BrowserWorkspace() {
   const [editLoading, setEditLoading] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editNotice, setEditNotice] = useState('');
+  const [newEntryName, setNewEntryName] = useState('');
+  const [creatingEntry, setCreatingEntry] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState('');
   const [status, setStatus] = useState('idle');
@@ -311,6 +313,73 @@ export default function BrowserWorkspace() {
     }
   }
 
+  async function createBrowserEntry(kind) {
+    const pod = podRef.current;
+    const name = newEntryName.trim().normalize('NFKC');
+    const basePath = browsePath.replace(/\\/+$/, '') || '/';
+    if (!pod || status !== 'ready') {
+      setFileListNotice('شغّل بيئة البرمجة أولاً.');
+      return;
+    }
+    if (!(basePath === '/home/user' || basePath.startsWith('/home/user/'))) {
+      setFileListNotice('الإنشاء محصور داخل مساحة المستخدم /home/user.');
+      return;
+    }
+    if (!name || name.length > 100 || name === '.' || name === '..' || name.includes('..') ||
+        /[\\/\\\\\\x00-\\x1f\\x7f]/.test(name)) {
+      setFileListNotice('اكتب اسماً صالحاً حتى 100 محرف، دون / أو \\ أو نقطتين متتاليتين.');
+      return;
+    }
+
+    const targetPath = basePath + '/' + name;
+    if (targetPath.length > 240) {
+      setFileListNotice('المسار طويل جداً. اختر اسماً أقصر.');
+      return;
+    }
+
+    setCreatingEntry(true);
+    setFileListNotice(kind === 'directory' ? 'جارٍ إنشاء المجلد محلياً…' : 'جارٍ إنشاء الملف محلياً…');
+    try {
+      fileListOutputRef.current = '';
+      fileListDecoderRef.current = new TextDecoder();
+      if (!fileListTerminalRef.current) {
+        fileListTerminalRef.current = await pod.createCustomTerminal({
+          cols: 100,
+          rows: 8,
+          onOutput: (buffer) => {
+            if (fileListOutputRef.current.length < 256 * 1024) {
+              fileListOutputRef.current += fileListDecoderRef.current.decode(buffer, { stream: true });
+            }
+          },
+        });
+      }
+      const terminal = fileListTerminalRef.current;
+      const script = "const fs = require('node:fs/promises'); (async () => { const target = process.argv[1]; const kind = process.argv[2]; if (kind === 'directory') await fs.mkdir(target); else await fs.writeFile(target, '', { flag: 'wx' }); console.log('DAHAB_CREATE_OK:' + JSON.stringify({ target, kind })); })().catch(error => { console.log('DAHAB_CREATE_ERROR:' + JSON.stringify({ code: error.code, message: error.message })); process.exitCode = 1; });";
+      const process = await pod.run('node', ['-e', script, targetPath, kind], { terminal, echo: false });
+      const exitCode = await process;
+      const output = fileListOutputRef.current;
+      const errorLine = output.split(/\\r?\\n/).find(line => line.includes('DAHAB_CREATE_ERROR:'));
+      const successLine = output.split(/\\r?\\n/).find(line => line.includes('DAHAB_CREATE_OK:'));
+      if (exitCode !== 0 || !successLine) {
+        let detail = {};
+        if (errorLine) {
+          try { detail = JSON.parse(errorLine.slice(errorLine.indexOf('DAHAB_CREATE_ERROR:') + 18)); } catch {}
+        }
+        if (detail.code === 'EEXIST') {
+          throw new Error('يوجد ملف أو مجلد بهذا الاسم بالفعل؛ لم يتم استبداله.');
+        }
+        throw new Error(detail.message || 'تعذّر إنشاء العنصر. تحقق من صلاحيات المجلد.');
+      }
+      setNewEntryName('');
+      setFileListNotice(kind === 'directory' ? 'تم إنشاء المجلد بنجاح.' : 'تم إنشاء الملف الفارغ بنجاح.');
+      await refreshFileList(basePath);
+    } catch (cause) {
+      setFileListNotice(cause?.message || 'تعذّر إنشاء الملف أو المجلد.');
+    } finally {
+      setCreatingEntry(false);
+    }
+  }
+
   function openFileFolder(path) {
     setBrowsePath(path);
     refreshFileList(path);
@@ -346,6 +415,15 @@ export default function BrowserWorkspace() {
             <button type="button" onClick={() => refreshFileList()} disabled={fileListLoading}>{fileListLoading ? 'جارٍ التحديث…' : 'تحديث الملفات'}</button>
             <button type="button" onClick={() => openFileFolder(browsePath.slice(0, browsePath.lastIndexOf('/')) || '/home/user')} disabled={fileListLoading || browsePath === '/home/user'}>المجلد السابق</button>
           </div>
+        </div>
+        <div className="browser-new-entry">
+          <label htmlFor="browser-new-entry-name">إنشاء داخل هذا المجلد</label>
+          <input id="browser-new-entry-name" type="text" value={newEntryName} onChange={(event) => setNewEntryName(event.target.value)} maxLength={100} placeholder="اسم الملف أو المجلد" disabled={creatingEntry} />
+          <div className="browser-new-entry-actions">
+            <button type="button" onClick={() => createBrowserEntry('directory')} disabled={creatingEntry || !newEntryName.trim()}>مجلد جديد</button>
+            <button type="button" onClick={() => createBrowserEntry('file')} disabled={creatingEntry || !newEntryName.trim()}>ملف جديد</button>
+          </div>
+          <small>الإنشاء محلي داخل /home/user، ولا يستبدل أي عنصر موجود.</small>
         </div>
         {fileListNotice && <div className="browser-file-list-notice" role="status">{fileListNotice}</div>}
         <div className="browser-file-list">
