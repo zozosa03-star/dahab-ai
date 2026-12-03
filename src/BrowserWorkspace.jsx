@@ -212,7 +212,7 @@ export default function BrowserWorkspace() {
       ].join(' ');
       process = await pod.run('node', ['-e', script, normalized], { terminal, echo: false });
       await process;
-      const payloadLine = fileListOutputRef.current.split(/\\r?\\n/).find(line => line.includes('DAHAB_FILE_LIST:') || line.includes('DAHAB_FILE_ERROR:'));
+      const payloadLine = fileListOutputRef.current.split(/\r?\n/).find(line => line.includes('DAHAB_FILE_LIST:') || line.includes('DAHAB_FILE_ERROR:'));
       if (!payloadLine) throw new Error('لم تصل قائمة الملفات من بيئة البرمجة. حاول التحديث مجدداً.');
       if (payloadLine.includes('DAHAB_FILE_ERROR:')) {
         const detail = JSON.parse(payloadLine.slice(payloadLine.indexOf('DAHAB_FILE_ERROR:') + 17));
