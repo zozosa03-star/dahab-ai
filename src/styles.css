@@ -90,3 +90,13 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .browser-file-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .browser-file-actions small{font-size:9px;color:#898273}
 .browser-import-notice{padding:9px 11px;border:1px solid #4b402b;border-radius:8px;background:#19170f;color:#d8c38e;font-size:9px;line-height:1.8;overflow-wrap:anywhere}
+
+
+.browser-export{display:grid;gap:8px;padding:12px;border:1px solid #383020;border-radius:10px;background:#15130f}
+.browser-export label{font-size:10px;color:#e0c98e}
+.browser-export-row{display:flex;gap:8px;align-items:center;min-width:0}
+.browser-export-row input{flex:1;min-width:0;height:40px;padding:0 10px;border:1px solid #393326;border-radius:8px;background:#090a09;color:#eee7d8;font:inherit;font-size:10px}
+.browser-export-row input:focus{outline:none;border-color:#c9a45b}
+.browser-export-row button{flex-shrink:0}
+.browser-export>small{font-size:9px;color:#898273;line-height:1.7}
+@media(max-width:520px){.browser-export-row{align-items:stretch;flex-direction:column}.browser-export-row button{width:100%}}
