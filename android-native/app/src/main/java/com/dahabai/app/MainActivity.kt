@@ -57,13 +57,16 @@ private class DahabVoiceAssistant(
 ) {
     private val recognizer: SpeechRecognizer? =
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
-    private val tts = TextToSpeech(context) { status ->
-        if (status == TextToSpeech.SUCCESS) ttsReady = true
-    }
     @Volatile private var ttsReady = false
+    private lateinit var tts: TextToSpeech
 
     init {
-        tts.language = Locale("ar")
+        tts = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts.setLanguage(Locale("ar"))
+                ttsReady = true
+            }
+        }
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { onListeningChanged(true) }
             override fun onBeginningOfSpeech() { onListeningChanged(true) }
