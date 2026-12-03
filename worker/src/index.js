@@ -117,14 +117,9 @@ export default {
       }
   
       if (url.pathname === "/api/health" && request.method === "GET") {
-        return json({
-          ok: true,
-          service: "dahab-ai-api",
-          status: "online",
-          databaseConfigured: Boolean(env.DB),
-          authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
-          aiConfigured: Boolean(env.AI && typeof env.AI.run === "function")
-        }, 200, headers);
+        // Keep this public endpoint deliberately minimal: configuration details
+        // belong behind the owner session, not in an unauthenticated probe.
+        return json({ ok: true, service: "dahab-ai-api" }, 200, headers);
       }
   
       if (url.pathname === "/api/login" && request.method === "POST") {
