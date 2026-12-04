@@ -11,10 +11,12 @@ function makeDb() {
   const projects = new Map();
   const generationJobs = new Map();
   const selfHealJobs = new Map();
+  const projectMemoryFiles = new Map();
   return {
     projects,
     generationJobs,
     selfHealJobs,
+    projectMemoryFiles,
     prepare(sql) {
       let values = [];
       return {
@@ -22,14 +24,35 @@ function makeDb() {
         async all() {
           if (sql.includes("FROM generation_jobs")) return { results: [...generationJobs.values()] };
           if (sql.includes("FROM self_heal_jobs")) return { results: [...selfHealJobs.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)) };
+          if (sql.includes("FROM project_memory_files")) return { results: [...projectMemoryFiles.values()].filter((row) => row.project_id === values[0]) };
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
         async first() {
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
           if (sql.includes("FROM self_heal_jobs")) return selfHealJobs.get(values[0]) ?? null;
+          if (sql.includes("FROM project_memory_files")) return projectMemoryFiles.get(values[0] + ":" + values[1]) ?? null;
+          if (sql.includes("FROM projects")) return projects.get(values[0]) ?? null;
           return null;
         },
         async run() {
+          if (sql.startsWith("INSERT OR IGNORE INTO project_memory_files")) {
+            const [project_id, file_name, content] = values;
+            const key = project_id + ":" + file_name;
+            if (!projectMemoryFiles.has(key)) projectMemoryFiles.set(key, { project_id, file_name, content, updated_at: new Date().toISOString() });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("INSERT INTO project_memory_files")) {
+            const [project_id, file_name, content] = values;
+            const row = { project_id, file_name, content, updated_at: new Date().toISOString() };
+            projectMemoryFiles.set(project_id + ":" + file_name, row);
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("UPDATE project_memory_files")) {
+            const [content, project_id, file_name] = values;
+            const row = projectMemoryFiles.get(project_id + ":" + file_name);
+            if (row) projectMemoryFiles.set(project_id + ":" + file_name, { ...row, content, updated_at: new Date().toISOString() });
+            return { meta: { changes: row ? 1 : 0 } };
+          }
           if (sql.startsWith("INSERT INTO self_heal_jobs")) {
             const [id, summary, findings_json, changes_json] = values;
             const now = new Date().toISOString();
@@ -49,7 +72,9 @@ function makeDb() {
             return { meta: { changes: 1 } };
           }
           if (sql.startsWith('DELETE FROM projects')) {
-            return { meta: { changes: projects.delete(values[0]) ? 1 : 0 } };
+            const deleted = projects.delete(values[0]);
+            for (const [key, row] of projectMemoryFiles) if (row.project_id === values[0]) projectMemoryFiles.delete(key);
+            return { meta: { changes: deleted ? 1 : 0 } };
           }
           throw new Error('Unexpected SQL in test: ' + sql);
         }
@@ -141,6 +166,64 @@ test('owner can create, list and delete a project', async () => {
   }), env);
   assert.equal(deleted.status, 200);
   assert.deepEqual(await deleted.json(), { deleted: true });
+});
+
+test('project memory files are owner-protected, initialized, and editable', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/projects', {
+    method: 'POST', token, body: { title: 'مشروع الذاكرة' }
+  }), env);
+  const project = await created.json();
+
+  const unauthorized = await worker.fetch(request('/api/projects/' + project.id + '/memory', {}), env);
+  assert.equal(unauthorized.status, 401);
+
+  const loaded = await worker.fetch(request('/api/projects/' + project.id + '/memory', { token }), env);
+  assert.equal(loaded.status, 200);
+  assert.equal((await loaded.json()).files.length, 6);
+
+  const saved = await worker.fetch(request('/api/projects/' + project.id + '/memory/DECISIONS.md', {
+    method: 'PUT', token, body: { content: '# قرار\nاعتماد الذاكرة الدائمة' }
+  }), env);
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).content, '# قرار\nاعتماد الذاكرة الدائمة');
+
+  const reloaded = await worker.fetch(request('/api/projects/' + project.id + '/memory', { token }), env);
+  const files = (await reloaded.json()).files;
+  assert.equal(files.find((file) => file.name === 'DECISIONS.md').content, '# قرار\nاعتماد الذاكرة الدائمة');
+});
+
+test('automatic memory updates preserve older file content and accept fenced JSON', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/projects', {
+    method: 'POST', token, body: { title: 'مشروع طويل الذاكرة' }
+  }), env);
+  const project = await created.json();
+  const oldContent = 'بداية قديمة محفوظة\n' + 'معلومة قديمة. '.repeat(220);
+  env.DB.projectMemoryFiles.set(project.id + ':PROJECT_MEMORY.md', {
+    project_id: project.id, file_name: 'PROJECT_MEMORY.md', content: oldContent, updated_at: new Date().toISOString()
+  });
+
+  let aiCalls = 0;
+  env.AI = {
+    async run() {
+      aiCalls += 1;
+      if (aiCalls === 1) return { response: 'تم استلام طلبك.' };
+      return { response: '```json\n{"updates":{"PROJECT_MEMORY.md":"قرار جديد دائم"}}\n```' };
+    }
+  };
+  const response = await worker.fetch(request('/api/chat', {
+    method: 'POST', token,
+    body: { projectId: project.id, messages: [{ role: 'user', content: 'احفظ قرار المشروع الجديد' }] }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).memory.updated, true);
+  const stored = env.DB.projectMemoryFiles.get(project.id + ':PROJECT_MEMORY.md').content;
+  assert.ok(stored.startsWith('بداية قديمة محفوظة'));
+  assert.ok(stored.includes('معلومة قديمة.'));
+  assert.ok(stored.includes('قرار جديد دائم'));
 });
 
 test('project creation validates title and CORS rejects an unapproved origin', async () => {
@@ -544,4 +627,49 @@ test('self-heal planner rejects oversized raw request bodies before AI invocatio
     method: 'POST', token, body: { report: 'x'.repeat(17000) }
   }), env);
   assert.equal(response.status, 413);
+});
+
+test('stored self-heal plans reject destructive SQL and shell operations', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const unsafePatches = ['DROP TABLE projects;', 'TRUNCATE TABLE projects;', 'DELETE FROM projects;'];
+  for (const patch of unsafePatches) {
+    const response = await worker.fetch(request('/api/self-heal/jobs', {
+      method: 'POST', token,
+      body: { plan: { summary: 'Unsafe patch', findings: [], changes: [
+        { path: 'src/example.js', action: 'modify', rationale: 'Must be blocked', patch }
+      ] } }
+    }), env);
+    assert.equal(response.status, 422, patch);
+  }
+});
+
+test('project memory rejects unauthorized writes, unknown files, oversized content, and missing projects', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/projects', {
+    method: 'POST', token, body: { title: 'اختبار حدود الذاكرة' }
+  }), env);
+  const project = await created.json();
+  const path = '/api/projects/' + project.id + '/memory/PROJECT_MEMORY.md';
+
+  const unauthorizedWrite = await worker.fetch(request(path, {
+    method: 'PUT', body: { content: 'لا يجب حفظ هذا' }
+  }), env);
+  assert.equal(unauthorizedWrite.status, 401);
+
+  const unknownFile = await worker.fetch(request('/api/projects/' + project.id + '/memory/secret.txt', {
+    method: 'PUT', token, body: { content: 'not allowed' }
+  }), env);
+  assert.equal(unknownFile.status, 400);
+
+  const oversized = await worker.fetch(request(path, {
+    method: 'PUT', token, body: { content: 'x'.repeat(20001) }
+  }), env);
+  assert.equal(oversized.status, 400);
+
+  const missingProject = await worker.fetch(request('/api/projects/00000000-0000-4000-8000-000000000000/memory', {
+    token
+  }), env);
+  assert.equal(missingProject.status, 404);
 });

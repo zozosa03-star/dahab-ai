@@ -1,0 +1,10 @@
+{
+  "appId": "com.dahabai.app",
+  "appName": "دهب AI",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#0b0b0d",
+  "android": {
+    "allowMixedContent": false
+  }
+}

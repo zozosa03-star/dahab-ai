@@ -3,9 +3,9 @@ name: Verify Dahab AI
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/project-memory-files]
   pull_request:
-    branches: [main]
+    branches: [main, feature/self-healing-foundation]
 
 permissions:
   contents: read
