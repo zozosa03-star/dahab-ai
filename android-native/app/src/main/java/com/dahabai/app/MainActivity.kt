@@ -142,6 +142,15 @@ data class Project(val id: String, val title: String, val description: String)
 
 class DahabViewModel : ViewModel() {
     private val api = DahabApi()
+    var health by mutableStateOf<ApiHealth?>(null)
+        private set
+
+    init { refreshHealth() }
+
+    fun refreshHealth() = viewModelScope.launch {
+        health = withContext(Dispatchers.IO) { api.health() }
+    }
+
     var token by mutableStateOf("")
         private set
     var busy by mutableStateOf(false)
@@ -268,7 +277,7 @@ private fun MainScreen(vm: DahabViewModel) {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Brand(compact = true)
-                Text("متصل", color = Gold, style = MaterialTheme.typography.labelSmall)
+                Text(vm.health?.summary ?: "عم نفحص الاتصال...", color = if (vm.health?.reachable == true) Gold else Color(0xFFFF9F91), style = MaterialTheme.typography.labelSmall)
             }
             when (tab) {
                 "chat" -> {
@@ -337,6 +346,18 @@ private fun MainScreen(vm: DahabViewModel) {
                 else -> {
                     Text("الإعدادات", style = MaterialTheme.typography.headlineSmall)
                     Text("دهب AI • إصدار Android الأصلي", color = Muted)
+                    Spacer(Modifier.height(12.dp))
+                    Text("فحص الخدمات", color = Gold, fontWeight = FontWeight.Bold)
+                    Text(vm.health?.summary ?: "جارٍ فحص الخادم...", color = Cream)
+                    vm.health?.let { status ->
+                        Text("واجهة API: ${if (status.reachable) "تعمل" else "لا تستجيب"}", color = if (status.reachable) Gold else Color(0xFFFF9F91))
+                        Text("قاعدة البيانات D1: ${if (status.databaseConfigured) "مربوطة" else "غير مربوطة"}", color = Cream)
+                        Text("مصادقة المالك: ${if (status.authenticationConfigured) "مهيأة" else "غير مهيأة"}", color = Cream)
+                        Text("محرك الذكاء الاصطناعي: ${if (status.aiConfigured) "مربوط" else "غير مربوط"}", color = Cream)
+                        if (status.error.isNotBlank()) ErrorText(status.error)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    GoldButton("إعادة فحص الاتصال", false, Modifier.fillMaxWidth()) { vm.refreshHealth() }
                     Spacer(Modifier.height(20.dp))
                     GoldButton("تسجيل الخروج", false, Modifier.fillMaxWidth()) { vm.logout() }
                 }
