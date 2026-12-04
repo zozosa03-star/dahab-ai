@@ -7,7 +7,36 @@ import java.net.URL
 
 private const val API_BASE = "https://dahab-ai-api.zozosa03.workers.dev"
 
+data class ApiHealth(
+    val reachable: Boolean,
+    val databaseConfigured: Boolean,
+    val authenticationConfigured: Boolean,
+    val aiConfigured: Boolean,
+    val error: String = ""
+) {
+    val summary: String
+        get() = when {
+            !reachable -> "الخادم غير متاح"
+            !authenticationConfigured -> "الخادم متاح، لكن إعداد تسجيل الدخول ناقص"
+            !databaseConfigured -> "الخادم متاح، لكن قاعدة البيانات غير مفعّلة"
+            !aiConfigured -> "الخادم متاح، لكن محرك الذكاء الاصطناعي غير مربوط"
+            else -> "الخدمات الأساسية مربوطة — يلزم اختبار الوظائف"
+        }
+}
+
 class DahabApi {
+    fun health(): ApiHealth = try {
+        val result = request("/api/health")
+        ApiHealth(
+            reachable = result.optBoolean("ok") && result.optString("status") == "online",
+            databaseConfigured = result.optBoolean("databaseConfigured"),
+            authenticationConfigured = result.optBoolean("authenticationConfigured"),
+            aiConfigured = result.optBoolean("aiConfigured")
+        )
+    } catch (error: Exception) {
+        ApiHealth(false, false, false, false, error.message ?: "تعذّر فحص الخادم")
+    }
+
     private fun request(path: String, method: String = "GET", token: String? = null, body: JSONObject? = null): JSONObject {
         val connection = (URL(API_BASE + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
