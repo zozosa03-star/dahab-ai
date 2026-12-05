@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { API_BASE } from './api.js';
 
 const tools = [
+  { id: 'assistant', icon: '✦', title: 'المساعد الذكي', description: 'المحادثة والتخطيط وتنظيم المهام', mode: 'assistant' },
+  { id: 'code', icon: '⌘', title: 'مختبر البرمجة', description: 'توليد الكود وبيئة العمل البرمجية', mode: 'code' },
+  { id: 'projects', icon: '▤', title: 'المشاريع والذاكرة', description: 'إدارة المشاريع وملفات الذاكرة الدائمة', mode: 'projects' },
+  { id: 'selfheal', icon: '⟳', title: 'الإصلاح الذاتي', description: 'تشخيص الأعطال ومراجعة خطط الإصلاح', mode: 'selfheal' },
   { id: 'images', icon: '▧', title: 'استوديو الصور', description: 'تصميم الصور والأغلفة والمواد البصرية', mode: 'media' },
   { id: 'video', icon: '▶', title: 'استوديو الفيديو', description: 'تحويل الأفكار والسيناريوهات إلى مشاهد', mode: 'media' },
   { id: 'voice', icon: '♫', title: 'استوديو الصوت', description: 'تحويل النص إلى كلام وتجهيز التعليق الصوتي', mode: 'voice' },
