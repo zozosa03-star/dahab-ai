@@ -22,7 +22,7 @@
     "@leaningtech/browserpod": "4.3.1",
     "@capacitor/core": "^8.0.0",
     "@capacitor/android": "^8.0.0",
-    "@libsql/client": "^0.15.15"
+    "@libsql/client": "^0.18.0"
   },
   "devDependencies": {
     "vite": "^6.1.0",
