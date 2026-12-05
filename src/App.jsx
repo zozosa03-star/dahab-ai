@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import BrowserWorkspace from './BrowserWorkspace.jsx';
 import ProjectMemory from './ProjectMemory.jsx';
-
-const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
+import { API_BASE } from './api.js';
 
 const sections = [
   { id: 'assistant', icon: '✦', title: 'المساعد الذكي', desc: 'اسأل، اكتب، وخطّط' },
