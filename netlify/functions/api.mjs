@@ -1,6 +1,7 @@
 import { createClient } from "@libsql/client";
 import worker from "../../worker/src/index.js";
 import { createD1Adapter } from "./d1-adapter.mjs";
+import { createWorkersAiCompat } from "./ai-adapter.mjs";
 
 let client;
 function getDatabase() {
@@ -16,8 +17,12 @@ export default async (request) => {
     DB: getDatabase(),
     OWNER_PASSWORD: Netlify.env.get("OWNER_PASSWORD"),
     SESSION_SECRET: Netlify.env.get("SESSION_SECRET"),
-    APP_ORIGIN: Netlify.env.get("APP_ORIGIN")
-    // AI is intentionally not configured until an AI provider and its cost are approved.
+    APP_ORIGIN: Netlify.env.get("APP_ORIGIN"),
+    AI: createWorkersAiCompat({
+      apiKey: Netlify.env.get("AI_API_KEY"),
+      model: Netlify.env.get("AI_MODEL"),
+      baseUrl: Netlify.env.get("AI_BASE_URL")
+    })
   };
   return worker.fetch(request, env);
 };
