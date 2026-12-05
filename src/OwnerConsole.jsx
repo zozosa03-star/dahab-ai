@@ -24,8 +24,9 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
     try { return { ...initialPreferences, ...JSON.parse(localStorage.getItem('dahab-owner-preferences') || '{}') }; }
     catch { return initialPreferences; }
   });
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => { try { return localStorage.getItem('dahab-studio-draft') || ''; } catch { return ''; } });
   const [assetName, setAssetName] = useState('');
+  const [assetType, setAssetType] = useState('');
   const [assetPreview, setAssetPreview] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -36,6 +37,11 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
   useEffect(() => {
     return () => { if (assetPreview) URL.revokeObjectURL(assetPreview); };
   }, [assetPreview]);
+
+  useEffect(() => {
+    if (!preferences.saveDrafts) return;
+    try { localStorage.setItem('dahab-studio-draft', draft); } catch { /* local storage may be unavailable */ }
+  }, [draft, preferences.saveDrafts]);
 
   const selectedTool = useMemo(() => tools.find((item) => item.id === section), [section]);
 
@@ -67,6 +73,7 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
     if (!file) return;
     if (assetPreview) URL.revokeObjectURL(assetPreview);
     setAssetName(file.name);
+    setAssetType(file.type || '');
     setAssetPreview(URL.createObjectURL(file));
     setNotice('تم تحميل الملف للمعاينة المحلية فقط؛ لم يُرفع إلى الخادم.');
   }
@@ -114,7 +121,7 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
           </section>
           <section className="studio-preview">
             <div className="preview-top"><b>منطقة المعاينة</b><span>محلية</span></div>
-            {assetPreview ? <img src={assetPreview} alt="معاينة الملف المرفق" /> : <div className="preview-empty"><span>{isVoice ? '♫' : isVideo ? '▶' : '▧'}</span><b>لا توجد معاينة بعد</b><small>أضف ملفاً مرجعياً لمعاينته هنا.</small></div>}
+            {assetPreview ? (assetType.startsWith('audio/') ? <audio className="studio-audio-preview" src={assetPreview} controls /> : assetType.startsWith('video/') ? <video className="studio-video-preview" src={assetPreview} controls /> : <img src={assetPreview} alt="معاينة الملف المرفق" />) : <div className="preview-empty"><span>{isVoice ? '♫' : isVideo ? '▶' : '▧'}</span><b>لا توجد معاينة بعد</b><small>أضف ملفاً مرجعياً لمعاينته هنا.</small></div>}
             <div className="provider-warning"><b>لم يتم تفعيل التوليد بعد</b><p>هذه الواجهة تحفظ الوصف وتعرض الملف المحلي فقط. لا يوجد حالياً مزود صور/فيديو/صوت متصل، لذلك لن ندّعي إنشاء ملف غير موجود.</p></div>
           </section>
         </div>
