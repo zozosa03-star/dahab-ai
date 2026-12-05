@@ -19,7 +19,7 @@ const initialPreferences = {
   saveDrafts: true
 };
 
-export default function OwnerConsole({ section, token, projectsCount = 0, onNavigate }) {
+export default function OwnerConsole({ section, token, projects = [], projectsCount = 0, projectsLoading = false, projectsError = '', onNavigate }) {
   const [health, setHealth] = useState({ state: 'unknown', detail: 'لم يتم فحص الخادم بعد' });
   const [checking, setChecking] = useState(false);
   const [preferences, setPreferences] = useState(() => {
@@ -101,6 +101,10 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
           <article className="owner-metric"><span>وضع الحماية</span><b>مقيّد</b><small>لا حذف أو نشر إنتاجي تلقائي</small></article>
           <article className="owner-metric"><span>مساحة العمل</span><b>خاصة</b><small>دخول المالك فقط</small></article>
         </div>
+        <section className="owner-recent-projects">
+          <div className="owner-section-head"><div><h3>مشاريعك الأخيرة</h3><p>وصول سريع إلى أعمالك وذاكرتها.</p></div><button type="button" className="owner-text-button" onClick={() => onNavigate('projects')}>كل المشاريع ←</button></div>
+          {projectsError ? <p className="owner-inline-error" role="alert">{projectsError}</p> : projectsLoading ? <p className="owner-inline-muted">جارٍ تحميل المشاريع...</p> : projects.length === 0 ? <div className="owner-empty-projects"><span>▤</span><div><b>لسه ما أنشأت مشروعاً</b><small>أنشئ مشروعك الأول لتحفظ ملفاته وذاكرته بشكل دائم.</small></div><button type="button" onClick={() => onNavigate('projects')}>إنشاء مشروع</button></div> : <div className="owner-project-list">{projects.slice(0,4).map((project) => <button type="button" className="owner-project-link" key={project.id} onClick={() => onNavigate('projects')}><span className="owner-project-symbol">▤</span><span><b>{project.title}</b><small>{project.description || 'لا يوجد وصف للمشروع'}</small></span><i>فتح ←</i></button>)}</div>}
+        </section>
         <div className="owner-section-head"><div><h3>مراكز العمل</h3><p>انتقل مباشرة إلى الأداة التي تريدها.</p></div></div>
         <div className="owner-tool-grid">
           {tools.map((item) => <button type="button" key={item.id} className="owner-tool-card" onClick={() => onNavigate(item.id)}><span>{item.icon}</span><b>{item.title}</b><small>{item.description}</small><i>فتح القسم ←</i></button>)}
