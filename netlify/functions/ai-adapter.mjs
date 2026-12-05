@@ -1,8 +1,8 @@
 export function createWorkersAiCompat({ apiKey, model, baseUrl, fetchImpl = fetch }) {
-  if (!apiKey || !model) return null;
+  if (!apiKey || !model || !baseUrl) return null;
   if (typeof fetchImpl !== "function") throw new TypeError("fetchImpl must be a function.");
 
-  const endpoint = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "") + "/chat/completions";
+  const endpoint = baseUrl.replace(/\/+$/, "") + "/chat/completions";
 
   return {
     async run(_legacyModel, options = {}) {
