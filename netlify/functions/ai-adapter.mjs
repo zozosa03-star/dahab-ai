@@ -2,7 +2,7 @@ export function createWorkersAiCompat({ apiKey, model, baseUrl, fetchImpl = fetc
   if (!apiKey || !model) return null;
   if (typeof fetchImpl !== "function") throw new TypeError("fetchImpl must be a function.");
 
-  const endpoint = \`${(baseUrl || "https://api.openai.com/v1").replace(/\\/+$/, "")}/chat/completions\`;
+  const endpoint = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "") + "/chat/completions";
 
   return {
     async run(_legacyModel, options = {}) {
@@ -19,14 +19,14 @@ export function createWorkersAiCompat({ apiKey, model, baseUrl, fetchImpl = fetc
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: \`Bearer ${apiKey}\`
+          authorization: "Bearer " + apiKey
         },
         body: JSON.stringify(payload)
       });
 
       if (!response.ok) {
         // Do not surface provider response bodies; they can contain sensitive diagnostics.
-        throw new Error(\`AI provider request failed with status ${response.status}.\`);
+        throw new Error("AI provider request failed with status " + response.status + ".");
       }
 
       const data = await response.json();
