@@ -18,6 +18,8 @@ export default async (request) => {
     OWNER_PASSWORD: Netlify.env.get("OWNER_PASSWORD"),
     SESSION_SECRET: Netlify.env.get("SESSION_SECRET"),
     APP_ORIGIN: Netlify.env.get("APP_ORIGIN"),
+    RUNNER_URL: Netlify.env.get("RUNNER_URL"),
+    RUNNER_TOKEN: Netlify.env.get("RUNNER_TOKEN"),
     AI: createWorkersAiCompat({
       apiKey: Netlify.env.get("AI_API_KEY"),
       model: Netlify.env.get("AI_MODEL"),
