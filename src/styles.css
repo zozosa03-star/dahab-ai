@@ -212,3 +212,6 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
  .cloud-grid{grid-template-columns:1fr}.studio-fields{grid-template-columns:1fr}
  .setting-row{align-items:flex-start}.setting-row select{min-width:110px}
 }
+
+.studio-audio-preview,.studio-video-preview{display:block;width:100%;max-height:300px;border:1px solid #393326;border-radius:9px;background:#090b0b}
+.studio-audio-preview{margin:auto}
