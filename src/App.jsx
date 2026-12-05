@@ -372,7 +372,7 @@ export default function App() {
             <p>{active === 'assistant' || active === 'dashboard' ? 'كل أفكارك وأدواتك الذكية في مكان واحد.' : current.desc}</p>
           </div>
           {active === 'dashboard' ? (
-            <OwnerConsole section="dashboard" token={token} projectsCount={projects.length} onNavigate={setActive} />
+            <OwnerConsole key={active} section="dashboard" token={token} projectsCount={projects.length} onNavigate={setActive} />
           ) : active === 'assistant' ? (
             <div className="assistant-panel">
               <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك مع دهب AI</b></div><span className="model-tag">Workers AI · Gemma 4</span></div>
@@ -521,7 +521,7 @@ export default function App() {
               {memoryProject && <ProjectMemory project={memoryProject} token={token} onClose={() => setMemoryProject(null)} />}
             </div>
           ) : (
-            <OwnerConsole section={active} token={token} projectsCount={projects.length} onNavigate={setActive} />
+            <OwnerConsole key={active} section={active} token={token} projectsCount={projects.length} onNavigate={setActive} />
           )}
           <footer>دهب AI <span>•</span> مشروع خاص ومستقل</footer>
         </section>
