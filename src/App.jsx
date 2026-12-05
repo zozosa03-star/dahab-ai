@@ -3,6 +3,7 @@ import BrowserWorkspace from './BrowserWorkspace.jsx';
 import ProjectMemory from './ProjectMemory.jsx';
 import OwnerConsole from './OwnerConsole.jsx';
 import { API_BASE } from './api.js';
+import { filterProjects } from './project-search.js';
 
 const sections = [
   { id: 'dashboard', icon: '⌂', title: 'لوحة المالك', desc: 'نظرة شاملة وإدارة المنصة' },
@@ -513,8 +514,8 @@ export default function App() {
               {projects.length > 0 && <input className="project-search" type="search" value={projectSearch} onChange={(event) => setProjectSearch(event.target.value)} placeholder="ابحث باسم المشروع أو وصفه..." aria-label="البحث في المشاريع" />}
               {projectsLoading ? <p className="projects-empty">جارٍ تحميل المشاريع...</p> :
                 projects.length === 0 ? <p className="projects-empty">ما عندك مشاريع محفوظة حالياً. أنشئ أول مشروع من النموذج أعلاه.</p> :
-                projects.filter((project) => `${project.title || ''} ${project.description || ''}`.toLocaleLowerCase().includes(projectSearch.trim().toLocaleLowerCase())).length === 0 ? <p className="projects-empty">ما لقيت مشروع يطابق بحثك.</p> :
-                <div className="projects-list">{projects.filter((project) => `${project.title || ''} ${project.description || ''}`.toLocaleLowerCase().includes(projectSearch.trim().toLocaleLowerCase())).map((project) => (
+                filterProjects(projects, projectSearch).length === 0 ? <p className="projects-empty">ما لقيت مشروع يطابق بحثك.</p> :
+                <div className="projects-list">{filterProjects(projects, projectSearch).map((project) => (
                   <article className="project-card" key={project.id}>
                     <div><h3>{project.title}</h3><p>{project.description || 'لا يوجد وصف لهذا المشروع'}</p><small>{project.updated_at ? new Date(project.updated_at).toLocaleString('ar') : ''}</small></div>
                     <div className="project-card-actions"><button type="button" onClick={() => setMemoryProject(project)}>ملفات الذاكرة</button><button type="button" className="delete-project" onClick={() => removeProject(project.id)}>حذف</button></div>
