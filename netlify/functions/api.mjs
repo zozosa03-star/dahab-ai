@@ -18,12 +18,12 @@ function getDatabase() {
         },
         async all() {
           const result = await client.execute({ sql, args });
-          return { success: true, results: result.rows.map((row) => Object.fromEntries(Object.keys(row).map((key) => [key, row[key]]))), meta: { changes: Number(result.rowsAffected ?? 0) } };
+          return { success: true, results: result.rows.map((row) => Object.fromEntries(result.columns.map((column, index) => [column, row[index]]))), meta: { changes: Number(result.rowsAffected ?? 0) } };
         },
         async first() {
           const result = await client.execute({ sql, args });
           const row = result.rows[0];
-          return row ? Object.fromEntries(Object.keys(row).map((key) => [key, row[key]])) : null;
+          return row ? Object.fromEntries(result.columns.map((column, index) => [column, row[index]])) : null;
         }
       };
       return statement;
