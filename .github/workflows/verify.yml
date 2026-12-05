@@ -3,9 +3,9 @@ name: Verify Dahab AI
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/project-memory-files]
+    branches: [main, feature/project-memory-files, feature/netlify-migration]
   pull_request:
-    branches: [main, feature/self-healing-foundation]
+    branches: [main, feature/self-healing-foundation, feature/project-memory-files]
 
 permissions:
   contents: read
