@@ -78,6 +78,15 @@ export default function OwnerConsole({ section, token, projects = [], projectsCo
     }
   }
 
+  function saveDraft() {
+    try {
+      localStorage.setItem('dahab-studio-draft:' + section, draft);
+      setNotice('تم حفظ مسودة هذا الاستوديو على هذا الجهاز.');
+    } catch {
+      setNotice('تعذّر حفظ المسودة في تخزين المتصفح.');
+    }
+  }
+
   function selectAsset(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -130,7 +139,7 @@ export default function OwnerConsole({ section, token, projects = [], projectsCo
             <label className="asset-picker" htmlFor="studio-asset"><span>＋</span><b>إضافة ملف مرجعي</b><small>معاينة محلية فقط — لا يتم رفع الملف</small></label>
             <input id="studio-asset" type="file" accept={isVoice ? "audio/*" : isVideo ? "image/*,video/*" : "image/*"} onChange={selectAsset}/>
             {assetName && <small className="asset-name">{assetName}</small>}
-            <button type="button" className="gold-button" disabled={!draft.trim()} onClick={() => setNotice('تم حفظ وصف المهمة في مساحة العمل الحالية. التوليد متوقف حتى ربط مزود فعلي.')}>حفظ وصف المهمة</button>
+            <button type="button" className="gold-button" disabled={!draft.trim()} onClick={saveDraft}>حفظ المسودة على الجهاز</button>
             {notice && <p className="console-notice" role="status">{notice}</p>}
           </section>
           <section className="studio-preview">
