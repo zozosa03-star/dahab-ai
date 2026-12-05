@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { API_BASE } from './api.js';
 
 const FILES = [
   { name: 'PROJECT_MEMORY.md', label: 'ذاكرة المشروع' },
@@ -23,7 +24,7 @@ export default function ProjectMemory({ project, token, onClose }) {
     async function load() {
       setLoading(true); setError('');
       try {
-        const response = await fetch(`https://dahab-ai-api.zozosa03.workers.dev/api/projects/${project.id}/memory`, {
+        const response = await fetch(`${API_BASE}/api/projects/${project.id}/memory`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const data = await response.json();
@@ -49,7 +50,7 @@ export default function ProjectMemory({ project, token, onClose }) {
     if (saving) return;
     setSaving(true); setError(''); setNotice('');
     try {
-      const response = await fetch(`https://dahab-ai-api.zozosa03.workers.dev/api/projects/${project.id}/memory/${activeFile}`, {
+      const response = await fetch(`${API_BASE}/api/projects/${project.id}/memory/${activeFile}`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ content })
