@@ -215,3 +215,8 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 
 .studio-audio-preview,.studio-video-preview{display:block;width:100%;max-height:300px;border:1px solid #393326;border-radius:9px;background:#090b0b}
 .studio-audio-preview{margin:auto}
+
+html[data-compact="true"] .owner-console{gap:13px}
+html[data-compact="true"] .owner-metric,html[data-compact="true"] .owner-tool-card,html[data-compact="true"] .cloud-card{padding:11px}
+html[data-compact="true"] .owner-tool-card{min-height:118px}
+html[data-compact="true"] .studio-form,html[data-compact="true"] .studio-preview{padding:13px}
