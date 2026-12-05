@@ -21,7 +21,8 @@
     "react-dom": "^19.0.0",
     "@leaningtech/browserpod": "4.3.1",
     "@capacitor/core": "^8.0.0",
-    "@capacitor/android": "^8.0.0"
+    "@capacitor/android": "^8.0.0",
+    "@libsql/client": "^0.15.15"
   },
   "devDependencies": {
     "vite": "^6.1.0",
