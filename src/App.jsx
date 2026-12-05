@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import BrowserWorkspace from './BrowserWorkspace.jsx';
 import ProjectMemory from './ProjectMemory.jsx';
-
-const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
+import OwnerConsole from './OwnerConsole.jsx';
+import { API_BASE } from './api.js';
+import { filterProjects } from './project-search.js';
 
 const sections = [
+  { id: 'dashboard', icon: '⌂', title: 'لوحة المالك', desc: 'نظرة شاملة وإدارة المنصة' },
   { id: 'assistant', icon: '✦', title: 'المساعد الذكي', desc: 'اسأل، اكتب، وخطّط' },
   { id: 'images', icon: '▧', title: 'صناعة الصور', desc: 'صور وتصاميم بالذكاء الاصطناعي' },
   { id: 'video', icon: '▶', title: 'صناعة الفيديو', desc: 'حوّل النصوص والصور إلى فيديو' },
@@ -12,6 +14,9 @@ const sections = [
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
   { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
   { id: 'selfheal', icon: '⟳', title: 'الإصلاح الذاتي', desc: 'شخّص الأخطاء وجهّز خطة إصلاح آمنة' },
+  { id: 'cloud', icon: '☁', title: 'Dahab Cloud', desc: 'إدارة الاستضافة والخدمات السحابية' },
+  { id: 'integrations', icon: '⌘', title: 'التكاملات', desc: 'مزودو الذكاء الاصطناعي والبريد والخدمات' },
+  { id: 'settings', icon: '⚙', title: 'الإعدادات', desc: 'إعدادات المنصة والأمان' },
 ];
 
 export default function App() {
@@ -20,7 +25,7 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
-  const [active, setActive] = useState('assistant');
+  const [active, setActive] = useState('dashboard');
   const [prompt, setPrompt] = useState('');
   const [chatMessages, setChatMessages] = useState([]);
   const [chatProjectId, setChatProjectId] = useState('');
@@ -32,6 +37,7 @@ export default function App() {
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState('');
   const [projectTitle, setProjectTitle] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [savingProject, setSavingProject] = useState(false);
   const [projectNotice, setProjectNotice] = useState('');
@@ -326,7 +332,7 @@ export default function App() {
     setChatProjectId('');
     setChatMemoryStatus('');
     setChatError('');
-    setActive('assistant');
+    setActive('dashboard');
   }
 
   if (checking) {
@@ -364,10 +370,12 @@ export default function App() {
         <section className="workspace">
           <div className="welcome">
             <div className="eyebrow"><span /> منصة الذكاء الاصطناعي الخاصة بك</div>
-            <h1>{active === 'assistant' ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
-            <p>{active === 'assistant' ? 'كل أفكارك وأدواتك الذكية في مكان واحد.' : current.desc}</p>
+            <h1>{active === 'assistant' || active === 'dashboard' ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
+            <p>{active === 'assistant' || active === 'dashboard' ? 'كل أفكارك وأدواتك الذكية في مكان واحد.' : current.desc}</p>
           </div>
-          {active === 'assistant' ? (
+          {active === 'dashboard' ? (
+            <OwnerConsole key={active} section="dashboard" token={token} projects={projects} projectsCount={projects.length} projectsLoading={projectsLoading} projectsError={projectsError} onNavigate={setActive} onOpenProject={(project) => { setMemoryProject(project); setActive("projects"); }} />
+          ) : active === 'assistant' ? (
             <div className="assistant-panel">
               <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك مع دهب AI</b></div><span className="model-tag">Workers AI · Gemma 4</span></div>
               <div className="chat-project-memory">
@@ -395,7 +403,7 @@ export default function App() {
                 <div className="prompt-actions"><span>{sendingMessage ? 'دهب AI يفكر الآن...' : 'محادثة خاصة — تُرسل بأمان إلى خادم دهب AI.'}</span><button type="submit" disabled={!prompt.trim() || sendingMessage}>{sendingMessage ? 'جارٍ التفكير...' : 'إرسال ✦'}</button></div>
               </form>
               <div className="quick-title">استكشف أدوات دهب AI</div>
-              <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
+              <div className="tool-grid">{sections.filter((item) => ['images','video','voice','code'].includes(item.id)).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
             </div>
           ) : active === 'code' ? (
             <div className="code-panel">
@@ -503,9 +511,11 @@ export default function App() {
               {projectNotice && <div className="project-notice" role="status">{projectNotice}</div>}
               {projectsError && <div className="login-error" role="alert">{projectsError}</div>}
               <div className="projects-heading"><h2>مشاريعك المحفوظة</h2><button type="button" onClick={loadProjects} disabled={projectsLoading}>{projectsLoading ? 'جارٍ التحديث...' : 'تحديث'}</button></div>
+              {projects.length > 0 && <input className="project-search" type="search" value={projectSearch} onChange={(event) => setProjectSearch(event.target.value)} placeholder="ابحث باسم المشروع أو وصفه..." aria-label="البحث في المشاريع" />}
               {projectsLoading ? <p className="projects-empty">جارٍ تحميل المشاريع...</p> :
                 projects.length === 0 ? <p className="projects-empty">ما عندك مشاريع محفوظة حالياً. أنشئ أول مشروع من النموذج أعلاه.</p> :
-                <div className="projects-list">{projects.map((project) => (
+                filterProjects(projects, projectSearch).length === 0 ? <p className="projects-empty">ما لقيت مشروع يطابق بحثك.</p> :
+                <div className="projects-list">{filterProjects(projects, projectSearch).map((project) => (
                   <article className="project-card" key={project.id}>
                     <div><h3>{project.title}</h3><p>{project.description || 'لا يوجد وصف لهذا المشروع'}</p><small>{project.updated_at ? new Date(project.updated_at).toLocaleString('ar') : ''}</small></div>
                     <div className="project-card-actions"><button type="button" onClick={() => setMemoryProject(project)}>ملفات الذاكرة</button><button type="button" className="delete-project" onClick={() => removeProject(project.id)}>حذف</button></div>
@@ -515,12 +525,20 @@ export default function App() {
               {memoryProject && <ProjectMemory project={memoryProject} token={token} onClose={() => setMemoryProject(null)} />}
             </div>
           ) : (
-            <div className="feature-panel">
-              <div className="feature-icon">{current.icon}</div>
-              <h2>{current.title}</h2><p>{current.desc}</p>
-              <div className="setup-status"><span className="status-dot" /><div><b>بانتظار ربط المحرك</b><small>سنربط هذه الأداة بمحرك فعلي بعد إعداد مزود الخدمة ومفتاحه بشكل آمن على الخادم.</small></div></div>
-              <button className="back-button" onClick={() => setActive('assistant')}>العودة للمساعد <span>←</span></button>
-            </div>
+            <OwnerConsole
+              key={active}
+              section={active}
+              token={token}
+              projects={projects}
+              projectsCount={projects.length}
+              projectsLoading={projectsLoading}
+              projectsError={projectsError}
+              onNavigate={setActive}
+              onOpenProject={(project) => {
+                setMemoryProject(project);
+                setActive('projects');
+              }}
+            />
           )}
           <footer>دهب AI <span>•</span> مشروع خاص ومستقل</footer>
         </section>

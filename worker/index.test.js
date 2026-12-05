@@ -28,6 +28,7 @@ function makeDb() {
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
         async first() {
+          if (sql.trim() === "SELECT 1 AS ok") return { ok: 1 };
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
           if (sql.includes("FROM self_heal_jobs")) return selfHealJobs.get(values[0]) ?? null;
           if (sql.includes("FROM project_memory_files")) return projectMemoryFiles.get(values[0] + ":" + values[1]) ?? null;
@@ -124,6 +125,17 @@ test('health endpoint responds without an owner session', async () => {
     authenticationConfigured: true,
     aiConfigured: false
   });
+});
+
+test('health endpoint reports an unreachable database as not configured', async () => {
+  const env = makeEnv();
+  env.DB = { prepare() { throw new Error('private database details'); } };
+  const response = await worker.fetch(request('/api/health'), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.databaseConfigured, false);
+  assert.equal(data.ok, true);
+  assert.equal(JSON.stringify(data).includes('private database'), false);
 });
 
 test('login rejects an incorrect password and issues a session for the owner', async () => {

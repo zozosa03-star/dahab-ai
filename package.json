@@ -9,19 +9,23 @@
     "preview": "vite preview --host 0.0.0.0",
     "test:worker": "npm --prefix worker test",
     "test:self-heal": "node --test scripts/self-heal/*.test.mjs",
-    "test": "npm run test:self-heal && npm run test:worker",
+    "test:netlify-adapter": "node --test netlify/functions/d1-adapter.test.mjs netlify/functions/ai-adapter.test.mjs netlify/functions/api.test.mjs",
+    "test:database-schema": "node --test database/turso-schema.test.mjs",
+    "test": "npm run test:self-heal && npm run test:worker && npm run test:netlify-adapter && npm run test:database-schema && npm run test:frontend-utils",
     "review:self-heal": "node scripts/self-heal/review-plan.mjs",
     "validate:self-heal-diff": "node scripts/self-heal/validate-plan-diff-cli.mjs",
     "review:self-heal-diff": "node scripts/self-heal/review-diff-context-cli.mjs",
     "android:sync": "npm run build && cap sync android",
-    "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug"
+    "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "test:frontend-utils": "node --test src/project-search.test.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@leaningtech/browserpod": "4.3.1",
     "@capacitor/core": "^8.0.0",
-    "@capacitor/android": "^8.0.0"
+    "@capacitor/android": "^8.0.0",
+    "@libsql/client": "^0.18.0"
   },
   "devDependencies": {
     "vite": "^6.1.0",
