@@ -525,7 +525,20 @@ export default function App() {
               {memoryProject && <ProjectMemory project={memoryProject} token={token} onClose={() => setMemoryProject(null)} />}
             </div>
           ) : (
-            <OwnerConsole key={active} section={active} token={token} projectsCount={projects.length} onNavigate={setActive} />
+            <OwnerConsole
+              key={active}
+              section={active}
+              token={token}
+              projects={projects}
+              projectsCount={projects.length}
+              projectsLoading={projectsLoading}
+              projectsError={projectsError}
+              onNavigate={setActive}
+              onOpenProject={(project) => {
+                setMemoryProject(project);
+                setActive('projects');
+              }}
+            />
           )}
           <footer>دهب AI <span>•</span> مشروع خاص ومستقل</footer>
         </section>
