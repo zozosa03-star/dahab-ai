@@ -34,5 +34,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run API tests
+      - name: Run Worker API tests
         run: npm run test:worker
+      - name: Run Netlify database adapter tests
+        run: npm run test:netlify-adapter
