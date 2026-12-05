@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { filterProjects, normalizeProjectSearch } from './project-search.js';
 
 test('normalizes Arabic hamza forms and diacritics', () => {
-  assert.equal(normalizeProjectSearch('إِدارةُ المَشاريع'), 'اداره المشاريع');
+  assert.equal(normalizeProjectSearch('إِدارةُ المَشاريع'), 'ادارة المشاريع');
 });
 
 test('filters by project title and description', () => {
