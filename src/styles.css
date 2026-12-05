@@ -240,3 +240,7 @@ html[data-compact="true"] .studio-form,html[data-compact="true"] .studio-preview
 .owner-empty-projects small{font-size:8px;color:#928a79;line-height:1.7}
 .owner-empty-projects button{border:1px solid #66522f;border-radius:8px;background:#211b10;color:#e5c77f;padding:8px 10px;font:inherit;font-size:8px;white-space:nowrap}
 @media(max-width:520px){.owner-empty-projects{align-items:flex-start;flex-wrap:wrap}.owner-empty-projects>div{min-width:calc(100% - 55px)}.owner-empty-projects button{margin-right:42px}}
+
+.project-search{width:100%;border:1px solid #393326;border-radius:9px;background:#0b0b0d;color:#f4f0e7;padding:11px 13px;font:inherit;font-size:10px;direction:rtl}
+.project-search:focus{outline:none;border-color:#c9a45b}
+.project-search::placeholder{color:#77705f}
