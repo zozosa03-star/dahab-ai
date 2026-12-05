@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createD1Adapter } from "../netlify/functions/d1-adapter.mjs";
+import { createD1Adapter } from "./d1-adapter.mjs";
 
 test("D1 adapter binds values and maps libSQL rows by column name", async () => {
   const calls = [];
@@ -25,9 +25,15 @@ test("D1 adapter binds values and maps libSQL rows by column name", async () => 
 });
 
 test("D1 adapter supports positional libSQL rows and first()", async () => {
+  let calls = 0;
   const client = {
     async execute() {
-      return { columns: ["id", "title"], rows: [["p2", "Second"]], rowsAffected: 0 };
+      calls += 1;
+      return {
+        columns: ["id", "title"],
+        rows: calls === 1 ? [["p2", "Second"]] : [],
+        rowsAffected: 0
+      };
     }
   };
   const db = createD1Adapter(client);
