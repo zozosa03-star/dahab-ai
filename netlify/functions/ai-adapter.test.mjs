@@ -4,7 +4,8 @@ import { createWorkersAiCompat } from "./ai-adapter.mjs";
 
 test("AI adapter remains disabled until both key and model are configured", () => {
   assert.equal(createWorkersAiCompat({ apiKey: "", model: "model" }), null);
-  assert.equal(createWorkersAiCompat({ apiKey: "key", model: "" }), null);
+  assert.equal(createWorkersAiCompat({ apiKey: "key", model: "model" }), null);
+  assert.equal(createWorkersAiCompat({ apiKey: "key", model: "model", baseUrl: "" }), null);
 });
 
 test("AI adapter maps the legacy Workers AI call to chat completions", async () => {
@@ -45,6 +46,7 @@ test("AI adapter does not expose provider error bodies", async () => {
   const adapter = createWorkersAiCompat({
     apiKey: "test-secret",
     model: "approved-test-model",
+    baseUrl: "https://provider.example/v1",
     fetchImpl: async () => ({ ok: false, status: 429, async text() { return "private provider detail"; } })
   });
 
