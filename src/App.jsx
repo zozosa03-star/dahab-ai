@@ -36,6 +36,7 @@ export default function App() {
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState('');
   const [projectTitle, setProjectTitle] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
   const [projectDescription, setProjectDescription] = useState('');
   const [savingProject, setSavingProject] = useState(false);
   const [projectNotice, setProjectNotice] = useState('');
@@ -509,9 +510,11 @@ export default function App() {
               {projectNotice && <div className="project-notice" role="status">{projectNotice}</div>}
               {projectsError && <div className="login-error" role="alert">{projectsError}</div>}
               <div className="projects-heading"><h2>مشاريعك المحفوظة</h2><button type="button" onClick={loadProjects} disabled={projectsLoading}>{projectsLoading ? 'جارٍ التحديث...' : 'تحديث'}</button></div>
+              {projects.length > 0 && <input className="project-search" type="search" value={projectSearch} onChange={(event) => setProjectSearch(event.target.value)} placeholder="ابحث باسم المشروع أو وصفه..." aria-label="البحث في المشاريع" />}
               {projectsLoading ? <p className="projects-empty">جارٍ تحميل المشاريع...</p> :
                 projects.length === 0 ? <p className="projects-empty">ما عندك مشاريع محفوظة حالياً. أنشئ أول مشروع من النموذج أعلاه.</p> :
-                <div className="projects-list">{projects.map((project) => (
+                projects.filter((project) => `${project.title || ''} ${project.description || ''}`.toLocaleLowerCase().includes(projectSearch.trim().toLocaleLowerCase())).length === 0 ? <p className="projects-empty">ما لقيت مشروع يطابق بحثك.</p> :
+                <div className="projects-list">{projects.filter((project) => `${project.title || ''} ${project.description || ''}`.toLocaleLowerCase().includes(projectSearch.trim().toLocaleLowerCase())).map((project) => (
                   <article className="project-card" key={project.id}>
                     <div><h3>{project.title}</h3><p>{project.description || 'لا يوجد وصف لهذا المشروع'}</p><small>{project.updated_at ? new Date(project.updated_at).toLocaleString('ar') : ''}</small></div>
                     <div className="project-card-actions"><button type="button" onClick={() => setMemoryProject(project)}>ملفات الذاكرة</button><button type="button" className="delete-project" onClick={() => removeProject(project.id)}>حذف</button></div>
