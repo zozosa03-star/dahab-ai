@@ -374,7 +374,7 @@ export default function App() {
             <p>{active === 'assistant' || active === 'dashboard' ? 'كل أفكارك وأدواتك الذكية في مكان واحد.' : current.desc}</p>
           </div>
           {active === 'dashboard' ? (
-            <OwnerConsole key={active} section="dashboard" token={token} projects={projects} projectsCount={projects.length} projectsLoading={projectsLoading} projectsError={projectsError} onNavigate={setActive} />
+            <OwnerConsole key={active} section="dashboard" token={token} projects={projects} projectsCount={projects.length} projectsLoading={projectsLoading} projectsError={projectsError} onNavigate={setActive} onOpenProject={(project) => { setMemoryProject(project); setActive("projects"); }} />
           ) : active === 'assistant' ? (
             <div className="assistant-panel">
               <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك مع دهب AI</b></div><span className="model-tag">Workers AI · Gemma 4</span></div>
