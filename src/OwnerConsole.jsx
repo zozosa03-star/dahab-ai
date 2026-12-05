@@ -16,9 +16,7 @@ const tools = [
 
 const initialPreferences = {
   compact: false,
-  confirmDestructive: true,
-  saveDrafts: true,
-  language: 'ar'
+  saveDrafts: true
 };
 
 export default function OwnerConsole({ section, token, projectsCount = 0, onNavigate }) {
@@ -47,6 +45,10 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
     try { localStorage.setItem('dahab-studio-draft:' + section, draft); } catch { /* local storage may be unavailable */ }
   }, [draft, preferences.saveDrafts, section]);
 
+  useEffect(() => {
+    document.documentElement.dataset.compact = preferences.compact ? 'true' : 'false';
+  }, [preferences.compact]);
+
   const selectedTool = useMemo(() => tools.find((item) => item.id === section), [section]);
 
   async function checkHealth() {
@@ -68,8 +70,12 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
 
   function savePreferences(next) {
     setPreferences(next);
-    localStorage.setItem('dahab-owner-preferences', JSON.stringify(next));
-    setNotice('تم حفظ التفضيلات على هذا الجهاز.');
+    try {
+      localStorage.setItem('dahab-owner-preferences', JSON.stringify(next));
+      setNotice('تم حفظ التفضيلات على هذا الجهاز.');
+    } catch {
+      setNotice('تعذّر حفظ التفضيلات في تخزين المتصفح.');
+    }
   }
 
   function selectAsset(event) {
@@ -142,7 +148,7 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
   }
 
   if (section === 'settings') {
-    return <div className="owner-console"><div className="studio-header"><div><span className="owner-kicker">التحكم الشخصي</span><h2>إعدادات دهب AI</h2><p>تفضيلات واجهة المالك على هذا الجهاز.</p></div></div><div className="settings-list"><label className="setting-row"><span><b>واجهة مضغوطة</b><small>تقليل المسافات في لوحة التحكم</small></span><input type="checkbox" checked={preferences.compact} onChange={(event) => savePreferences({...preferences,compact:event.target.checked})}/></label><label className="setting-row"><span><b>تأكيد العمليات الحساسة</b><small>إبقاء التأكيد مفعلاً قبل العمليات غير القابلة للتراجع</small></span><input type="checkbox" checked={preferences.confirmDestructive} onChange={(event) => savePreferences({...preferences,confirmDestructive:event.target.checked})}/></label><label className="setting-row"><span><b>الاحتفاظ بمسودات الاستوديو</b><small>حفظ تفضيل المسودات محلياً</small></span><input type="checkbox" checked={preferences.saveDrafts} onChange={(event) => savePreferences({...preferences,saveDrafts:event.target.checked})}/></label><label className="setting-row"><span><b>لغة الواجهة</b><small>لغة لوحة المالك</small></span><select value={preferences.language} onChange={(event) => savePreferences({...preferences,language:event.target.value})}><option value="ar">العربية</option><option value="en">English (واجهة جزئية)</option></select></label></div>{notice && <p className="console-notice" role="status">{notice}</p>}<div className="owner-notice"><b>إعدادات الأمان</b><p>إعدادات الأسرار ومفاتيح API لا تُعرض هنا ولا تُحفظ في المتصفح. تُدار حصراً في إعدادات الخادم بعد توافر الصلاحيات.</p></div></div>;
+    return <div className="owner-console"><div className="studio-header"><div><span className="owner-kicker">التحكم الشخصي</span><h2>إعدادات دهب AI</h2><p>تفضيلات واجهة المالك على هذا الجهاز.</p></div></div><div className="settings-list"><label className="setting-row"><span><b>واجهة مضغوطة</b><small>تقليل المسافات في لوحة التحكم</small></span><input type="checkbox" checked={preferences.compact} onChange={(event) => savePreferences({...preferences,compact:event.target.checked})}/></label><div className="setting-row"><span><b>تأكيد العمليات الحساسة</b><small>التأكيد مطلوب دائماً قبل الحذف أو النشر أو أي إجراء حساس.</small></span><span className="service-state pending">إلزامي</span></div><label className="setting-row"><span><b>الاحتفاظ بمسودات الاستوديو</b><small>حفظ تفضيل المسودات محلياً</small></span><input type="checkbox" checked={preferences.saveDrafts} onChange={(event) => savePreferences({...preferences,saveDrafts:event.target.checked})}/></label></div>{notice && <p className="console-notice" role="status">{notice}</p>}<div className="owner-notice"><b>إعدادات الأمان</b><p>إعدادات الأسرار ومفاتيح API لا تُعرض هنا ولا تُحفظ في المتصفح. تُدار حصراً في إعدادات الخادم بعد توافر الصلاحيات.</p></div></div>;
   }
 
   return <div className="owner-console"><div className="studio-header"><div><h2>{selectedTool?.title || 'لوحة المالك'}</h2><p>{selectedTool?.description}</p></div></div></div>;
