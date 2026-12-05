@@ -165,11 +165,20 @@ export default {
       }
   
       if (url.pathname === "/api/health" && request.method === "GET") {
+        let databaseConfigured = false;
+        if (env.DB) {
+          try {
+            const probe = await env.DB.prepare("SELECT 1 AS ok").first();
+            databaseConfigured = Number(probe?.ok) === 1;
+          } catch {
+            databaseConfigured = false;
+          }
+        }
         return json({
           ok: true,
           service: "dahab-ai-api",
           status: "online",
-          databaseConfigured: Boolean(env.DB),
+          databaseConfigured,
           authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
           aiConfigured: Boolean(env.AI && typeof env.AI.run === "function")
         }, 200, headers);
