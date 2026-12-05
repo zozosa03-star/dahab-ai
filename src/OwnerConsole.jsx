@@ -28,7 +28,7 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
     try { return { ...initialPreferences, ...JSON.parse(localStorage.getItem('dahab-owner-preferences') || '{}') }; }
     catch { return initialPreferences; }
   });
-  const [draft, setDraft] = useState(() => { try { return localStorage.getItem('dahab-studio-draft') || ''; } catch { return ''; } });
+  const [draft, setDraft] = useState(() => { try { return localStorage.getItem('dahab-studio-draft:' + section) || ''; } catch { return ''; } });
   const [assetName, setAssetName] = useState('');
   const [assetType, setAssetType] = useState('');
   const [assetPreview, setAssetPreview] = useState('');
@@ -44,8 +44,8 @@ export default function OwnerConsole({ section, token, projectsCount = 0, onNavi
 
   useEffect(() => {
     if (!preferences.saveDrafts) return;
-    try { localStorage.setItem('dahab-studio-draft', draft); } catch { /* local storage may be unavailable */ }
-  }, [draft, preferences.saveDrafts]);
+    try { localStorage.setItem('dahab-studio-draft:' + section, draft); } catch { /* local storage may be unavailable */ }
+  }, [draft, preferences.saveDrafts, section]);
 
   const selectedTool = useMemo(() => tools.find((item) => item.id === section), [section]);
 
