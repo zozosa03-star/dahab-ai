@@ -104,3 +104,10 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .operation-planner form>button,.operation-approve{justify-self:start;border:0;border-radius:8px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;padding:10px 15px;font-size:10px;font-weight:700;cursor:pointer}
 .operation-planner form>button:disabled,.operation-approve:disabled{opacity:.5;cursor:wait}
 .operation-approve{align-self:center;white-space:nowrap}
+
+
+.cloudflare-zone-card{align-items:flex-start}.cloudflare-zone-card>div{min-width:0;flex:1}
+.cloudflare-zone-card .operation-approve{margin-top:10px}
+.dns-record-list{display:grid;gap:7px;margin-top:12px}
+.dns-record{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;padding:9px;border:1px solid #302b20;border-radius:8px;background:#0d0d0c;font-size:9px}
+.dns-record b{color:#e1bd70}.dns-record span{overflow-wrap:anywhere;color:#ddd4c2}.dns-record code{grid-column:1/-1;overflow-wrap:anywhere;color:#a8c9a6;font-size:9px}.dns-record small{grid-column:1/-1;color:#827b6e}
