@@ -194,6 +194,43 @@ export default {
 
 
 
+      // Read-only DNS record inspection. No create/update/delete operations are exposed.
+      const cloudflareRecordsMatch = url.pathname.match(/^\/api\/owner\/cloudflare\/zones\/([a-f0-9]{32})\/records$/i);
+      if (cloudflareRecordsMatch && request.method === "GET") {
+        if (!env.CLOUDFLARE_API_TOKEN || !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID || "")) {
+          return json({ error: "اتصال Cloudflare غير مكتمل. يلزم إعداد رمز محدود الصلاحيات ومعرّف الحساب." }, 503, headers);
+        }
+        try {
+          const apiFetch = env.CLOUDFLARE_FETCH || fetch;
+          const endpoint = new URL(`https://api.cloudflare.com/client/v4/zones/${cloudflareRecordsMatch[1]}/dns_records`);
+          endpoint.searchParams.set("page", "1");
+          endpoint.searchParams.set("per_page", "100");
+          const response = await apiFetch(endpoint.toString(), {
+            method: "GET",
+            headers: { authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, accept: "application/json" }
+          });
+          const payload = await response.json();
+          if (!response.ok || payload?.success !== true || !Array.isArray(payload.result)) {
+            return json({ error: "تعذّر قراءة سجلات DNS. تحقق من صلاحية DNS:Read ووصول الرمز إلى النطاق." }, 502, headers);
+          }
+          return json({
+            zoneId: cloudflareRecordsMatch[1],
+            readOnly: true,
+            records: payload.result.map((record) => ({
+              id: record.id,
+              type: record.type,
+              name: record.name,
+              content: record.content,
+              ttl: record.ttl,
+              proxied: Boolean(record.proxied),
+              priority: record.priority ?? null
+            }))
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّرت قراءة سجلات DNS حالياً." }, 502, headers);
+        }
+      }
+
       // Read-only Cloudflare adapter. The token is a Worker secret and is never returned to the client.
       if (url.pathname === "/api/owner/cloudflare/zones" && request.method === "GET") {
         if (!env.CLOUDFLARE_API_TOKEN || !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID || "")) {
