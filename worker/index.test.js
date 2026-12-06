@@ -166,6 +166,30 @@ test('Cloudflare adapter lists zones read-only and never exposes the token', asy
   assert.equal(JSON.stringify(data).includes("private-cloudflare-token"), false);
 });
 
+test('Cloudflare DNS records are readable by the owner without exposing credentials', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const zoneId = "d".repeat(32);
+  env.CLOUDFLARE_ACCOUNT_ID = "a".repeat(32);
+  env.CLOUDFLARE_API_TOKEN = "private-cloudflare-token";
+  env.CLOUDFLARE_FETCH = async (url, init) => {
+    assert.match(url, new RegExp(`/zones/${zoneId}/dns_records\\?`));
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.authorization, "Bearer private-cloudflare-token");
+    return new Response(JSON.stringify({
+      success: true,
+      result: [{ id: "record-1", type: "A", name: "www.example.com", content: "192.0.2.1", ttl: 1, proxied: true }]
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const response = await worker.fetch(request(`/api/owner/cloudflare/zones/${zoneId}/records`, { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.readOnly, true);
+  assert.equal(data.records[0].name, "www.example.com");
+  assert.equal(data.records[0].content, "192.0.2.1");
+  assert.equal(JSON.stringify(data).includes("private-cloudflare-token"), false);
+});
+
 test('Cloudflare adapter rejects missing credentials and provider failures safely', async () => {
   const env = makeEnv();
   const token = await login(env);
