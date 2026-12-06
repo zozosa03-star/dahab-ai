@@ -61,6 +61,8 @@ export default function App() {
   const recognitionRef = useRef(null);
   const voiceMessagesRef = useRef([]);
   const voiceActiveRef = useRef(false);
+  const voiceBusyRef = useRef(false);
+  const voiceSpeakingRef = useRef(false);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -101,9 +103,15 @@ export default function App() {
     loadConnections();
   }, [active, token]);
 
+  useEffect(() => {
+    if (active !== 'assistant') stopVoiceSession();
+    return () => stopVoiceSession();
+  }, [active]);
 
   function stopVoiceSession() {
     voiceActiveRef.current = false;
+    voiceBusyRef.current = false;
+    voiceSpeakingRef.current = false;
     setVoiceActive(false);
     setVoiceListening(false);
     window.speechSynthesis?.cancel();
@@ -112,7 +120,7 @@ export default function App() {
   }
 
   function startVoiceListening() {
-    if (!voiceActiveRef.current || voiceBusy) return;
+    if (!voiceActiveRef.current || voiceBusyRef.current || voiceSpeakingRef.current) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) { setVoiceError('التعرف على الكلام غير مدعوم هنا. جرّب Chrome المحدّث على Android.'); return; }
     try {
@@ -134,13 +142,19 @@ export default function App() {
       recognition.onerror = (event) => {
         if (event.error !== 'no-speech' && event.error !== 'aborted') setVoiceError(event.error === 'not-allowed' ? 'اسمح باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر سماع الصوت. تحقق من الميكروفون.');
       };
-      recognition.onend = () => setVoiceListening(false);
+      recognition.onend = () => {
+        setVoiceListening(false);
+        if (voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
+          window.setTimeout(() => startVoiceListening(), 350);
+        }
+      };
       recognition.start();
     } catch { setVoiceListening(false); setVoiceError('تعذّر تشغيل الميكروفون.'); }
   }
 
   async function handleVoiceMessage(text) {
-    if (!text || voiceBusy) return;
+    if (!text || voiceBusyRef.current) return;
+    voiceBusyRef.current = true;
     setVoiceBusy(true);
     setVoiceError('');
     const next = [...voiceMessagesRef.current, { role: 'user', content: text }].slice(-12);
@@ -155,14 +169,27 @@ export default function App() {
       setVoiceMessages(updatedMessages);
       const utterance = new SpeechSynthesisUtterance(data.reply);
       utterance.lang = 'ar-SA';
-      utterance.onend = () => { if (voiceActiveRef.current) startVoiceListening(); };
-      utterance.onerror = () => { if (voiceActiveRef.current) startVoiceListening(); };
+      const arabicVoice = window.speechSynthesis.getVoices().find(voice => voice.lang?.toLowerCase().startsWith('ar'));
+      if (arabicVoice) utterance.voice = arabicVoice;
+      voiceSpeakingRef.current = true;
+      utterance.onend = () => {
+        voiceSpeakingRef.current = false;
+        if (voiceActiveRef.current) startVoiceListening();
+      };
+      utterance.onerror = () => {
+        voiceSpeakingRef.current = false;
+        if (voiceActiveRef.current) startVoiceListening();
+      };
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterance);
     } catch (error) {
       setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
-      if (voiceActiveRef.current) startVoiceListening();
-    } finally { setVoiceBusy(false); }
+      voiceSpeakingRef.current = false;
+    } finally {
+      voiceBusyRef.current = false;
+      setVoiceBusy(false);
+      if (voiceActiveRef.current && !voiceSpeakingRef.current) startVoiceListening();
+    }
   }
 
   function toggleVoiceSession() {
