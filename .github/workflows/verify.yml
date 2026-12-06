@@ -3,7 +3,7 @@ name: Verify Dahab AI
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/ten-minute-media-lab]
   pull_request:
     branches: [main]
 
