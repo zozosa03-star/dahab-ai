@@ -50,7 +50,7 @@ function makeDb() {
             return { meta: { changes: 0 } };
           }
           if (sql.startsWith("INSERT INTO owner_audit_log")) {
-            const action = sql.match(/VALUES \\(\\?, '([^']+)'/)?.[1] || "unknown";
+            const action = ["operation_approved", "cloudflare_dns_record_created"].find((name) => sql.includes("'" + name + "'")) || "operation_planned";
             auditLog.push({ action, values });
             return { meta: { changes: 1 } };
           }
