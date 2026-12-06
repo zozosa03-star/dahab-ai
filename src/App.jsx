@@ -50,6 +50,8 @@ export default function App() {
   const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [connectionsError, setConnectionsError] = useState('');
   const [cloudflareZones, setCloudflareZones] = useState([]);
+  const [cloudflareRecords, setCloudflareRecords] = useState({});
+  const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
   const [cloudflareLoading, setCloudflareLoading] = useState(false);
   const [cloudflareMessage, setCloudflareMessage] = useState('');
   const [operations, setOperations] = useState([]);
@@ -375,6 +377,22 @@ export default function App() {
     }
   }
 
+
+  async function checkCloudflareRecords(zoneId) {
+    setCloudflareRecordsLoading(zoneId);
+    setCloudflareMessage('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/cloudflare/zones/${zoneId}/records`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّرت قراءة سجلات DNS');
+      setCloudflareRecords(current => ({ ...current, [zoneId]: data.records || [] }));
+    } catch (error) {
+      setCloudflareMessage(error.message || 'تعذّرت قراءة سجلات DNS');
+    } finally { setCloudflareRecordsLoading(''); }
+  }
+
   async function loadAds() {
     setAdsLoading(true);
     setAdsError('');
@@ -637,7 +655,12 @@ export default function App() {
                 <button type="button" onClick={checkCloudflare} disabled={cloudflareLoading}>{cloudflareLoading ? 'جارٍ التحقق...' : 'التحقق من حساب Cloudflare'}</button>
                 {cloudflareMessage && <p role="status">{cloudflareMessage}</p>}
                 {cloudflareZones.length > 0 && <div className="projects-list">{cloudflareZones.map((zone) => (
-                  <article className="project-card" key={zone.id}><div><h3>{zone.name}</h3><small>{zone.status}</small></div><span className="work-state">قراءة فقط</span></article>
+                  <article className="project-card cloudflare-zone-card" key={zone.id}>
+                    <div><h3>{zone.name}</h3><small>{zone.status}</small><small>{(zone.nameServers || []).join(' · ')}</small>
+                      <button type="button" className="operation-approve" onClick={() => checkCloudflareRecords(zone.id)} disabled={cloudflareRecordsLoading === zone.id}>{cloudflareRecordsLoading === zone.id ? 'جارٍ قراءة السجلات...' : 'عرض سجلات DNS'}</button>
+                      {cloudflareRecords[zone.id] && <div className="dns-record-list">{cloudflareRecords[zone.id].length ? cloudflareRecords[zone.id].map(record => <div className="dns-record" key={record.id}><b>{record.type}</b><span>{record.name}</span><code>{record.content}</code><small>TTL: {record.ttl} · {record.proxied ? 'Proxy ON' : 'DNS only'}</small></div>) : <small>لا توجد سجلات ظاهرة في الصفحة الأولى.</small>}</div>}
+                    </div><span className="work-state">قراءة فقط</span>
+                  </article>
                 ))}</div>}
               </section>
 
