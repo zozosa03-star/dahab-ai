@@ -52,6 +52,15 @@ export default function App() {
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareLoading, setCloudflareLoading] = useState(false);
   const [cloudflareMessage, setCloudflareMessage] = useState('');
+  const [operations, setOperations] = useState([]);
+  const [operationsLoading, setOperationsLoading] = useState(false);
+  const [operationsError, setOperationsError] = useState('');
+  const [operationKind, setOperationKind] = useState('inspect_resource');
+  const [operationProvider, setOperationProvider] = useState('cloudflare');
+  const [operationSummary, setOperationSummary] = useState('');
+  const [operationSaving, setOperationSaving] = useState(false);
+  const [operationNotice, setOperationNotice] = useState('');
+  const [approvingOperation, setApprovingOperation] = useState('');
   const [voiceMessages, setVoiceMessages] = useState([]);
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
@@ -101,6 +110,7 @@ export default function App() {
   useEffect(() => {
     if (active !== 'connections' || !token) return;
     loadConnections();
+    loadOperations();
   }, [active, token]);
 
   useEffect(() => {
@@ -292,6 +302,60 @@ export default function App() {
     }
   }
 
+
+
+  async function loadOperations() {
+    setOperationsLoading(true);
+    setOperationsError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/operations`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر تحميل خطط العمليات');
+      setOperations(Array.isArray(data.operations) ? data.operations : []);
+    } catch (error) {
+      setOperationsError(error.message || 'تعذّر الاتصال بالخادم');
+    } finally { setOperationsLoading(false); }
+  }
+
+  async function createOperation(event) {
+    event.preventDefault();
+    if (!operationSummary.trim() || operationSaving) return;
+    setOperationSaving(true);
+    setOperationsError('');
+    setOperationNotice('');
+    try {
+      const response = await fetch(`${API_BASE}/api/operations`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ kind: operationKind, provider: operationProvider, summary: operationSummary.trim() })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر إنشاء خطة العملية');
+      setOperationSummary('');
+      setOperationNotice(data.executed === false ? 'تم تسجيل الخطة فقط. لم يتم تنفيذ أي تغيير خارجي.' : 'تم تسجيل الخطة.');
+      await loadOperations();
+    } catch (error) {
+      setOperationsError(error.message || 'تعذّر إنشاء الخطة');
+    } finally { setOperationSaving(false); }
+  }
+
+  async function approveOperation(id) {
+    setApprovingOperation(id);
+    setOperationsError('');
+    setOperationNotice('');
+    try {
+      const response = await fetch(`${API_BASE}/api/operations/${id}/approve`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر تسجيل الموافقة');
+      setOperationNotice(data.note || 'تم تسجيل الموافقة فقط؛ لم يتم تنفيذ العملية.');
+      await loadOperations();
+    } catch (error) {
+      setOperationsError(error.message || 'تعذّر تسجيل الموافقة');
+    } finally { setApprovingOperation(''); }
+  }
 
   async function checkCloudflare() {
     setCloudflareLoading(true);
@@ -576,6 +640,38 @@ export default function App() {
                   <article className="project-card" key={zone.id}><div><h3>{zone.name}</h3><small>{zone.status}</small></div><span className="work-state">قراءة فقط</span></article>
                 ))}</div>}
               </section>
+
+              <section className="project-form operation-planner">
+                <h2>مخطط عمليات المالك</h2>
+                <p>أنشئ خطة موثقة لعملية تريد تنفيذها. هذا القسم يسجل الخطط والموافقات فقط؛ لا ينفذ تغييرات على حساباتك حتى نضيف موصلات تنفيذ حقيقية ونختبرها.</p>
+                <form onSubmit={createOperation}>
+                  <label htmlFor="operation-kind">نوع العملية</label>
+                  <select id="operation-kind" value={operationKind} onChange={event => setOperationKind(event.target.value)}>
+                    <option value="inspect_resource">فحص مورد (بدون موافقة إضافية)</option>
+                    <option value="cloudflare_dns_change">تغيير DNS</option>
+                    <option value="deploy_site">نشر موقع</option>
+                    <option value="domain_purchase">شراء نطاق</option>
+                    <option value="domain_renewal">تجديد نطاق</option>
+                    <option value="delete_resource">حذف مورد</option>
+                    <option value="publish_public">نشر للعامة</option>
+                  </select>
+                  <label htmlFor="operation-provider">المزود</label>
+                  <select id="operation-provider" value={operationProvider} onChange={event => setOperationProvider(event.target.value)}>
+                    <option value="cloudflare">Cloudflare</option><option value="github">GitHub</option><option value="codemagic">Codemagic</option><option value="domain_reseller">مسجل النطاقات</option><option value="storage">التخزين</option>
+                  </select>
+                  <textarea aria-label="وصف العملية" value={operationSummary} onChange={event => setOperationSummary(event.target.value)} maxLength={500} rows={3} placeholder="اكتب المطلوب بدقة، مثلاً: افحص سجلات DNS للنطاق..." required />
+                  <button type="submit" disabled={!operationSummary.trim() || operationSaving}>{operationSaving ? 'جارٍ تسجيل الخطة...' : 'إنشاء خطة عملية'}</button>
+                </form>
+              </section>
+              {operationNotice && <div className="project-notice" role="status">{operationNotice}</div>}
+              {operationsError && <div className="login-error" role="alert">{operationsError}</div>}
+              <div className="projects-heading"><h2>سجل خطط العمليات</h2><button type="button" onClick={loadOperations} disabled={operationsLoading}>{operationsLoading ? 'جارٍ التحديث...' : 'تحديث السجل'}</button></div>
+              {operationsLoading ? <p className="projects-empty">جارٍ تحميل السجل...</p> : operations.length === 0 ? <p className="projects-empty">لا توجد خطط عمليات مسجلة بعد.</p> : <div className="projects-list">{operations.map(item => (
+                <article className="project-card" key={item.id}>
+                  <div><h3>{item.summary}</h3><p>{item.provider} · {item.kind}</p><small>{item.status === 'awaiting_approval' ? 'بانتظار الموافقة' : item.status === 'approved' ? 'تم تسجيل الموافقة — لم ينفذ' : item.status === 'planned' ? 'خطة مسجلة' : item.status}</small></div>
+                  {item.status === 'awaiting_approval' ? <button type="button" className="operation-approve" onClick={() => approveOperation(item.id)} disabled={approvingOperation === item.id}>{approvingOperation === item.id ? 'جارٍ التسجيل...' : 'تسجيل الموافقة'}</button> : <span className="work-state">{item.status === 'approved' ? 'غير منفذ' : 'مسجل'}</span>}
+                </article>
+              ))}</div>}
               <div className="desktop-pending"><b>الخطوة التالية</b><small>تجهيز OAuth/موصل آمن لكل مزود، ثم اختبار صلاحيات الحساب قبل السماح بأي عملية. لن نطلب منك لصق المفاتيح داخل المحادثة.</small></div>
             </div>
           ) : active === 'ads' ? (
