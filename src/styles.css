@@ -95,3 +95,12 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .voice-state{font-size:11px;color:#d4c49e;margin:0 0 15px}.voice-transcript{font-size:11px;color:#aaa08e;min-height:18px}
 .voice-controls{display:flex;justify-content:center;flex-wrap:wrap;gap:9px}.voice-controls button{border:0;border-radius:9px;padding:11px 17px;font:inherit;font-size:10px;font-weight:700;cursor:pointer}.voice-start{background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809}.voice-stop{background:#48201c;color:#ffd2c9;border:1px solid #85443b!important}
 .voice-history{display:grid;gap:8px;margin-top:18px;text-align:right;max-height:300px;overflow:auto}.voice-note{display:block;margin-top:14px}
+
+
+.operation-planner>form{display:grid;gap:10px;margin-top:16px}
+.operation-planner label{font-size:10px;color:#c5b994;text-align:right}
+.operation-planner select,.operation-planner textarea{width:100%;border:1px solid #383326;border-radius:8px;background:#0d0d0c;color:#eee7d8;padding:11px;font:inherit;font-size:11px;outline:none}
+.operation-planner textarea{resize:vertical;line-height:1.8}
+.operation-planner form>button,.operation-approve{justify-self:start;border:0;border-radius:8px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;padding:10px 15px;font-size:10px;font-weight:700;cursor:pointer}
+.operation-planner form>button:disabled,.operation-approve:disabled{opacity:.5;cursor:wait}
+.operation-approve{align-self:center;white-space:nowrap}
