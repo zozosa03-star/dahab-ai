@@ -11,10 +11,12 @@ function makeDb() {
   const projects = new Map();
   const generationJobs = new Map();
   const adDrafts = new Map();
+  const ownerOperations = new Map();
   return {
     projects,
     generationJobs,
     adDrafts,
+    ownerOperations,
     prepare(sql) {
       let values = [];
       return {
@@ -22,13 +24,27 @@ function makeDb() {
         async all() {
           if (sql.includes("FROM generation_jobs")) return { results: [...generationJobs.values()] };
           if (sql.includes("FROM ad_drafts")) return { results: [...adDrafts.values()] };
+          if (sql.includes("FROM owner_operations")) return { results: [...ownerOperations.values()] };
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
         async first() {
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
+          if (sql.includes("FROM owner_operations")) return ownerOperations.get(values[0]) ?? null;
           return null;
         },
         async run() {
+          if (sql.startsWith("INSERT INTO owner_operations")) {
+            const [id, kind, provider, summary, status, approval_required] = values;
+            const now = new Date().toISOString();
+            ownerOperations.set(id, { id, kind, provider, summary, status, approval_required, created_at: now, updated_at: now });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("UPDATE owner_operations")) {
+            const item = ownerOperations.get(values[0]);
+            if (item) item.status = "approved";
+            return { meta: { changes: item ? 1 : 0 } };
+          }
+          if (sql.startsWith("INSERT INTO owner_audit_log")) return { meta: { changes: 1 } };
           if (sql.startsWith("INSERT INTO ad_drafts")) {
             const [id, title, content, target_url, placement] = values;
             const now = new Date().toISOString();
@@ -122,6 +138,55 @@ test('protected endpoints reject missing or invalid sessions', async () => {
   assert.equal(missing.status, 401);
   const invalid = await worker.fetch(request('/api/projects', { token: 'not-a-session' }), env);
   assert.equal(invalid.status, 401);
+});
+
+
+test('owner connections report configuration without exposing credentials', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.CLOUDFLARE_ACCOUNT_ID = "account";
+  env.CLOUDFLARE_OAUTH_CLIENT_ID = "client";
+  env.CLOUDFLARE_OAUTH_CLIENT_SECRET = "must-not-leak";
+  const response = await worker.fetch(request('/api/owner/connections', { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  const cloudflare = data.connections.find((item) => item.id === "cloudflare");
+  assert.equal(cloudflare.status, "credentials_present_adapter_unverified");
+  assert.equal(cloudflare.executionReady, false);
+  assert.equal(JSON.stringify(data).includes("must-not-leak"), false);
+});
+
+test('owner can plan a sensitive operation and approve it without falsely executing it', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const planned = await worker.fetch(request('/api/operations', {
+    method: 'POST', token,
+    body: { kind: 'domain_purchase', provider: 'registrar', summary: 'تسجيل example.test لمدة سنة' }
+  }), env);
+  assert.equal(planned.status, 201);
+  const plan = await planned.json();
+  assert.equal(plan.status, 'awaiting_approval');
+  assert.equal(plan.approval_required, true);
+  assert.equal(plan.executed, false);
+
+  const approved = await worker.fetch(request('/api/operations/' + plan.id + '/approve', {
+    method: 'POST', token
+  }), env);
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).executed, false);
+  assert.equal(env.DB.ownerOperations.get(plan.id).status, 'approved');
+});
+
+test('operation planner rejects unknown operations and unauthenticated access', async () => {
+  const env = makeEnv();
+  const unauthenticated = await worker.fetch(request('/api/operations'), env);
+  assert.equal(unauthenticated.status, 401);
+  const token = await login(env);
+  const invalid = await worker.fetch(request('/api/operations', {
+    method: 'POST', token,
+    body: { kind: 'run_arbitrary_shell', provider: 'worker', summary: 'danger' }
+  }), env);
+  assert.equal(invalid.status, 400);
 });
 
 test('owner can create, list and delete a project', async () => {
