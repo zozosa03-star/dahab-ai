@@ -342,7 +342,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
           <input value={trackedBinaryBytes} onChange={event => setTrackedBinaryBytes(event.target.value)} inputMode="numeric" placeholder="الحجم بالبايت" aria-label="حجم الأصل الثنائي بالبايت" />
           <button type="button" onClick={registerBinaryFile} disabled={fileBusy || !trackedBinaryPath.trim() || !trackedBinaryBytes.trim()}>تسجيل أصل ثنائي</button>
         </div>
-        <small>حتى 250 ملفاً إجمالاً؛ النص 1MB للملف، والأصل الثنائي 2MB للملف و8MB إجمالاً. الحزمة حتى 24MB. يمكن حفظ ناتج المبرمج تلقائياً كملف Markdown داخل المشروع. سجّل ملفات الطرفية التي تنشئها يدوياً قبل التصدير.</small>
+        <small>حتى 250 ملفاً إجمالاً؛ النص 1MB للملف، والأصل الثنائي 2MB للملف و8MB إجمالاً. الحزمة حتى 24MB. يمكن حفظ ملفات المشروع التي أنشأها الذكاء الاصطناعي مباشرة بمساراتها داخل مساحة العمل. سجّل ملفات الطرفية التي تنشئها يدوياً قبل التصدير.</small>
         {fileNotice && <div className="browser-file-notice" role="status">{fileBusy ? 'جارٍ معالجة الملفات...' : fileNotice}</div>}
       </div>}
       {error && <div className="browser-workspace-error" role="alert">{error}</div>}
