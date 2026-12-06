@@ -2,15 +2,33 @@ import React, { useRef, useState } from 'react';
 
 const PROJECT_ROOT = '/home/user/dahab-project';
 const MANIFEST_PATH = '/home/user/.dahab-project-manifest.json';
-const MAX_BUNDLE_BYTES = 10 * 1024 * 1024;
+const MAX_BUNDLE_BYTES = 24 * 1024 * 1024;
 const MAX_FILES = 250;
 const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+const MAX_ASSET_TOTAL_BYTES = 8 * 1024 * 1024;
 
 function safeProjectPath(value) {
   if (typeof value !== 'string' || !value || value.length > 240) return false;
   if (value.startsWith('/') || value.includes(String.fromCharCode(92)) || value.includes('\0')) return false;
   const parts = value.split('/');
   return parts.every(part => part && part !== '.' && part !== '..' && /^[a-zA-Z0-9._@+-]+$/.test(part));
+}
+
+function bytesToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  if (typeof value !== 'string' || value.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4 + 8 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error('بيانات الملف الثنائي Base64 غير صالحة أو أكبر من الحد المسموح.');
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  if (bytes.byteLength > MAX_ASSET_BYTES) throw new Error('الملف الثنائي يتجاوز 2 ميغابايت.');
+  return bytes;
 }
 
 function downloadJson(filename, data) {
@@ -34,6 +52,8 @@ export default function BrowserWorkspace() {
   const [fileBusy, setFileBusy] = useState(false);
   const [fileNotice, setFileNotice] = useState('');
   const [trackedPath, setTrackedPath] = useState('');
+  const [trackedBinaryPath, setTrackedBinaryPath] = useState('');
+  const [trackedBinaryBytes, setTrackedBinaryBytes] = useState('');
 
   async function ensureProjectRoot(pod) {
     try { await pod.createDirectory(PROJECT_ROOT, { recursive: true }); }
@@ -111,13 +131,16 @@ export default function BrowserWorkspace() {
     setFileNotice('');
     try {
       const bundle = JSON.parse(await selected.text());
-      if (bundle.format !== 'dahab-ai-project' || bundle.version !== 1 || !Array.isArray(bundle.files) || bundle.files.length > MAX_FILES) {
+      if (bundle.format !== 'dahab-ai-project' || ![1, 2].includes(bundle.version) || !Array.isArray(bundle.files) || bundle.files.length + (Array.isArray(bundle.assets) ? bundle.assets.length : 0) > MAX_FILES || (bundle.assets !== undefined && !Array.isArray(bundle.assets))) {
         throw new Error('هذه ليست حزمة مشروع دهب AI صالحة.');
       }
       const existing = await readManifest(pod);
-      const incomingPaths = bundle.files.map(item => item?.path);
+      const incoming = [...bundle.files, ...(bundle.assets || [])];
+      const incomingPaths = incoming.map(item => item?.path);
       if (new Set(incomingPaths).size !== incomingPaths.length) throw new Error('الحزمة تحتوي مسارات مكررة.');
       if (new Set([...existing.map(item => item.path), ...incomingPaths]).size > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
+      let importedAssetBytes = existing.filter(item => item.mode === 'binary').reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+      if (importedAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('فهرس الأصول الثنائية يتجاوز الحد الإجمالي.');
       const byPath = new Map(existing.map(item => [item.path, item]));
       for (const item of bundle.files) {
         if (!item || !safeProjectPath(item.path) || typeof item.content !== 'string') throw new Error('تحتوي الحزمة على مسار أو محتوى غير صالح.');
@@ -127,12 +150,24 @@ export default function BrowserWorkspace() {
         if (parent) await pod.createDirectory(PROJECT_ROOT + '/' + parent, { recursive: true });
         const handle = await pod.createFile(target, 'utf-8');
         try { await handle.write(item.content); } finally { await handle.close(); }
-        byPath.set(item.path, { path: item.path, bytes: new TextEncoder().encode(item.content).byteLength });
+        byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: new TextEncoder().encode(item.content).byteLength });
+      }
+      for (const asset of (bundle.assets || [])) {
+        if (!asset || !safeProjectPath(asset.path) || typeof asset.contentBase64 !== 'string') throw new Error('يوجد أصل ثنائي بمسار أو محتوى غير صالح.');
+        const bytes = base64ToBytes(asset.contentBase64);
+        if (Number.isInteger(asset.bytes) && asset.bytes !== bytes.byteLength) throw new Error('حجم الأصل الثنائي لا يطابق البيانات.');
+        importedAssetBytes += bytes.byteLength;
+        if (importedAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
+        const parent = asset.path.split('/').slice(0, -1).join('/');
+        if (parent) await pod.createDirectory(PROJECT_ROOT + '/' + parent, { recursive: true });
+        const handle = await pod.createFile(PROJECT_ROOT + '/' + asset.path, 'binary');
+        try { await handle.write(bytes.buffer); } finally { await handle.close(); }
+        byPath.set(asset.path, { path: asset.path, mode: 'binary', bytes: bytes.byteLength });
       }
       const files = [...byPath.values()];
       if (files.length > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
       await writeManifest(pod, files);
-      setFileNotice(`تم استيراد ${bundle.files.length} ملفاً إلى ${PROJECT_ROOT}. الملفات النصية فقط ضمن هذه النسخة.`);
+      setFileNotice(`تم استيراد ${bundle.files.length} ملفاً نصياً و${(bundle.assets || []).length} أصلاً ثنائياً إلى مساحة المشروع.`);
     } catch (cause) {
       setFileNotice(cause?.message || 'تعذّر استيراد المشروع.');
     } finally { setFileBusy(false); }
@@ -149,9 +184,32 @@ export default function BrowserWorkspace() {
       try { await handle.read(MAX_FILE_BYTES + 1); } finally { await handle.close(); }
       const files = await readManifest(pod);
       if (!files.some(item => item.path === path) && files.length >= MAX_FILES) throw new Error('وصل المشروع إلى حد 250 ملفاً.');
-      await writeManifest(pod, [...files.filter(item => item.path !== path), { path }]);
-      setTrackedPath(''); setFileNotice('تم تسجيل الملف للتصدير: ' + path);
+      await writeManifest(pod, [...files.filter(item => item.path !== path), { path, mode: 'utf-8' }]);
+      setTrackedPath(''); setFileNotice('تم تسجيل الملف النصي للتصدير: ' + path);
     } catch (cause) { setFileNotice(cause?.message || 'لم أتمكن من فتح الملف. تأكد من وجوده وأنه نصي.'); }
+    finally { setFileBusy(false); }
+  }
+
+  async function registerBinaryFile() {
+    const pod = podRef.current;
+    const path = trackedBinaryPath.trim();
+    const bytes = Number(trackedBinaryBytes);
+    if (!pod || status !== 'ready') return setFileNotice('شغّل الطرفية أولاً.');
+    if (!safeProjectPath(path)) return setFileNotice('اكتب مساراً نسبياً آمناً مثل public/logo.png.');
+    if (!Number.isInteger(bytes) || bytes < 1 || bytes > MAX_ASSET_BYTES) return setFileNotice('أدخل الحجم الدقيق للملف بالبايت، من 1 إلى 2097152.');
+    setFileBusy(true); setFileNotice('');
+    try {
+      const handle = await pod.openFile(PROJECT_ROOT + '/' + path, 'binary');
+      try { await handle.read(bytes); } finally { await handle.close(); }
+      const files = await readManifest(pod);
+      const old = files.find(item => item.path === path);
+      const total = files.filter(item => item.mode === 'binary').reduce((sum, item) => sum + (Number(item.bytes) || 0), 0) - (old?.mode === 'binary' ? (Number(old.bytes) || 0) : 0) + bytes;
+      if (total > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
+      if (!old && files.length >= MAX_FILES) throw new Error('وصل المشروع إلى حد 250 ملفاً.');
+      await writeManifest(pod, [...files.filter(item => item.path !== path), { path, mode: 'binary', bytes }]);
+      setTrackedBinaryPath(''); setTrackedBinaryBytes('');
+      setFileNotice('تم تسجيل الأصل الثنائي للتصدير: ' + path);
+    } catch (cause) { setFileNotice(cause?.message || 'تعذّر فتح الملف الثنائي.'); }
     finally { setFileBusy(false); }
   }
 
@@ -168,21 +226,38 @@ export default function BrowserWorkspace() {
       if (!paths.length) throw new Error('لا توجد ملفات مستوردة أو مسجلة للتصدير بعد.');
       if (paths.length > MAX_FILES) throw new Error('عدد الملفات يتجاوز الحد المسموح.');
       const files = [];
+      const assets = [];
       let total = 0;
+      let binaryTotal = 0;
       for (const item of paths) {
         if (!safeProjectPath(item.path)) throw new Error('يوجد مسار غير آمن في فهرس المشروع.');
-        const handle = await pod.openFile(PROJECT_ROOT + '/' + item.path, 'utf-8');
-        let content;
-        try { content = await handle.read(MAX_FILE_BYTES + 1); }
-        finally { await handle.close(); }
-        const bytes = new TextEncoder().encode(content).byteLength;
-        if (bytes > MAX_FILE_BYTES) throw new Error(`الملف ${item.path} يتجاوز 1 ميغابايت.`);
-        total += bytes;
-        if (total > MAX_BUNDLE_BYTES) throw new Error('حجم المشروع النصي يتجاوز 10 ميغابايت.');
-        files.push({ path: item.path, content });
+        if (item.mode === 'binary') {
+          const bytes = Number(item.bytes);
+          if (!Number.isInteger(bytes) || bytes < 1 || bytes > MAX_ASSET_BYTES) throw new Error('حجم الأصل الثنائي ' + item.path + ' غير مسجل بشكل صحيح.');
+          const handle = await pod.openFile(PROJECT_ROOT + '/' + item.path, 'binary');
+          let buffer;
+          try { buffer = await handle.read(bytes); } finally { await handle.close(); }
+          if (buffer.byteLength !== bytes) throw new Error('تعذّر قراءة الحجم الكامل للأصل ' + item.path + '.');
+          binaryTotal += bytes;
+          if (binaryTotal > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
+          total += bytes;
+          if (total > MAX_BUNDLE_BYTES) throw new Error('حجم المشروع يتجاوز 24 ميغابايت.');
+          assets.push({ path: item.path, bytes, contentBase64: bytesToBase64(buffer) });
+        } else {
+          const handle = await pod.openFile(PROJECT_ROOT + '/' + item.path, 'utf-8');
+          let content;
+          try { content = await handle.read(MAX_FILE_BYTES + 1); } finally { await handle.close(); }
+          const bytes = new TextEncoder().encode(content).byteLength;
+          if (bytes > MAX_FILE_BYTES) throw new Error('الملف ' + item.path + ' يتجاوز 1 ميغابايت.');
+          total += bytes;
+          if (total > MAX_BUNDLE_BYTES) throw new Error('حجم المشروع يتجاوز 24 ميغابايت.');
+          files.push({ path: item.path, content });
+        }
       }
-      downloadJson('dahab-ai-project.dahab-project.json', { format: 'dahab-ai-project', version: 1, exportedAt: new Date().toISOString(), files });
-      setFileNotice(`تم تجهيز حزمة تصدير تضم ${files.length} ملفاً نصياً.`);
+      const bundle = { format: 'dahab-ai-project', version: 2, exportedAt: new Date().toISOString(), files, assets };
+      if (new Blob([JSON.stringify(bundle)]).size > MAX_BUNDLE_BYTES) throw new Error('حزمة التصدير المشفّرة تتجاوز 24 ميغابايت.');
+      downloadJson('dahab-ai-project.dahab-project.json', bundle);
+      setFileNotice('تم تجهيز حزمة تضم ' + files.length + ' ملفاً نصياً و' + assets.length + ' أصلاً ثنائياً.');
     } catch (cause) {
       setFileNotice(cause?.message || 'تعذّر تصدير المشروع.');
     } finally { setFileBusy(false); }
@@ -204,10 +279,15 @@ export default function BrowserWorkspace() {
           <input ref={importInput} type="file" accept=".json,.dahab-project.json,application/json" onChange={importProject} hidden />
         </div>
         <div className="browser-register-file">
-          <input value={trackedPath} onChange={event => setTrackedPath(event.target.value)} placeholder="مسار ملف أنشأته بالطرفية، مثال: src/main.js" aria-label="مسار ملف للتصدير" />
-          <button type="button" onClick={registerFile} disabled={fileBusy || !trackedPath.trim()}>تسجيل ملف للتصدير</button>
+          <input value={trackedPath} onChange={event => setTrackedPath(event.target.value)} placeholder="ملف نصي: src/main.js" aria-label="مسار ملف نصي للتصدير" />
+          <button type="button" onClick={registerFile} disabled={fileBusy || !trackedPath.trim()}>تسجيل ملف نصي</button>
         </div>
-        <small>صيغة دهب AI النصية، حتى 250 ملفاً و10MB للحزمة. الاستيراد يستبدل الملفات المطابقة. ملفات الطرفية التي لم تُسجّل في فهرس المشروع لا تدخل في التصدير تلقائياً.</small>
+        <div className="browser-register-file">
+          <input value={trackedBinaryPath} onChange={event => setTrackedBinaryPath(event.target.value)} placeholder="أصل ثنائي: public/logo.png" aria-label="مسار أصل ثنائي للتصدير" />
+          <input value={trackedBinaryBytes} onChange={event => setTrackedBinaryBytes(event.target.value)} inputMode="numeric" placeholder="الحجم بالبايت" aria-label="حجم الأصل الثنائي بالبايت" />
+          <button type="button" onClick={registerBinaryFile} disabled={fileBusy || !trackedBinaryPath.trim() || !trackedBinaryBytes.trim()}>تسجيل أصل ثنائي</button>
+        </div>
+        <small>حتى 250 ملفاً إجمالاً؛ النص 1MB للملف، والأصل الثنائي 2MB للملف و8MB إجمالاً. الحزمة حتى 24MB. الاستيراد يستبدل الملفات المطابقة. سجّل ملفات الطرفية يدوياً قبل التصدير.</small>
         {fileNotice && <div className="browser-file-notice" role="status">{fileBusy ? 'جارٍ معالجة الملفات...' : fileNotice}</div>}
       </div>}
       {error && <div className="browser-workspace-error" role="alert">{error}</div>}
