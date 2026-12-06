@@ -50,7 +50,7 @@ function makeDb() {
             return { meta: { changes: 0 } };
           }
           if (sql.startsWith("INSERT INTO owner_audit_log")) {
-            auditLog.push(values);
+            auditLog.push({ action: sql.includes("'operation_approved'") ? "operation_approved" : "operation_planned", values });
             return { meta: { changes: 1 } };
           }
           if (sql.startsWith("INSERT INTO ad_drafts")) {
@@ -261,7 +261,7 @@ test('concurrent approval requests can approve a plan only once and write one au
   ]);
   assert.deepEqual(results.map((response) => response.status).sort(), [200, 409]);
   assert.equal(env.DB.ownerOperations.get(plan.id).status, 'approved');
-  assert.equal(env.DB.auditLog.filter((entry) => entry[1] === 'operation_approved').length, 1);
+  assert.equal(env.DB.auditLog.filter((entry) => entry.action === 'operation_approved').length, 1);
 });
 
 test('operation planner rejects unknown operations and unauthenticated access', async () => {
