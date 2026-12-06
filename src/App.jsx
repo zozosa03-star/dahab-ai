@@ -11,6 +11,7 @@ const sections = [
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
   { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
   { id: 'ads', icon: '◈', title: 'إعلاناتي الخاصة', desc: 'إنشاء وحفظ مسودات لا يراها أحد غيرك' },
+  { id: 'connections', icon: '⇄', title: 'اتصالات الحسابات', desc: 'حالة ربط خدماتك ومزودي الاستضافة' },
 ];
 
 export default function App() {
@@ -45,6 +46,9 @@ export default function App() {
   const [adPlacement, setAdPlacement] = useState('banner');
   const [savingAd, setSavingAd] = useState(false);
   const [adNotice, setAdNotice] = useState('');
+  const [connections, setConnections] = useState([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
+  const [connectionsError, setConnectionsError] = useState('');
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -78,6 +82,11 @@ export default function App() {
   useEffect(() => {
     if (active !== 'ads' || !token) return;
     loadAds();
+  }, [active, token]);
+
+  useEffect(() => {
+    if (active !== 'connections' || !token) return;
+    loadConnections();
   }, [active, token]);
 
   async function sendMessage(event) {
@@ -153,6 +162,21 @@ export default function App() {
       setProjectsError(error.message || 'تعذّر الاتصال بالخادم');
     } finally {
       setProjectsLoading(false);
+    }
+  }
+
+  async function loadConnections() {
+    setConnectionsLoading(true);
+    setConnectionsError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/connections`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر تحميل حالة الاتصالات');
+      setConnections(Array.isArray(data.connections) ? data.connections : []);
+    } catch (error) {
+      setConnectionsError(error.message || 'تعذّر الاتصال بالخادم');
+    } finally {
+      setConnectionsLoading(false);
     }
   }
 
@@ -391,6 +415,16 @@ export default function App() {
               </section>
               {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
+            </div>
+          ) : active === 'connections' ? (
+            <div className="projects-panel">
+              <div className="setup-status"><span className="status-dot" /><div><b>مركز اتصالات الحسابات</b><small>هذه شاشة حالة فقط حالياً. لا يتم حفظ كلمات المرور أو مفاتيح الخدمات في قاعدة البيانات، ووجود إعدادات لا يعني أن الموصل أصبح جاهزاً للتنفيذ.</small></div></div>
+              {connectionsError && <div className="login-error" role="alert">{connectionsError}</div>}
+              <div className="projects-heading"><h2>الخدمات المتاحة للربط</h2><button type="button" onClick={loadConnections} disabled={connectionsLoading}>{connectionsLoading ? 'جارٍ الفحص...' : 'فحص الحالة'}</button></div>
+              {connectionsLoading ? <p className="projects-empty">جارٍ فحص إعدادات الخادم...</p> : <div className="projects-list">{connections.map((item) => (
+                <article className="project-card" key={item.id}><div><h3>{item.name}</h3><p>{item.note}</p><small>{item.status === 'not_configured' ? 'غير مربوط' : 'إعدادات موجودة — الموصل غير مختبر'}</small></div><span className="work-state">{item.executionReady ? 'جاهز' : 'غير جاهز'}</span></article>
+              ))}</div>}
+              <div className="desktop-pending"><b>الخطوة التالية</b><small>تجهيز OAuth/موصل آمن لكل مزود، ثم اختبار صلاحيات الحساب قبل السماح بأي عملية. لن نطلب منك لصق المفاتيح داخل المحادثة.</small></div>
             </div>
           ) : active === 'ads' ? (
             <div className="projects-panel">
