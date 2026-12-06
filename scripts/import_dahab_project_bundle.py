@@ -33,6 +33,18 @@ def _destination(root: pathlib.Path, relative: object, seen: set[str]) -> pathli
     return resolved
 
 
+def _validate_relative_path(relative: object, seen: set[str]) -> None:
+    if (not isinstance(relative, str) or not relative or len(relative) > 240
+            or relative.startswith("/") or "\\" in relative or "\0" in relative):
+        raise ValueError("Unsafe project path.")
+    parts = relative.split("/")
+    if any(not part or part in (".", "..") or not SAFE_SEGMENT.fullmatch(part) for part in parts):
+        raise ValueError("Unsafe project path.")
+    if relative in seen:
+        raise ValueError("Duplicate project path.")
+    seen.add(relative)
+
+
 def import_bundle(bundle_path: pathlib.Path, target_path: pathlib.Path) -> tuple[int, int]:
     raw = bundle_path.read_bytes()
     if len(raw) > MAX_BUNDLE_BYTES:
@@ -45,15 +57,17 @@ def import_bundle(bundle_path: pathlib.Path, target_path: pathlib.Path) -> tuple
     if not isinstance(files, list) or not isinstance(assets, list) or len(files) + len(assets) > MAX_FILES:
         raise ValueError("Invalid file list or file count.")
     root = target_path.resolve()
-    root.mkdir(parents=True, exist_ok=True)
     seen: set[str] = set()
+    staged: list[tuple[pathlib.Path, bytes]] = []
     for item in files:
         if not isinstance(item, dict) or not isinstance(item.get("content"), str):
             raise ValueError("Invalid text file entry.")
         data = item["content"].encode("utf-8")
         if len(data) > MAX_TEXT_BYTES:
             raise ValueError("Text file exceeds 1 MiB.")
-        _destination(root, item.get("path"), seen).write_bytes(data)
+        relative = item.get("path")
+        _validate_relative_path(relative, seen)
+        staged.append((root.joinpath(*relative.split("/")), data))
     asset_total = 0
     for item in assets:
         if not isinstance(item, dict) or not isinstance(item.get("contentBase64"), str):
@@ -67,7 +81,18 @@ def import_bundle(bundle_path: pathlib.Path, target_path: pathlib.Path) -> tuple
         asset_total += len(data)
         if asset_total > MAX_ASSET_TOTAL_BYTES:
             raise ValueError("Binary assets exceed 8 MiB total.")
-        _destination(root, item.get("path"), seen).write_bytes(data)
+        relative = item.get("path")
+        _validate_relative_path(relative, seen)
+        staged.append((root.joinpath(*relative.split("/")), data))
+
+    # Validate the complete bundle before touching the destination directory.
+    root.mkdir(parents=True, exist_ok=True)
+    for target, data in staged:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        resolved = target.resolve()
+        if not resolved.is_relative_to(root):
+            raise ValueError("Project path escapes target directory.")
+        resolved.write_bytes(data)
     return len(files), len(assets)
 
 
