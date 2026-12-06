@@ -54,6 +54,9 @@ export default function App() {
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
   const [cloudflareLoading, setCloudflareLoading] = useState(false);
   const [cloudflareMessage, setCloudflareMessage] = useState('');
+  const [dnsDrafts, setDnsDrafts] = useState({});
+  const [dnsSavingZone, setDnsSavingZone] = useState('');
+  const [dnsNotice, setDnsNotice] = useState('');
   const [operations, setOperations] = useState([]);
   const [operationsLoading, setOperationsLoading] = useState(false);
   const [operationsError, setOperationsError] = useState('');
@@ -393,6 +396,48 @@ export default function App() {
     } finally { setCloudflareRecordsLoading(''); }
   }
 
+  async function createCloudflareRecord(zoneId) {
+    const draft = dnsDrafts[zoneId] || {};
+    const type = draft.type || 'A';
+    const name = (draft.name || '').trim();
+    const content = (draft.content || '').trim();
+    if (!name || !content) {
+      setDnsNotice('أدخل اسم السجل ومحتواه أولاً.');
+      return;
+    }
+    const confirmation = window.prompt(`تأكيد إضافة سجل DNS جديد إلى ${cloudflareZones.find(zone => zone.id === zoneId)?.name || zoneId}\nاكتب CREATE_DNS_RECORD للمتابعة:`);
+    if (confirmation !== 'CREATE_DNS_RECORD') {
+      setDnsNotice('تم إلغاء الإضافة؛ لم يُرسل أي تغيير.');
+      return;
+    }
+    setDnsSavingZone(zoneId);
+    setDnsNotice('');
+    setCloudflareMessage('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/cloudflare/zones/${zoneId}/records`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          confirmation,
+          type,
+          name,
+          content,
+          ttl: Number(draft.ttl || 1),
+          proxied: Boolean(draft.proxied) && ['A', 'AAAA', 'CNAME'].includes(type)
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّرت إضافة سجل DNS. تحقق من صلاحية DNS:Edit في رمز Cloudflare.');
+      setDnsNotice(`تمت إضافة ${data.record?.type || type} للسجل ${data.record?.name || name} بنجاح.`);
+      setDnsDrafts(current => ({ ...current, [zoneId]: { type: 'A', name: '', content: '', ttl: 1, proxied: false } }));
+      await checkCloudflareRecords(zoneId);
+    } catch (error) {
+      setDnsNotice(error.message || 'تعذّرت إضافة سجل DNS. قد يحتاج الرمز إلى صلاحية DNS:Edit.');
+    } finally {
+      setDnsSavingZone('');
+    }
+  }
+
   async function loadAds() {
     setAdsLoading(true);
     setAdsError('');
@@ -659,6 +704,15 @@ export default function App() {
                     <div><h3>{zone.name}</h3><small>{zone.status}</small><small>{(zone.nameServers || []).join(' · ')}</small>
                       <button type="button" className="operation-approve" onClick={() => checkCloudflareRecords(zone.id)} disabled={cloudflareRecordsLoading === zone.id}>{cloudflareRecordsLoading === zone.id ? 'جارٍ قراءة السجلات...' : 'عرض سجلات DNS'}</button>
                       {cloudflareRecords[zone.id] && <div className="dns-record-list">{cloudflareRecords[zone.id].length ? cloudflareRecords[zone.id].map(record => <div className="dns-record" key={record.id}><b>{record.type}</b><span>{record.name}</span><code>{record.content}</code><small>TTL: {record.ttl} · {record.proxied ? 'Proxy ON' : 'DNS only'}</small></div>) : <small>لا توجد سجلات ظاهرة في الصفحة الأولى.</small>}</div>}
+                      <div className="dns-create-form">
+                        <b>إضافة سجل DNS جديد</b>
+                        <label>النوع<select value={dnsDrafts[zone.id]?.type || 'A'} onChange={event => setDnsDrafts(current => ({ ...current, [zone.id]: { type: event.target.value, name: current[zone.id]?.name || '', content: current[zone.id]?.content || '', ttl: current[zone.id]?.ttl || 1, proxied: false } }))}><option>A</option><option>AAAA</option><option>CNAME</option><option>TXT</option><option>MX</option><option>SRV</option><option>CAA</option></select></label>
+                        <label>اسم السجل<input value={dnsDrafts[zone.id]?.name || ''} onChange={event => setDnsDrafts(current => ({ ...current, [zone.id]: { type: current[zone.id]?.type || 'A', name: event.target.value, content: current[zone.id]?.content || '', ttl: current[zone.id]?.ttl || 1, proxied: current[zone.id]?.proxied || false } }))} placeholder="مثال: app.example.com" /></label>
+                        <label>المحتوى / عنوان IP<input value={dnsDrafts[zone.id]?.content || ''} onChange={event => setDnsDrafts(current => ({ ...current, [zone.id]: { type: current[zone.id]?.type || 'A', name: current[zone.id]?.name || '', content: event.target.value, ttl: current[zone.id]?.ttl || 1, proxied: current[zone.id]?.proxied || false } }))} placeholder="عنوان IP أو قيمة السجل" /></label>
+                        <label>TTL<select value={dnsDrafts[zone.id]?.ttl || 1} onChange={event => setDnsDrafts(current => ({ ...current, [zone.id]: { ...current[zone.id], type: current[zone.id]?.type || 'A', ttl: Number(event.target.value) } }))}><option value="1">تلقائي</option><option value="60">60 ثانية</option><option value="300">5 دقائق</option><option value="3600">ساعة</option><option value="86400">24 ساعة</option></select></label>
+                        {['A','AAAA','CNAME'].includes(dnsDrafts[zone.id]?.type || 'A') && <label className="dns-proxy-toggle"><input type="checkbox" checked={Boolean(dnsDrafts[zone.id]?.proxied)} onChange={event => setDnsDrafts(current => ({ ...current, [zone.id]: { ...current[zone.id], type: current[zone.id]?.type || 'A', proxied: event.target.checked } }))} /> تفعيل Cloudflare Proxy</label>}
+                        <button type="button" className="operation-approve" onClick={() => createCloudflareRecord(zone.id)} disabled={dnsSavingZone === zone.id}>{dnsSavingZone === zone.id ? 'جارٍ الإضافة...' : 'إضافة السجل بعد التأكيد'}</button>
+                      </div>
                     </div><span className="work-state">قراءة فقط</span>
                   </article>
                 ))}</div>}
