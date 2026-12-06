@@ -12,7 +12,7 @@ migrations_dir = "migrations"
 # Configure in Cloudflare Worker secrets:
 # OWNER_PASSWORD, SESSION_SECRET, CLOUDFLARE_API_TOKEN
 # Variables: APP_ORIGIN (exact HTTPS frontend origin), CLOUDFLARE_ACCOUNT_ID (32-character account ID)
-# CLOUDFLARE_API_TOKEN should be scoped to Zone:Read, Zone:Zone:Read, and DNS:Read only for read-only inspection.
+# CLOUDFLARE_API_TOKEN should be scoped to Zone:Read, Zone:Zone:Read, DNS:Read, and DNS:Edit for owner-approved DNS record creation. DNS:Edit is required only when using the add-record control.
 # Never put tokens in vars, D1, source files, or the browser.
 
 # Cloudflare Workers AI binding (available as env.AI).
