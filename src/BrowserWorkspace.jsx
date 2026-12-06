@@ -44,7 +44,7 @@ function downloadJson(filename, data) {
   URL.revokeObjectURL(url);
 }
 
-export default function BrowserWorkspace() {
+export default function BrowserWorkspace({ generatedCode = '' }) {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
   const importInput = useRef(null);
@@ -219,6 +219,37 @@ export default function BrowserWorkspace() {
     finally { setFileBusy(false); }
   }
 
+  async function attachGeneratedCode() {
+    const pod = podRef.current;
+    if (!pod || status !== 'ready') {
+      setFileNotice('شغّل الطرفية أولاً قبل إرسال نتيجة المبرمج إلى ملفات المشروع.');
+      return;
+    }
+    if (typeof generatedCode !== 'string' || !generatedCode.trim()) {
+      setFileNotice('لا توجد نتيجة برمجية جاهزة للحفظ.');
+      return;
+    }
+    const path = 'dahab-ai-output/generated-response.md';
+    setFileBusy(true);
+    setFileNotice('');
+    try {
+      if (new TextEncoder().encode(generatedCode).byteLength > MAX_FILE_BYTES) {
+        throw new Error('نتيجة التوليد أكبر من حد الملف النصي (1 ميغابايت).');
+      }
+      await pod.createDirectory(PROJECT_ROOT + '/dahab-ai-output', { recursive: true });
+      const handle = await pod.createFile(PROJECT_ROOT + '/' + path, 'utf-8');
+      try { await handle.write(generatedCode); } finally { await handle.close(); }
+      const files = await readManifest(pod);
+      const next = [...files.filter(item => item.path !== path), {
+        path, mode: 'utf-8', bytes: new TextEncoder().encode(generatedCode).byteLength
+      }];
+      await writeManifest(pod, next);
+      setFileNotice('تم حفظ نتيجة المبرمج داخل المشروع في ' + path + '. أصبحت ضمن حزمة التصدير.');
+    } catch (cause) {
+      setFileNotice(cause?.message || 'تعذّر حفظ نتيجة المبرمج داخل المشروع.');
+    } finally { setFileBusy(false); }
+  }
+
   async function exportProject() {
     const pod = podRef.current;
     if (!pod || status !== 'ready') {
@@ -281,7 +312,7 @@ export default function BrowserWorkspace() {
         <b>ملفات المشروع</b>
         <div className="browser-project-actions">
           <button type="button" onClick={() => importInput.current?.click()} disabled={fileBusy}>استيراد حزمة مشروع</button>
-          <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>
+          <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>\n          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !generatedCode.trim()}>حفظ نتيجة المبرمج داخل المشروع</button>
           <input ref={importInput} type="file" accept=".json,.dahab-project.json,application/json" onChange={importProject} hidden />
         </div>
         <div className="browser-register-file">
@@ -293,7 +324,7 @@ export default function BrowserWorkspace() {
           <input value={trackedBinaryBytes} onChange={event => setTrackedBinaryBytes(event.target.value)} inputMode="numeric" placeholder="الحجم بالبايت" aria-label="حجم الأصل الثنائي بالبايت" />
           <button type="button" onClick={registerBinaryFile} disabled={fileBusy || !trackedBinaryPath.trim() || !trackedBinaryBytes.trim()}>تسجيل أصل ثنائي</button>
         </div>
-        <small>حتى 250 ملفاً إجمالاً؛ النص 1MB للملف، والأصل الثنائي 2MB للملف و8MB إجمالاً. الحزمة حتى 24MB. الاستيراد يستبدل الملفات المطابقة. سجّل ملفات الطرفية يدوياً قبل التصدير.</small>
+        <small>حتى 250 ملفاً إجمالاً؛ النص 1MB للملف، والأصل الثنائي 2MB للملف و8MB إجمالاً. الحزمة حتى 24MB. يمكن حفظ ناتج المبرمج تلقائياً كملف Markdown داخل المشروع. سجّل ملفات الطرفية التي تنشئها يدوياً قبل التصدير.</small>
         {fileNotice && <div className="browser-file-notice" role="status">{fileBusy ? 'جارٍ معالجة الملفات...' : fileNotice}</div>}
       </div>}
       {error && <div className="browser-workspace-error" role="alert">{error}</div>}
