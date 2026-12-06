@@ -326,9 +326,13 @@ export default {
         if (!operation) return json({ error: "خطة العملية غير موجودة." }, 404, headers);
         if (!operation.approval_required) return json({ error: "هذه الخطة لا تتطلب موافقة." }, 400, headers);
         if (operation.status !== "awaiting_approval") return json({ error: "لا يمكن اعتماد هذه الخطة بحالتها الحالية." }, 409, headers);
-        await env.DB.prepare(
-          "UPDATE owner_operations SET status = 'approved', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+        // Atomic compare-and-set: only the first approval request can change this plan.
+        const update = await env.DB.prepare(
+          "UPDATE owner_operations SET status = 'approved', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'awaiting_approval' AND approval_required = 1"
         ).bind(operation.id).run();
+        if ((update.meta?.changes ?? 0) !== 1) {
+          return json({ error: "تم اعتماد الخطة أو تغيير حالتها بطلب آخر؛ حدّث القائمة قبل المتابعة." }, 409, headers);
+        }
         await env.DB.prepare(
           "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, 'operation_approved', 'operation', ?, '{}')"
         ).bind(crypto.randomUUID(), operation.id).run();
