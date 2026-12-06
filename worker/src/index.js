@@ -231,6 +231,71 @@ export default {
         }
       }
 
+      // Explicitly confirmed DNS record creation. This route never edits or deletes existing records.
+      if (cloudflareRecordsMatch && request.method === "POST") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        if (!env.CLOUDFLARE_API_TOKEN || !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID || "")) {
+          return json({ error: "اتصال Cloudflare غير مكتمل." }, 503, headers);
+        }
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        const allowedTypes = new Set(["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA"]);
+        const type = typeof body?.type === "string" ? body.type.toUpperCase() : "";
+        const name = typeof body?.name === "string" ? body.name.trim().toLowerCase() : "";
+        const content = typeof body?.content === "string" ? body.content.trim() : "";
+        const ttl = body?.ttl === undefined ? 1 : body.ttl;
+        const proxied = body?.proxied === true;
+        if (body?.confirmation !== "CREATE_DNS_RECORD" ||
+            !allowedTypes.has(type) ||
+            !name || name.length > 253 || !/^(\*\.)?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(name) ||
+            !content || content.length > 2048 ||
+            !Number.isInteger(ttl) || (ttl !== 1 && (ttl < 60 || ttl > 86400)) ||
+            (proxied && !["A", "AAAA", "CNAME"].includes(type))) {
+          return json({ error: "البيانات غير صالحة أو لم يتم تأكيد الإضافة. راجع النوع والاسم والمحتوى وTTL وخيار Proxy." }, 400, headers);
+        }
+        try {
+          const apiFetch = env.CLOUDFLARE_FETCH || fetch;
+          const response = await apiFetch(
+            `https://api.cloudflare.com/client/v4/zones/${cloudflareRecordsMatch[1]}/dns_records`,
+            {
+              method: "POST",
+              headers: {
+                authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`,
+                "content-type": "application/json",
+                accept: "application/json"
+              },
+              body: JSON.stringify({ type, name, content, ttl, proxied })
+            }
+          );
+          const payload = await response.json();
+          if (!response.ok || payload?.success !== true || !payload.result?.id) {
+            return json({ error: "رفض Cloudflare إنشاء سجل DNS. تحقق من صلاحية DNS:Edit ومن بيانات السجل." }, 502, headers);
+          }
+          await env.DB.prepare(
+            "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, 'cloudflare_dns_record_created', 'dns_record', ?, ?)"
+          ).bind(
+            crypto.randomUUID(),
+            payload.result.id,
+            JSON.stringify({ zone_id: cloudflareRecordsMatch[1], type, name, content, ttl, proxied })
+          ).run();
+          return json({
+            created: true,
+            record: {
+              id: payload.result.id,
+              type: payload.result.type,
+              name: payload.result.name,
+              content: payload.result.content,
+              ttl: payload.result.ttl,
+              proxied: Boolean(payload.result.proxied)
+            }
+          }, 201, headers);
+        } catch {
+          return json({ error: "تعذّر تنفيذ إضافة سجل DNS حالياً." }, 502, headers);
+        }
+      }
+
       // Read-only Cloudflare adapter. The token is a Worker secret and is never returned to the client.
       if (url.pathname === "/api/owner/cloudflare/zones" && request.method === "GET") {
         if (!env.CLOUDFLARE_API_TOKEN || !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID || "")) {
