@@ -10,15 +10,18 @@ const ORIGIN = 'https://dahab-ai.zozosa03.workers.dev';
 function makeDb() {
   const projects = new Map();
   const generationJobs = new Map();
+  const adDrafts = new Map();
   return {
     projects,
     generationJobs,
+    adDrafts,
     prepare(sql) {
       let values = [];
       return {
         bind(...args) { values = args; return this; },
         async all() {
           if (sql.includes("FROM generation_jobs")) return { results: [...generationJobs.values()] };
+          if (sql.includes("FROM ad_drafts")) return { results: [...adDrafts.values()] };
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
         async first() {
@@ -26,6 +29,15 @@ function makeDb() {
           return null;
         },
         async run() {
+          if (sql.startsWith("INSERT INTO ad_drafts")) {
+            const [id, title, content, target_url, placement] = values;
+            const now = new Date().toISOString();
+            adDrafts.set(id, { id, title, content, target_url, placement, status: "draft", created_at: now, updated_at: now });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("DELETE FROM ad_drafts")) {
+            return { meta: { changes: adDrafts.delete(values[0]) ? 1 : 0 } };
+          }
           if (sql.startsWith("INSERT INTO generation_jobs")) {
             const [id, prompt] = values;
             const now = new Date().toISOString();
@@ -131,6 +143,48 @@ test('owner can create, list and delete a project', async () => {
   }), env);
   assert.equal(deleted.status, 200);
   assert.deepEqual(await deleted.json(), { deleted: true });
+});
+
+
+test('owner can create, list and delete private ad drafts; public access is blocked', async () => {
+  const env = makeEnv();
+  const unauthorized = await worker.fetch(request('/api/ads', {
+    method: 'POST', body: { title: 'حملة خاصة', content: 'مسودة', placement: 'banner' }
+  }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/ads', {
+    method: 'POST', token,
+    body: { title: 'حملة خاصة', content: 'نص الإعلان الخاص', target_url: 'https://example.com', placement: 'banner' }
+  }), env);
+  assert.equal(created.status, 201);
+  const ad = await created.json();
+  assert.equal(ad.status, 'draft');
+  assert.equal(ad.visibility, 'private');
+
+  const listed = await worker.fetch(request('/api/ads', { token }), env);
+  assert.equal(listed.status, 200);
+  const data = await listed.json();
+  assert.equal(data.visibility, 'private');
+  assert.equal(data.ads.length, 1);
+
+  const removed = await worker.fetch(request('/api/ads/' + ad.id, { method: 'DELETE', token }), env);
+  assert.deepEqual(await removed.json(), { deleted: true });
+});
+
+test('private ad drafts reject invalid content, unsafe links and unknown placements', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  for (const body of [
+    { title: ' ', content: 'x', placement: 'banner' },
+    { title: 'Valid', content: ' ', placement: 'banner' },
+    { title: 'Valid', content: 'x', target_url: 'javascript:alert(1)', placement: 'banner' },
+    { title: 'Valid', content: 'x', placement: 'public-feed' }
+  ]) {
+    const response = await worker.fetch(request('/api/ads', { method: 'POST', token, body }), env);
+    assert.equal(response.status, 400);
+  }
 });
 
 test('project creation validates title and CORS rejects an unapproved origin', async () => {
