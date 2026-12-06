@@ -36,7 +36,10 @@ export default function BrowserWorkspace() {
   const [trackedPath, setTrackedPath] = useState('');
 
   async function ensureProjectRoot(pod) {
-    await pod.createDirectory(PROJECT_ROOT, { recursive: true });
+    try { await pod.createDirectory(PROJECT_ROOT, { recursive: true }); }
+    catch (cause) {
+      if (!/exist|already|EEXIST/i.test(cause?.message || '')) throw cause;
+    }
   }
 
   async function readManifest(pod) {
