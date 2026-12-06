@@ -148,6 +148,50 @@ export default {
         return json({ owner: true, app: "Dahab AI" }, 200, headers);
       }
 
+      // Owner-only ad drafts. These records are private and have no public-serving route.
+      if (url.pathname === "/api/ads" && request.method === "GET") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const result = await env.DB.prepare(
+          "SELECT id, title, content, target_url, placement, status, created_at, updated_at FROM ad_drafts ORDER BY updated_at DESC LIMIT 100"
+        ).all();
+        return json({ ads: result.results ?? [], visibility: "private" }, 200, headers);
+      }
+
+      if (url.pathname === "/api/ads" && request.method === "POST") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            !validTitle(body.title) ||
+            typeof body.content !== "string" || !body.content.trim() || body.content.length > 5000 ||
+            (body.target_url !== undefined && body.target_url !== "" &&
+              (typeof body.target_url !== "string" || body.target_url.length > 2048 ||
+               !/^https:\/\//i.test(body.target_url))) ||
+            !["banner", "text", "image", "video", "gif"].includes(body.placement)) {
+          return json({ error: "تحقق من العنوان والمحتوى والرابط ونوع الإعلان." }, 400, headers);
+        }
+        const id = crypto.randomUUID();
+        const title = body.title.trim();
+        const content = body.content.trim();
+        const targetUrl = typeof body.target_url === "string" ? body.target_url.trim() : "";
+        await env.DB.prepare(
+          "INSERT INTO ad_drafts (id, title, content, target_url, placement, status) VALUES (?, ?, ?, ?, ?, 'draft')"
+        ).bind(id, title, content, targetUrl, body.placement).run();
+        return json({
+          id, title, content, target_url: targetUrl, placement: body.placement,
+          status: "draft", visibility: "private"
+        }, 201, headers);
+      }
+
+      const adMatch = url.pathname.match(/^\\/api\\/ads\\/([0-9a-f-]{36})$/i);
+      if (adMatch && request.method === "DELETE") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const result = await env.DB.prepare("DELETE FROM ad_drafts WHERE id = ?").bind(adMatch[1]).run();
+        return json({ deleted: (result.meta?.changes ?? 0) > 0 }, 200, headers);
+      }
+
       if (url.pathname === "/api/code/jobs" && request.method === "POST") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         let body;
