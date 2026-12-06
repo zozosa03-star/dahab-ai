@@ -1,0 +1,137 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_path:
+        description: "Path to the Android project inside this repository"
+        required: true
+        default: "android-project"
+        type: string
+      framework:
+        description: "Android project build system"
+        required: true
+        default: "gradle"
+        type: choice
+        options:
+          - gradle
+          - flutter
+      build_type:
+        description: "APK build type"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}-${{ inputs.project_path }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate project path
+        id: project
+        shell: bash
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PROJECT_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$PROJECT_PATH" == /* ]] || [[ "$PROJECT_PATH" == *".."* ]] || [[ "$PROJECT_PATH" == *"//"* ]]; then
+            echo "Invalid project path."
+            exit 1
+          fi
+          if [[ ! -d "$PROJECT_PATH" ]]; then
+            echo "Project directory does not exist: $PROJECT_PATH"
+            exit 1
+          fi
+          echo "path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Flutter
+        if: inputs.framework == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Flutter APK
+        if: inputs.framework == 'flutter'
+        working-directory: ${{ steps.project.outputs.path }}
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter pub get
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            flutter build apk --release
+          else
+            flutter build apk --debug
+          fi
+
+      - name: Build Gradle APK
+        if: inputs.framework == 'gradle'
+        working-directory: ${{ steps.project.outputs.path }}
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f ./gradlew ]]; then
+            echo "Gradle wrapper (gradlew) is required."
+            exit 1
+          fi
+          chmod +x ./gradlew
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            ./gradlew --no-daemon assembleRelease
+          else
+            ./gradlew --no-daemon assembleDebug
+          fi
+
+      - name: Collect APK files
+        shell: bash
+        env:
+          PROJECT_PATH: ${{ steps.project.outputs.path }}
+          FRAMEWORK: ${{ inputs.framework }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dahab-apk"
+          if [[ "$FRAMEWORK" == "flutter" ]]; then
+            find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+          else
+            find "$PROJECT_PATH" -type f -path "*/build/outputs/apk/*" -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+          fi
+          if ! compgen -G "$RUNNER_TEMP/dahab-apk/*.apk" > /dev/null; then
+            echo "Build finished but no APK artifact was found."
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/dahab-apk" && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh "$RUNNER_TEMP/dahab-apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dahab-ai-${{ inputs.framework }}-${{ inputs.build_type }}-apk
+          path: ${{ runner.temp }}/dahab-apk/*
+          if-no-files-found: error
+          retention-days: 14
