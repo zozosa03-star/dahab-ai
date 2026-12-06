@@ -179,7 +179,9 @@ export default function BrowserWorkspace() {
     setFileBusy(true); setFileNotice('');
     try {
       const handle = await pod.openFile(PROJECT_ROOT + '/' + path, 'utf-8');
-      try { await handle.read(MAX_FILE_BYTES + 1); } finally { await handle.close(); }
+      let content;
+      try { content = await handle.read(MAX_FILE_BYTES + 1); } finally { await handle.close(); }
+      if (new TextEncoder().encode(content).byteLength > MAX_FILE_BYTES) throw new Error('الملف النصي يتجاوز 1 ميغابايت.');
       const files = await readManifest(pod);
       if (!files.some(item => item.path === path) && files.length >= MAX_FILES) throw new Error('وصل المشروع إلى حد 250 ملفاً.');
       await writeManifest(pod, [...files.filter(item => item.path !== path), { path, mode: 'utf-8' }]);
@@ -198,7 +200,9 @@ export default function BrowserWorkspace() {
     setFileBusy(true); setFileNotice('');
     try {
       const handle = await pod.openFile(PROJECT_ROOT + '/' + path, 'binary');
-      try { await handle.read(bytes); } finally { await handle.close(); }
+      let buffer;
+      try { buffer = await handle.read(bytes); } finally { await handle.close(); }
+      if (buffer.byteLength !== bytes) throw new Error('الحجم المدخل لا يطابق الحجم الفعلي للملف.');
       const files = await readManifest(pod);
       const old = files.find(item => item.path === path);
       const total = files.filter(item => item.mode === 'binary').reduce((sum, item) => sum + (Number(item.bytes) || 0), 0) - (old?.mode === 'binary' ? (Number(old.bytes) || 0) : 0) + bytes;
