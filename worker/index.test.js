@@ -12,11 +12,13 @@ function makeDb() {
   const generationJobs = new Map();
   const adDrafts = new Map();
   const ownerOperations = new Map();
+  const auditLog = [];
   return {
     projects,
     generationJobs,
     adDrafts,
     ownerOperations,
+    auditLog,
     prepare(sql) {
       let values = [];
       return {
@@ -41,10 +43,16 @@ function makeDb() {
           }
           if (sql.startsWith("UPDATE owner_operations")) {
             const item = ownerOperations.get(values[0]);
-            if (item) item.status = "approved";
-            return { meta: { changes: item ? 1 : 0 } };
+            if (item && item.status === "awaiting_approval" && item.approval_required === 1) {
+              item.status = "approved";
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
           }
-          if (sql.startsWith("INSERT INTO owner_audit_log")) return { meta: { changes: 1 } };
+          if (sql.startsWith("INSERT INTO owner_audit_log")) {
+            auditLog.push(values);
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("INSERT INTO ad_drafts")) {
             const [id, title, content, target_url, placement] = values;
             const now = new Date().toISOString();
@@ -236,6 +244,24 @@ test('owner can plan a sensitive operation and approve it without falsely execut
   assert.equal(approved.status, 200);
   assert.equal((await approved.json()).executed, false);
   assert.equal(env.DB.ownerOperations.get(plan.id).status, 'approved');
+});
+
+test('concurrent approval requests can approve a plan only once and write one audit entry', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/operations', {
+    method: 'POST', token,
+    body: { kind: 'cloudflare_dns_change', provider: 'cloudflare', summary: 'تغيير سجل DNS بعد المراجعة' }
+  }), env);
+  const plan = await created.json();
+
+  const results = await Promise.all([
+    worker.fetch(request('/api/operations/' + plan.id + '/approve', { method: 'POST', token }), env),
+    worker.fetch(request('/api/operations/' + plan.id + '/approve', { method: 'POST', token }), env)
+  ]);
+  assert.deepEqual(results.map((response) => response.status).sort(), [200, 409]);
+  assert.equal(env.DB.ownerOperations.get(plan.id).status, 'approved');
+  assert.equal(env.DB.auditLog.filter((entry) => entry[1] === 'operation_approved').length, 1);
 });
 
 test('operation planner rejects unknown operations and unauthenticated access', async () => {
