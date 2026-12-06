@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import BrowserWorkspace from './BrowserWorkspace.jsx';
 
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
@@ -52,6 +52,14 @@ export default function App() {
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareLoading, setCloudflareLoading] = useState(false);
   const [cloudflareMessage, setCloudflareMessage] = useState('');
+  const [voiceMessages, setVoiceMessages] = useState([]);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const recognitionRef = useRef(null);
+  const voiceActiveRef = useRef(false);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -91,6 +99,76 @@ export default function App() {
     if (active !== 'connections' || !token) return;
     loadConnections();
   }, [active, token]);
+
+
+  function stopVoiceSession() {
+    voiceActiveRef.current = false;
+    setVoiceActive(false);
+    setVoiceListening(false);
+    window.speechSynthesis?.cancel();
+    try { recognitionRef.current?.stop(); } catch {}
+    recognitionRef.current = null;
+  }
+
+  function startVoiceListening() {
+    if (!voiceActiveRef.current || voiceBusy) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { setVoiceError('التعرف على الكلام غير مدعوم هنا. جرّب Chrome المحدّث على Android.'); return; }
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'ar-SA';
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognitionRef.current = recognition;
+      recognition.onstart = () => { setVoiceListening(true); setVoiceError(''); };
+      recognition.onresult = (event) => {
+        let interim = '', finalText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const value = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) finalText += value; else interim += value;
+        }
+        setVoiceTranscript(interim || finalText);
+        if (finalText.trim()) { try { recognition.stop(); } catch {} setVoiceTranscript(''); handleVoiceMessage(finalText.trim()); }
+      };
+      recognition.onerror = (event) => {
+        if (event.error !== 'no-speech' && event.error !== 'aborted') setVoiceError(event.error === 'not-allowed' ? 'اسمح باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر سماع الصوت. تحقق من الميكروفون.');
+      };
+      recognition.onend = () => setVoiceListening(false);
+      recognition.start();
+    } catch { setVoiceListening(false); setVoiceError('تعذّر تشغيل الميكروفون.'); }
+  }
+
+  async function handleVoiceMessage(text) {
+    if (!text || voiceBusy) return;
+    setVoiceBusy(true);
+    setVoiceError('');
+    const next = [...voiceMessages, { role: 'user', content: text }].slice(-12);
+    setVoiceMessages(next);
+    try {
+      const response = await fetch(`${API_BASE}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: next }) });
+      const data = await response.json();
+      if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على رد دهب AI');
+      setVoiceMessages(items => [...items, { role: 'assistant', content: data.reply }].slice(-12));
+      const utterance = new SpeechSynthesisUtterance(data.reply);
+      utterance.lang = 'ar-SA';
+      utterance.onend = () => { if (voiceActiveRef.current) startVoiceListening(); };
+      utterance.onerror = () => { if (voiceActiveRef.current) startVoiceListening(); };
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } catch (error) {
+      setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
+      if (voiceActiveRef.current) startVoiceListening();
+    } finally { setVoiceBusy(false); }
+  }
+
+  function toggleVoiceSession() {
+    if (voiceActiveRef.current) { stopVoiceSession(); return; }
+    if (!('speechSynthesis' in window)) { setVoiceError('تحويل الردود إلى صوت غير مدعوم في هذا المتصفح.'); return; }
+    voiceActiveRef.current = true;
+    setVoiceActive(true);
+    setVoiceError('');
+    startVoiceListening();
+  }
 
   async function sendMessage(event) {
     event.preventDefault();
@@ -408,6 +486,17 @@ export default function App() {
                 {chatError && <div className="chat-error" role="alert">{chatError}</div>}
                 <div className="prompt-actions"><span>{sendingMessage ? 'دهب AI يفكر الآن...' : 'محادثة خاصة — تُرسل بأمان إلى خادم دهب AI.'}</span><button type="submit" disabled={!prompt.trim() || sendingMessage}>{sendingMessage ? 'جارٍ التفكير...' : 'إرسال ✦'}</button></div>
               </form>
+
+              <section className="voice-call-card" aria-label="المحادثة الصوتية">
+                <div className="voice-call-head"><div><b>محادثة صوتية مع دهب AI</b><small>تحدث بالعربية، وسيجيبك بصوت ثم يعود للاستماع تلقائياً</small></div><span className={voiceListening ? 'voice-live-dot listening' : 'voice-live-dot'} /></div>
+                <div className="voice-orb-wrap"><div className={voiceListening ? 'voice-orb listening' : voiceBusy ? 'voice-orb speaking' : 'voice-orb'}>♫</div></div>
+                <p className="voice-state" role="status">{voiceBusy ? 'دهب AI يجهّز الرد...' : voiceListening ? 'أسمعك الآن... تحدث' : voiceActive ? 'بانتظار تشغيل الميكروفون' : 'ابدأ جلسة صوتية للحديث مع دهب AI'}</p>
+                {voiceTranscript && <p className="voice-transcript">{voiceTranscript}</p>}
+                <div className="voice-controls"><button type="button" onClick={toggleVoiceSession} className={voiceActive ? 'voice-stop' : 'voice-start'}>{voiceActive ? 'إنهاء المحادثة' : 'ابدأ المحادثة الصوتية'}</button></div>
+                {voiceError && <p className="chat-error" role="alert">{voiceError}</p>}
+                {voiceMessages.length > 0 && <div className="voice-history" aria-live="polite">{voiceMessages.map((message,index)=><article className={message.role==='user'?'chat-message user-message':'chat-message assistant-message'} key={index}><b>{message.role==='user'?'أنت':'دهب AI'}</b><p>{message.content}</p></article>)}</div>}
+                <small className="voice-note">يحتاج إذن الميكروفون. التعرف على الكلام والصوت يعتمدان على دعم المتصفح وأصوات العربية المتاحة على جهازك.</small>
+              </section>
               <div className="quick-title">استكشف أدوات دهب AI</div>
               <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
             </div>
