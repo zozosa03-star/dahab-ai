@@ -56,6 +56,15 @@ class BundleImportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "size"):
             import_bundle(self.bundle, self.target)
 
+    def test_validates_all_entries_before_writing_any_file(self):
+        self.write_bundle(
+            files=[{"path": "safe.txt", "content": "should not persist"}],
+            assets=[{"path": "bad.bin", "bytes": 5, "contentBase64": base64.b64encode(b"bad").decode()}],
+        )
+        with self.assertRaisesRegex(ValueError, "size"):
+            import_bundle(self.bundle, self.target)
+        self.assertFalse((self.target / "safe.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
