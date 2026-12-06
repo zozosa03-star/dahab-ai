@@ -88,6 +88,9 @@ def import_bundle(bundle_path: pathlib.Path, target_path: pathlib.Path) -> tuple
     # Validate the complete bundle before touching the destination directory.
     root.mkdir(parents=True, exist_ok=True)
     for target, data in staged:
+        resolved = target.resolve()
+        if not resolved.is_relative_to(root):
+            raise ValueError("Project path escapes target directory.")
         target.parent.mkdir(parents=True, exist_ok=True)
         resolved = target.resolve()
         if not resolved.is_relative_to(root):
