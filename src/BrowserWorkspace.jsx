@@ -44,7 +44,7 @@ function downloadJson(filename, data) {
   URL.revokeObjectURL(url);
 }
 
-export default function BrowserWorkspace({ generatedCode = '' }) {
+export default function BrowserWorkspace({ generatedCode = '', generatedFiles = [] }) {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
   const importInput = useRef(null);
@@ -222,31 +222,49 @@ export default function BrowserWorkspace({ generatedCode = '' }) {
   async function attachGeneratedCode() {
     const pod = podRef.current;
     if (!pod || status !== 'ready') {
-      setFileNotice('شغّل الطرفية أولاً قبل إرسال نتيجة المبرمج إلى ملفات المشروع.');
+      setFileNotice('شغّل الطرفية أولاً قبل حفظ ملفات المشروع المولّدة.');
       return;
     }
-    if (typeof generatedCode !== 'string' || !generatedCode.trim()) {
+    const structured = Array.isArray(generatedFiles) && generatedFiles.length > 0;
+    if (!structured && (typeof generatedCode !== 'string' || !generatedCode.trim())) {
       setFileNotice('لا توجد نتيجة برمجية جاهزة للحفظ.');
       return;
     }
-    const path = 'dahab-ai-output/generated-response.md';
     setFileBusy(true);
     setFileNotice('');
     try {
-      if (new TextEncoder().encode(generatedCode).byteLength > MAX_FILE_BYTES) {
-        throw new Error('نتيجة التوليد أكبر من حد الملف النصي (1 ميغابايت).');
+      const incoming = structured
+        ? generatedFiles
+        : [{ path: 'dahab-ai-output/generated-response.md', content: generatedCode }];
+      if (incoming.length > 100) throw new Error('عدد الملفات المولّدة يتجاوز 100 ملف.');
+      const paths = new Set();
+      let totalBytes = 0;
+      const prepared = incoming.map((item) => {
+        if (!item || !safeProjectPath(item.path) || typeof item.content !== 'string' || paths.has(item.path)) {
+          throw new Error('يوجد ملف مولّد بمسار غير آمن أو مكرر أو محتوى غير صالح.');
+        }
+        paths.add(item.path);
+        const bytes = new TextEncoder().encode(item.content).byteLength;
+        if (bytes > MAX_FILE_BYTES) throw new Error('الملف ' + item.path + ' يتجاوز 1 ميغابايت.');
+        totalBytes += bytes;
+        if (totalBytes > 10 * 1024 * 1024) throw new Error('الحجم الإجمالي للملفات المولّدة يتجاوز 10 ميغابايت.');
+        return { path: item.path, content: item.content, bytes };
+      });
+      const existing = await readManifest(pod);
+      const mergedPaths = new Set([...existing.map(item => item.path), ...prepared.map(item => item.path)]);
+      if (mergedPaths.size > MAX_FILES) throw new Error('عدد ملفات مساحة المشروع سيتجاوز 250 ملفاً.');
+      for (const item of prepared) {
+        const parent = item.path.split('/').slice(0, -1).join('/');
+        if (parent) await pod.createDirectory(PROJECT_ROOT + '/' + parent, { recursive: true });
+        const handle = await pod.createFile(PROJECT_ROOT + '/' + item.path, 'utf-8');
+        try { await handle.write(item.content); } finally { await handle.close(); }
       }
-      await pod.createDirectory(PROJECT_ROOT + '/dahab-ai-output', { recursive: true });
-      const handle = await pod.createFile(PROJECT_ROOT + '/' + path, 'utf-8');
-      try { await handle.write(generatedCode); } finally { await handle.close(); }
-      const files = await readManifest(pod);
-      const next = [...files.filter(item => item.path !== path), {
-        path, mode: 'utf-8', bytes: new TextEncoder().encode(generatedCode).byteLength
-      }];
-      await writeManifest(pod, next);
-      setFileNotice('تم حفظ نتيجة المبرمج داخل المشروع في ' + path + '. أصبحت ضمن حزمة التصدير.');
+      const byPath = new Map(existing.map(item => [item.path, item]));
+      for (const item of prepared) byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: item.bytes });
+      await writeManifest(pod, [...byPath.values()]);
+      setFileNotice('تم حفظ ' + prepared.length + ' ملفاً داخل مساحة المشروع المحلية وأصبحت ضمن حزمة التصدير.');
     } catch (cause) {
-      setFileNotice(cause?.message || 'تعذّر حفظ نتيجة المبرمج داخل المشروع.');
+      setFileNotice(cause?.message || 'تعذّر حفظ ملفات المشروع داخل مساحة العمل.');
     } finally { setFileBusy(false); }
   }
 
@@ -312,7 +330,7 @@ export default function BrowserWorkspace({ generatedCode = '' }) {
         <b>ملفات المشروع</b>
         <div className="browser-project-actions">
           <button type="button" onClick={() => importInput.current?.click()} disabled={fileBusy}>استيراد حزمة مشروع</button>
-          <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>\n          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !generatedCode.trim()}>حفظ نتيجة المبرمج داخل المشروع</button>
+          <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>\n          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !generatedCode.trim()}>حفظ ملفات المشروع داخل مساحة العمل</button>
           <input ref={importInput} type="file" accept=".json,.dahab-project.json,application/json" onChange={importProject} hidden />
         </div>
         <div className="browser-register-file">
