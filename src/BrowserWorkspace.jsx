@@ -25,6 +25,7 @@ function bytesToBase64(buffer) {
 function base64ToBytes(value) {
   if (typeof value !== 'string' || value.length > Math.ceil(MAX_ASSET_BYTES / 3) * 4 + 8 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw new Error('بيانات الملف الثنائي Base64 غير صالحة أو أكبر من الحد المسموح.');
   const binary = atob(value);
+  if (binary.length < 1) throw new Error('لا يمكن استيراد أصل ثنائي فارغ.');
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   if (bytes.byteLength > MAX_ASSET_BYTES) throw new Error('الملف الثنائي يتجاوز 2 ميغابايت.');
@@ -139,6 +140,14 @@ export default function BrowserWorkspace() {
       const incomingPaths = incoming.map(item => item?.path);
       if (new Set(incomingPaths).size !== incomingPaths.length) throw new Error('الحزمة تحتوي مسارات مكررة.');
       if (new Set([...existing.map(item => item.path), ...incomingPaths]).size > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
+      const preparedAssets = (bundle.assets || []).map(asset => {
+        if (!asset || !safeProjectPath(asset.path) || typeof asset.contentBase64 !== 'string') throw new Error('يوجد أصل ثنائي بمسار أو محتوى غير صالح.');
+        const bytes = base64ToBytes(asset.contentBase64);
+        if (Number.isInteger(asset.bytes) && asset.bytes !== bytes.byteLength) throw new Error('حجم الأصل الثنائي لا يطابق البيانات.');
+        return { path: asset.path, bytes };
+      });
+      const finalAssetBytes = existing.filter(item => item.mode === 'binary' && !incomingPaths.includes(item.path)).reduce((sum, item) => sum + (Number(item.bytes) || 0), 0) + preparedAssets.reduce((sum, item) => sum + item.bytes.byteLength, 0);
+      if (finalAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
       const byPath = new Map(existing.map(item => [item.path, item]));
       for (const item of bundle.files) {
         if (!item || !safeProjectPath(item.path) || typeof item.content !== 'string') throw new Error('تحتوي الحزمة على مسار أو محتوى غير صالح.');
@@ -150,20 +159,15 @@ export default function BrowserWorkspace() {
         try { await handle.write(item.content); } finally { await handle.close(); }
         byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: new TextEncoder().encode(item.content).byteLength });
       }
-      for (const asset of (bundle.assets || [])) {
-        if (!asset || !safeProjectPath(asset.path) || typeof asset.contentBase64 !== 'string') throw new Error('يوجد أصل ثنائي بمسار أو محتوى غير صالح.');
-        const bytes = base64ToBytes(asset.contentBase64);
-        if (Number.isInteger(asset.bytes) && asset.bytes !== bytes.byteLength) throw new Error('حجم الأصل الثنائي لا يطابق البيانات.');
+      for (const asset of preparedAssets) {
         const parent = asset.path.split('/').slice(0, -1).join('/');
         if (parent) await pod.createDirectory(PROJECT_ROOT + '/' + parent, { recursive: true });
         const handle = await pod.createFile(PROJECT_ROOT + '/' + asset.path, 'binary');
-        try { await handle.write(bytes.buffer); } finally { await handle.close(); }
-        byPath.set(asset.path, { path: asset.path, mode: 'binary', bytes: bytes.byteLength });
+        try { await handle.write(asset.bytes.buffer); } finally { await handle.close(); }
+        byPath.set(asset.path, { path: asset.path, mode: 'binary', bytes: asset.bytes.byteLength });
       }
       const files = [...byPath.values()];
       if (files.length > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
-      const finalAssetBytes = files.filter(item => item.mode === 'binary').reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
-      if (finalAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
       await writeManifest(pod, files);
       setFileNotice(`تم استيراد ${bundle.files.length} ملفاً نصياً و${(bundle.assets || []).length} أصلاً ثنائياً إلى مساحة المشروع.`);
     } catch (cause) {
