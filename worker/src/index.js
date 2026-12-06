@@ -196,7 +196,7 @@ export default {
       // Provider status is metadata-only: credentials are never stored in D1 or returned to the browser.
       if (url.pathname === "/api/owner/connections" && request.method === "GET") {
         const providers = [
-          { id: "cloudflare", name: "Cloudflare", configured: Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_OAUTH_CLIENT_ID), note: "يلزم OAuth أو موصل خادمي بصلاحيات محدودة" },
+          { id: "cloudflare", name: "Cloudflare", configured: Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_OAUTH_CLIENT_ID && env.CLOUDFLARE_OAUTH_CLIENT_SECRET), note: "يلزم OAuth أو موصل خادمي بصلاحيات محدودة" },
           { id: "github", name: "GitHub", configured: Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY), note: "يلزم تثبيت GitHub App وتفويضه" },
           { id: "codemagic", name: "Codemagic", configured: Boolean(env.CODEMAGIC_API_TOKEN), note: "يلزم موصل API آمن" },
           { id: "domains", name: "مسجل النطاقات", configured: Boolean(env.DOMAIN_RESELLER_ENDPOINT && env.DOMAIN_RESELLER_TOKEN), note: "يلزم مزود reseller حقيقي" },
