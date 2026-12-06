@@ -193,10 +193,46 @@ export default {
       }
 
 
+
+      // Read-only Cloudflare adapter. The token is a Worker secret and is never returned to the client.
+      if (url.pathname === "/api/owner/cloudflare/zones" && request.method === "GET") {
+        if (!env.CLOUDFLARE_API_TOKEN || !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID || "")) {
+          return json({ error: "اتصال Cloudflare غير مكتمل. يلزم إعداد رمز محدود الصلاحيات ومعرّف الحساب كأسرار Worker." }, 503, headers);
+        }
+        try {
+          const apiFetch = env.CLOUDFLARE_FETCH || fetch;
+          const endpoint = new URL("https://api.cloudflare.com/client/v4/zones");
+          endpoint.searchParams.set("account.id", env.CLOUDFLARE_ACCOUNT_ID);
+          endpoint.searchParams.set("page", "1");
+          endpoint.searchParams.set("per_page", "50");
+          const response = await apiFetch(endpoint.toString(), {
+            method: "GET",
+            headers: { authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, accept: "application/json" }
+          });
+          const payload = await response.json();
+          if (!response.ok || payload?.success !== true || !Array.isArray(payload.result)) {
+            return json({ error: "تعذّر التحقق من Cloudflare. راجع صلاحيات الرمز ومعرّف الحساب." }, 502, headers);
+          }
+          return json({
+            connected: true,
+            verified: true,
+            readOnly: true,
+            zones: payload.result.map((zone) => ({
+              id: zone.id,
+              name: zone.name,
+              status: zone.status,
+              nameServers: Array.isArray(zone.name_servers) ? zone.name_servers : []
+            }))
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر الاتصال بخدمة Cloudflare حالياً." }, 502, headers);
+        }
+      }
+
       // Provider status is metadata-only: credentials are never stored in D1 or returned to the browser.
       if (url.pathname === "/api/owner/connections" && request.method === "GET") {
         const providers = [
-          { id: "cloudflare", name: "Cloudflare", configured: Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_OAUTH_CLIENT_ID && env.CLOUDFLARE_OAUTH_CLIENT_SECRET), note: "يلزم OAuth أو موصل خادمي بصلاحيات محدودة" },
+          { id: "cloudflare", name: "Cloudflare", configured: Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN), note: "يلزم OAuth أو موصل خادمي بصلاحيات محدودة" },
           { id: "github", name: "GitHub", configured: Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY), note: "يلزم تثبيت GitHub App وتفويضه" },
           { id: "codemagic", name: "Codemagic", configured: Boolean(env.CODEMAGIC_API_TOKEN), note: "يلزم موصل API آمن" },
           { id: "domains", name: "مسجل النطاقات", configured: Boolean(env.DOMAIN_RESELLER_ENDPOINT && env.DOMAIN_RESELLER_TOKEN), note: "يلزم مزود reseller حقيقي" },
