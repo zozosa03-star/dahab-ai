@@ -34,6 +34,7 @@ export default function App() {
   const [projectNotice, setProjectNotice] = useState('');
   const [codePrompt, setCodePrompt] = useState('');
   const [codeResult, setCodeResult] = useState('');
+  const [generatedFiles, setGeneratedFiles] = useState([]);
   const [codeError, setCodeError] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
   const [codeActivity, setCodeActivity] = useState([]);
@@ -252,10 +253,11 @@ export default function App() {
     setGeneratingCode(true);
     setCodeError('');
     setCodeResult('');
+    setGeneratedFiles([]);
     setCodeActivity([{ id: 1, text: 'تم استلام طلب البرمجة من الهاتف', state: 'done', time: new Date().toLocaleTimeString('ar') }]);
     try {
       setCodeActivity((items) => [...items, { id: 2, text: 'جارٍ إرسال المهمة إلى محرك الذكاء الاصطناعي على الخادم', state: 'running', time: new Date().toLocaleTimeString('ar') }]);
-      const response = await fetch(`${API_BASE}/api/code`, {
+      const response = await fetch(`${API_BASE}/api/project/generate`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -264,8 +266,9 @@ export default function App() {
         body: JSON.stringify({ prompt: task })
       });
       const data = await response.json();
-      if (!response.ok || !data.code) throw new Error(data.error || 'تعذّر توليد الكود');
-      setCodeResult(data.code);
+      if (!response.ok || !Array.isArray(data.files) || !data.files.length) throw new Error(data.error || 'تعذّر توليد ملفات المشروع');
+      setGeneratedFiles(data.files);
+      setCodeResult(`${data.summary || 'تم إنشاء المشروع'}\n\n${data.files.map((file) => `===== ${file.path} =====\n${file.content}`).join('\n\n')}`);
       setCodeActivity((items) => [...items.map((item) => item.state === 'running' ? { ...item, state: 'done' } : item), { id: 3, text: 'وصلت نتيجة التوليد إلى شاشة العمل', state: 'done', time: new Date().toLocaleTimeString('ar') }]);
     } catch (error) {
       setCodeError(error.message || 'تعذّر الاتصال بمحرك البرمجة');
@@ -662,10 +665,10 @@ export default function App() {
             <div className="code-panel">
               <form className="code-form" onSubmit={generateCode}>
                 <h2>مبرمج دهب AI</h2>
-                <p>اكتب وصف البرنامج أو الميزة المطلوبة. يمكنك بعد التوليد حفظ النتيجة مباشرة داخل ملفات مساحة المشروع المحلية ثم تصدير الحزمة.</p>
+                <p>اكتب وصف التطبيق أو اللعبة. سيحاول دهب AI إنشاء ملفات مشروع متعددة يمكنك حفظها في مساحة العمل المحلية ثم تصديرها.</p>
                 <textarea value={codePrompt} onChange={(event) => setCodePrompt(event.target.value)} maxLength={4000} rows={6} placeholder="مثال: أنشئ صفحة تسجيل دخول React بتصميم ذهبي وأسود..." aria-label="وصف مهمة البرمجة" required />
                 {codeError && <div className="chat-error" role="alert">{codeError}</div>}
-                <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'ولّد الكود ✦'}</button>
+                <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'أنشئ ملفات المشروع ✦'}</button>
               </form>
               <section className="code-workbench" aria-live="polite">
                 <div className="workbench-title"><b>شاشة عمل المبرمج</b><span className={generatingCode ? 'work-state busy' : codeError ? 'work-state failed' : codeResult ? 'work-state complete' : 'work-state'}>{generatingCode ? 'يعمل الآن' : codeError ? 'توقف بخطأ' : codeResult ? 'اكتمل التوليد' : 'بانتظار المهمة'}</span></div>
@@ -680,9 +683,9 @@ export default function App() {
                   <div className="screen-footer"><span>عرض مباشر لحالة طلب التوليد</span><span>لا توجد محاكاة لحركة ماوس أو شاشة كمبيوتر</span></div>
                 </div>
                 <div className="desktop-pending"><b>سطح المكتب والتحكم بالماوس والكيبورد</b><small>سيظهر هنا بثّ شاشة بيئة التشغيل السحابية والتحكم باللمس من هاتفك بعد تجهيز الخادم المعزول. هذا الجزء غير متصل حالياً، لذلك لن نعرض حركة وهمية.</small></div>
-                <BrowserWorkspace generatedCode={codeResult} />
+                <BrowserWorkspace generatedCode={codeResult} generatedFiles={generatedFiles} />
               </section>
-              {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد النص البرمجي. حفظه داخل مساحة المشروع لا يعني أنه شُغّل أو اختُبر أو بُني كـ APK.</small></section>}
+              {codeResult && <section className="code-result"><div className="code-result-head"><b>ملفات المشروع ({generatedFiles.length})</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد النص البرمجي. حفظه داخل مساحة المشروع لا يعني أنه شُغّل أو اختُبر أو بُني كـ APK.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
             </div>
           ) : active === 'connections' ? (
