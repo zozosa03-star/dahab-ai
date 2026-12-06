@@ -206,9 +206,8 @@ test('Cloudflare adapter rejects missing credentials and provider failures safel
 test('owner connections report configuration without exposing credentials', async () => {
   const env = makeEnv();
   const token = await login(env);
-  env.CLOUDFLARE_ACCOUNT_ID = "account";
-  env.CLOUDFLARE_OAUTH_CLIENT_ID = "client";
-  env.CLOUDFLARE_OAUTH_CLIENT_SECRET = "must-not-leak";
+  env.CLOUDFLARE_ACCOUNT_ID = "a".repeat(32);
+  env.CLOUDFLARE_API_TOKEN = "must-not-leak";
   const response = await worker.fetch(request('/api/owner/connections', { token }), env);
   assert.equal(response.status, 200);
   const data = await response.json();
