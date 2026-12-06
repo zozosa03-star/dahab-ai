@@ -49,6 +49,9 @@ export default function App() {
   const [connections, setConnections] = useState([]);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [connectionsError, setConnectionsError] = useState('');
+  const [cloudflareZones, setCloudflareZones] = useState([]);
+  const [cloudflareLoading, setCloudflareLoading] = useState(false);
+  const [cloudflareMessage, setCloudflareMessage] = useState('');
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -177,6 +180,25 @@ export default function App() {
       setConnectionsError(error.message || 'تعذّر الاتصال بالخادم');
     } finally {
       setConnectionsLoading(false);
+    }
+  }
+
+
+  async function checkCloudflare() {
+    setCloudflareLoading(true);
+    setCloudflareMessage('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/cloudflare/zones`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر فحص Cloudflare');
+      setCloudflareZones(Array.isArray(data.zones) ? data.zones : []);
+      setCloudflareMessage('تم التحقق من الاتصال بنجاح. العرض للقراءة فقط حالياً.');
+    } catch (error) {
+      setCloudflareMessage(error.message || 'تعذّر الاتصال بـ Cloudflare');
+    } finally {
+      setCloudflareLoading(false);
     }
   }
 
@@ -424,6 +446,16 @@ export default function App() {
               {connectionsLoading ? <p className="projects-empty">جارٍ فحص إعدادات الخادم...</p> : <div className="projects-list">{connections.map((item) => (
                 <article className="project-card" key={item.id}><div><h3>{item.name}</h3><p>{item.note}</p><small>{item.status === 'not_configured' ? 'غير مربوط' : 'إعدادات موجودة — الموصل غير مختبر'}</small></div><span className="work-state">{item.executionReady ? 'جاهز' : 'غير جاهز'}</span></article>
               ))}</div>}
+
+              <section className="project-form">
+                <h2>Cloudflare — فحص الحساب</h2>
+                <p>عند إعداد رمز Cloudflare محدود الصلاحيات كسرّ في Worker، يمكنك فحص المناطق المرتبطة بحسابك هنا. لا يُعرض الرمز في التطبيق ولا تُنفّذ أي تعديلات على DNS.</p>
+                <button type="button" onClick={checkCloudflare} disabled={cloudflareLoading}>{cloudflareLoading ? 'جارٍ التحقق...' : 'التحقق من حساب Cloudflare'}</button>
+                {cloudflareMessage && <p role="status">{cloudflareMessage}</p>}
+                {cloudflareZones.length > 0 && <div className="projects-list">{cloudflareZones.map((zone) => (
+                  <article className="project-card" key={zone.id}><div><h3>{zone.name}</h3><small>{zone.status}</small></div><span className="work-state">قراءة فقط</span></article>
+                ))}</div>}
+              </section>
               <div className="desktop-pending"><b>الخطوة التالية</b><small>تجهيز OAuth/موصل آمن لكل مزود، ثم اختبار صلاحيات الحساب قبل السماح بأي عملية. لن نطلب منك لصق المفاتيح داخل المحادثة.</small></div>
             </div>
           ) : active === 'ads' ? (
