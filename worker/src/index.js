@@ -476,6 +476,77 @@ export default {
         }
       }
 
+      if (url.pathname === "/api/project/generate" && request.method === "POST") {
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        if (!body || typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 4000) {
+          return json({ error: "اكتب وصف المشروع بما لا يتجاوز 4000 حرف." }, 400, headers);
+        }
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
+        }
+        try {
+          const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+            messages: [
+              {
+                role: "system",
+                content: "أنت مهندس برمجيات داخل دهب AI. أنشئ مشروعاً متعدد الملفات وفق طلب المالك. أخرج JSON صالحاً فقط دون Markdown أو أسوار كود، بالشكل الدقيق: {\\"summary\\":\\"شرح عربي موجز\\",\\"files\\":[{\\"path\\":\\"relative/path.ext\\",\\"content\\":\\"المحتوى الكامل كنص\\ "}]}. لا تضع ملفات ثنائية. ابدأ بمشروع صغير قابل للتشغيل، أضف ملفات الإعداد والشرح اللازمة، ولا تكتب أسراراً أو مفاتيح. المسارات نسبية ولا تستخدم .. أو مسارات مطلقة. لا تدّعِ تشغيل المشروع أو اختباره أو بناء APK. لا تنشئ وظائف ضارة أو سرقة بيانات أو تجاوز صلاحيات. اجعل كل ملف كاملاً."
+              },
+              { role: "user", content: body.prompt.trim() }
+            ],
+            chat_template_kwargs: { enable_thinking: false }
+          });
+          let raw = result?.response ?? result?.choices?.[0]?.message?.content;
+          if (typeof raw !== "string" || !raw.trim()) return json({ error: "لم ينتج المحرك ملفات مشروع." }, 502, headers);
+          raw = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
+          const start = raw.indexOf("{");
+          const end = raw.lastIndexOf("}");
+          if (start < 0 || end <= start) return json({ error: "صيغة ملفات المشروع التي أعادها المحرك غير صالحة. أعد المحاولة." }, 502, headers);
+          let project;
+          try { project = JSON.parse(raw.slice(start, end + 1)); } catch {
+            return json({ error: "تعذّر تحليل ملفات المشروع. أعد المحاولة." }, 502, headers);
+          }
+          if (!project || !Array.isArray(project.files) || project.files.length < 1 || project.files.length > 100) {
+            return json({ error: "يجب أن يحتوي المشروع على 1 إلى 100 ملف." }, 502, headers);
+          }
+          const seen = new Set();
+          let totalBytes = 0;
+          const files = [];
+          for (const file of project.files) {
+            if (!file || typeof file.path !== "string" || typeof file.content !== "string") {
+              return json({ error: "أحد ملفات المشروع لا يحتوي مساراً ومحتوى نصياً صالحين." }, 502, headers);
+            }
+            const path = file.path.trim();
+            const parts = path.split("/");
+            if (!path || path.length > 240 || path.startsWith("/") || path.includes("\\") ||
+                path.includes("\\0") || parts.some((part) => !part || part === "." || part === ".." || !/^[a-zA-Z0-9._@+-]+$/.test(part)) ||
+                seen.has(path)) {
+              return json({ error: "المشروع يحتوي مسار ملف غير آمن أو مكرراً." }, 502, headers);
+            }
+            const bytes = new TextEncoder().encode(file.content).length;
+            if (bytes > 1024 * 1024) return json({ error: "حجم أحد الملفات يتجاوز 1 ميغابايت." }, 502, headers);
+            totalBytes += bytes;
+            if (totalBytes > 10 * 1024 * 1024) return json({ error: "الحجم الإجمالي للمشروع يتجاوز 10 ميغابايت." }, 502, headers);
+            seen.add(path);
+            files.push({ path, content: file.content });
+          }
+          return json({
+            summary: typeof project.summary === "string" ? project.summary.slice(0, 2000) : "تم إنشاء ملفات المشروع.",
+            files,
+            fileCount: files.length,
+            totalBytes,
+            saved: false,
+            executed: false,
+            tested: false,
+            model: "@cf/google/gemma-4-26b-a4b-it"
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر إنشاء ملفات المشروع حالياً. تحقق من Workers AI." }, 502, headers);
+        }
+      }
+
       if (url.pathname === "/api/chat" && request.method === "POST") {
         if (!env.AI || typeof env.AI.run !== "function") {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
