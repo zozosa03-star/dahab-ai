@@ -65,6 +65,16 @@ class BundleImportTests(unittest.TestCase):
             import_bundle(self.bundle, self.target)
         self.assertFalse((self.target / "safe.txt").exists())
 
+    def test_rejects_symlink_escape_before_writing_outside_target(self):
+        self.target.mkdir()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.target / "linked").symlink_to(outside, target_is_directory=True)
+        self.write_bundle(files=[{"path": "linked/escape.txt", "content": "bad"}])
+        with self.assertRaisesRegex(ValueError, "escapes"):
+            import_bundle(self.bundle, self.target)
+        self.assertFalse((outside / "escape.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
