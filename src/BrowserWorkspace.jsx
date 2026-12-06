@@ -8,7 +8,7 @@ const MAX_FILE_BYTES = 1024 * 1024;
 
 function safeProjectPath(value) {
   if (typeof value !== 'string' || !value || value.length > 240) return false;
-  if (value.startsWith('/') || value.includes('\\\\') || value.includes('\0')) return false;
+  if (value.startsWith('/') || value.includes(String.fromCharCode(92)) || value.includes('\0')) return false;
   const parts = value.split('/');
   return parts.every(part => part && part !== '.' && part !== '..' && /^[a-zA-Z0-9._@+-]+$/.test(part));
 }
@@ -33,6 +33,7 @@ export default function BrowserWorkspace() {
   const [error, setError] = useState('');
   const [fileBusy, setFileBusy] = useState(false);
   const [fileNotice, setFileNotice] = useState('');
+  const [trackedPath, setTrackedPath] = useState('');
 
   async function ensureProjectRoot(pod) {
     await pod.createDirectory(PROJECT_ROOT, { recursive: true });
@@ -111,6 +112,9 @@ export default function BrowserWorkspace() {
         throw new Error('هذه ليست حزمة مشروع دهب AI صالحة.');
       }
       const existing = await readManifest(pod);
+      const incomingPaths = bundle.files.map(item => item?.path);
+      if (new Set(incomingPaths).size !== incomingPaths.length) throw new Error('الحزمة تحتوي مسارات مكررة.');
+      if (new Set([...existing.map(item => item.path), ...incomingPaths]).size > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
       const byPath = new Map(existing.map(item => [item.path, item]));
       for (const item of bundle.files) {
         if (!item || !safeProjectPath(item.path) || typeof item.content !== 'string') throw new Error('تحتوي الحزمة على مسار أو محتوى غير صالح.');
@@ -129,6 +133,23 @@ export default function BrowserWorkspace() {
     } catch (cause) {
       setFileNotice(cause?.message || 'تعذّر استيراد المشروع.');
     } finally { setFileBusy(false); }
+  }
+
+  async function registerFile() {
+    const pod = podRef.current;
+    const path = trackedPath.trim();
+    if (!pod || status !== 'ready') return setFileNotice('شغّل الطرفية أولاً.');
+    if (!safeProjectPath(path)) return setFileNotice('اكتب مساراً نسبياً آمناً مثل src/main.js.');
+    setFileBusy(true); setFileNotice('');
+    try {
+      const handle = await pod.openFile(PROJECT_ROOT + '/' + path, 'utf-8');
+      try { await handle.read(MAX_FILE_BYTES + 1); } finally { await handle.close(); }
+      const files = await readManifest(pod);
+      if (!files.some(item => item.path === path) && files.length >= MAX_FILES) throw new Error('وصل المشروع إلى حد 250 ملفاً.');
+      await writeManifest(pod, [...files.filter(item => item.path !== path), { path }]);
+      setTrackedPath(''); setFileNotice('تم تسجيل الملف للتصدير: ' + path);
+    } catch (cause) { setFileNotice(cause?.message || 'لم أتمكن من فتح الملف. تأكد من وجوده وأنه نصي.'); }
+    finally { setFileBusy(false); }
   }
 
   async function exportProject() {
@@ -178,6 +199,10 @@ export default function BrowserWorkspace() {
           <button type="button" onClick={() => importInput.current?.click()} disabled={fileBusy}>استيراد حزمة مشروع</button>
           <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>
           <input ref={importInput} type="file" accept=".json,.dahab-project.json,application/json" onChange={importProject} hidden />
+        </div>
+        <div className="browser-register-file">
+          <input value={trackedPath} onChange={event => setTrackedPath(event.target.value)} placeholder="مسار ملف أنشأته بالطرفية، مثال: src/main.js" aria-label="مسار ملف للتصدير" />
+          <button type="button" onClick={registerFile} disabled={fileBusy || !trackedPath.trim()}>تسجيل ملف للتصدير</button>
         </div>
         <small>صيغة دهب AI النصية، حتى 250 ملفاً و10MB للحزمة. الاستيراد يستبدل الملفات المطابقة. ملفات الطرفية التي لم تُسجّل في فهرس المشروع لا تدخل في التصدير تلقائياً.</small>
         {fileNotice && <div className="browser-file-notice" role="status">{fileBusy ? 'جارٍ معالجة الملفات...' : fileNotice}</div>}
