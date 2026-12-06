@@ -192,6 +192,73 @@ export default {
         return json({ deleted: (result.meta?.changes ?? 0) > 0 }, 200, headers);
       }
 
+
+      // Provider status is metadata-only: credentials are never stored in D1 or returned to the browser.
+      if (url.pathname === "/api/owner/connections" && request.method === "GET") {
+        const providers = [
+          { id: "cloudflare", name: "Cloudflare", configured: Boolean(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_OAUTH_CLIENT_ID), note: "يلزم OAuth أو موصل خادمي بصلاحيات محدودة" },
+          { id: "github", name: "GitHub", configured: Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY), note: "يلزم تثبيت GitHub App وتفويضه" },
+          { id: "codemagic", name: "Codemagic", configured: Boolean(env.CODEMAGIC_API_TOKEN), note: "يلزم موصل API آمن" },
+          { id: "domains", name: "مسجل النطاقات", configured: Boolean(env.DOMAIN_RESELLER_ENDPOINT && env.DOMAIN_RESELLER_TOKEN), note: "يلزم مزود reseller حقيقي" },
+          { id: "storage", name: "تخزين الملفات", configured: Boolean(env.ASSET_STORAGE_ENDPOINT && env.ASSET_STORAGE_TOKEN), note: "يلزم تخزين متوافق مع S3 أو بديل مجاني" }
+        ];
+        return json({
+          connections: providers.map((provider) => ({
+            ...provider,
+            status: provider.configured ? "credentials_present_adapter_unverified" : "not_configured",
+            executionReady: false
+          })),
+          security: "لا تُخزّن الأسرار في D1 ولا تُعاد إلى المتصفح",
+          note: "وجود إعدادات لا يعني أن الموصل اختُبر أو أن الحساب متصل بالكامل."
+        }, 200, headers);
+      }
+
+      const operationKinds = new Set([
+        "cloudflare_dns_change", "deploy_site", "domain_purchase",
+        "domain_renewal", "delete_resource", "publish_public", "inspect_resource"
+      ]);
+      const operationMatch = url.pathname.match(/^\/api\/operations\/([0-9a-f-]{36})\/approve$/i);
+      if (url.pathname === "/api/operations" && request.method === "GET") {
+        const result = await env.DB.prepare(
+          "SELECT id, kind, provider, summary, status, approval_required, created_at, updated_at FROM owner_operations ORDER BY created_at DESC LIMIT 50"
+        ).all();
+        return json({ operations: result.results ?? [], executionEnabled: false }, 200, headers);
+      }
+      if (url.pathname === "/api/operations" && request.method === "POST") {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "صيغة الطلب غير صالحة." }, 400, headers); }
+        if (!body || !operationKinds.has(body.kind) ||
+            typeof body.summary !== "string" || !body.summary.trim() || body.summary.length > 500 ||
+            typeof body.provider !== "string" || !/^[a-z0-9_-]{2,40}$/i.test(body.provider)) {
+          return json({ error: "نوع العملية أو وصفها أو مزودها غير صالح." }, 400, headers);
+        }
+        const approvalRequired = body.kind !== "inspect_resource";
+        const id = crypto.randomUUID();
+        const status = approvalRequired ? "awaiting_approval" : "planned";
+        await env.DB.prepare(
+          "INSERT INTO owner_operations (id, kind, provider, summary, status, approval_required) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(id, body.kind, body.provider, body.summary.trim(), status, approvalRequired ? 1 : 0).run();
+        await env.DB.prepare(
+          "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, ?, 'operation', ?, ?)"
+        ).bind(crypto.randomUUID(), "operation_planned", id, JSON.stringify({ kind: body.kind, provider: body.provider })).run();
+        return json({ id, kind: body.kind, provider: body.provider, summary: body.summary.trim(), status, approval_required: approvalRequired, executed: false }, 201, headers);
+      }
+      if (operationMatch && request.method === "POST") {
+        const operation = await env.DB.prepare(
+          "SELECT id, kind, provider, summary, status, approval_required FROM owner_operations WHERE id = ?"
+        ).bind(operationMatch[1]).first();
+        if (!operation) return json({ error: "خطة العملية غير موجودة." }, 404, headers);
+        if (!operation.approval_required) return json({ error: "هذه الخطة لا تتطلب موافقة." }, 400, headers);
+        if (operation.status !== "awaiting_approval") return json({ error: "لا يمكن اعتماد هذه الخطة بحالتها الحالية." }, 409, headers);
+        await env.DB.prepare(
+          "UPDATE owner_operations SET status = 'approved', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+        ).bind(operation.id).run();
+        await env.DB.prepare(
+          "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, 'operation_approved', 'operation', ?, '{}')"
+        ).bind(crypto.randomUUID(), operation.id).run();
+        return json({ id: operation.id, status: "approved", executed: false, note: "تم تسجيل الموافقة فقط؛ لا يوجد موصل تنفيذ خارجي مفعّل." }, 200, headers);
+      }
+
       if (url.pathname === "/api/code/jobs" && request.method === "POST") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         let body;
