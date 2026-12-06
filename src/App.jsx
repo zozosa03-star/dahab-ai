@@ -662,7 +662,7 @@ export default function App() {
             <div className="code-panel">
               <form className="code-form" onSubmit={generateCode}>
                 <h2>مبرمج دهب AI</h2>
-                <p>اكتب وصف البرنامج أو الميزة المطلوبة، وسيولّد لك المساعد الكود مع شرح طريقة تشغيله.</p>
+                <p>اكتب وصف البرنامج أو الميزة المطلوبة. يمكنك بعد التوليد حفظ النتيجة مباشرة داخل ملفات مساحة المشروع المحلية ثم تصدير الحزمة.</p>
                 <textarea value={codePrompt} onChange={(event) => setCodePrompt(event.target.value)} maxLength={4000} rows={6} placeholder="مثال: أنشئ صفحة تسجيل دخول React بتصميم ذهبي وأسود..." aria-label="وصف مهمة البرمجة" required />
                 {codeError && <div className="chat-error" role="alert">{codeError}</div>}
                 <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'ولّد الكود ✦'}</button>
@@ -680,9 +680,9 @@ export default function App() {
                   <div className="screen-footer"><span>عرض مباشر لحالة طلب التوليد</span><span>لا توجد محاكاة لحركة ماوس أو شاشة كمبيوتر</span></div>
                 </div>
                 <div className="desktop-pending"><b>سطح المكتب والتحكم بالماوس والكيبورد</b><small>سيظهر هنا بثّ شاشة بيئة التشغيل السحابية والتحكم باللمس من هاتفك بعد تجهيز الخادم المعزول. هذا الجزء غير متصل حالياً، لذلك لن نعرض حركة وهمية.</small></div>
-                <BrowserWorkspace />
+                <BrowserWorkspace generatedCode={codeResult} />
               </section>
-              {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
+              {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد النص البرمجي. حفظه داخل مساحة المشروع لا يعني أنه شُغّل أو اختُبر أو بُني كـ APK.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
             </div>
           ) : active === 'connections' ? (
