@@ -141,6 +141,44 @@ test('protected endpoints reject missing or invalid sessions', async () => {
 });
 
 
+
+test('Cloudflare adapter lists zones read-only and never exposes the token', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.CLOUDFLARE_ACCOUNT_ID = "a".repeat(32);
+  env.CLOUDFLARE_API_TOKEN = "private-cloudflare-token";
+  env.CLOUDFLARE_FETCH = async (url, init) => {
+    assert.match(url, /^https:\/\/api\.cloudflare\.com\/client\/v4\/zones\?/);
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.authorization, "Bearer private-cloudflare-token");
+    return new Response(JSON.stringify({
+      success: true,
+      result: [{ id: "b".repeat(32), name: "example.com", status: "active", name_servers: ["ns1.example.net"] }]
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const response = await worker.fetch(request('/api/owner/cloudflare/zones', { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.connected, true);
+  assert.equal(data.verified, true);
+  assert.equal(data.readOnly, true);
+  assert.equal(data.zones[0].name, "example.com");
+  assert.equal(JSON.stringify(data).includes("private-cloudflare-token"), false);
+});
+
+test('Cloudflare adapter rejects missing credentials and provider failures safely', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const missing = await worker.fetch(request('/api/owner/cloudflare/zones', { token }), env);
+  assert.equal(missing.status, 503);
+  env.CLOUDFLARE_ACCOUNT_ID = "c".repeat(32);
+  env.CLOUDFLARE_API_TOKEN = "bad";
+  env.CLOUDFLARE_FETCH = async () => new Response(JSON.stringify({ success: false, errors: [{ message: "secret provider detail" }] }), { status: 403 });
+  const denied = await worker.fetch(request('/api/owner/cloudflare/zones', { token }), env);
+  assert.equal(denied.status, 502);
+  assert.equal((await denied.json()).error.includes("secret provider detail"), false);
+});
+
 test('owner connections report configuration without exposing credentials', async () => {
   const env = makeEnv();
   const token = await login(env);
