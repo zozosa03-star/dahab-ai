@@ -8,6 +8,11 @@ on:
         required: true
         default: "android-project"
         type: string
+      bundle_path:
+        description: "Optional dahab-ai-project JSON bundle committed to this repository"
+        required: false
+        default: ""
+        type: string
       framework:
         description: "Android project build system"
         required: true
@@ -45,14 +50,67 @@ jobs:
         shell: bash
         env:
           PROJECT_PATH: ${{ inputs.project_path }}
+          BUNDLE_PATH: ${{ inputs.bundle_path }}
         run: |
           set -euo pipefail
           if [[ ! "$PROJECT_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$PROJECT_PATH" == /* ]] || [[ "$PROJECT_PATH" == *".."* ]] || [[ "$PROJECT_PATH" == *"//"* ]]; then
             echo "Invalid project path."
             exit 1
           fi
-          if [[ ! -d "$PROJECT_PATH" ]]; then
-            echo "Project directory does not exist: $PROJECT_PATH"
+          mkdir -p "$PROJECT_PATH"
+          if [[ -n "$BUNDLE_PATH" ]]; then
+            if [[ ! "$BUNDLE_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$BUNDLE_PATH" == /* ]] || [[ "$BUNDLE_PATH" == *".."* ]] || [[ ! -f "$BUNDLE_PATH" ]]; then
+              echo "Invalid or missing project bundle path."
+              exit 1
+            fi
+            python3 - "$BUNDLE_PATH" "$PROJECT_PATH" <<'PY'
+          import base64, json, pathlib, re, sys
+          bundle_path, target_path = sys.argv[1], sys.argv[2]
+          bundle = json.loads(pathlib.Path(bundle_path).read_text(encoding="utf-8"))
+          if bundle.get("format") != "dahab-ai-project" or bundle.get("version") not in (1, 2):
+              raise SystemExit("Unsupported Dahab AI project bundle.")
+          files, assets = bundle.get("files", []), bundle.get("assets", [])
+          if not isinstance(files, list) or not isinstance(assets, list) or len(files) + len(assets) > 250:
+              raise SystemExit("Invalid file list or file count.")
+          root = pathlib.Path(target_path).resolve()
+          total_assets = 0
+          seen = set()
+          def destination(path):
+              if not isinstance(path, str) or not path or len(path) > 240 or path.startswith("/") or "\\" in path:
+                  raise SystemExit("Unsafe project path.")
+              parts = path.split("/")
+              if any(not p or p in (".", "..") or not re.fullmatch(r"[A-Za-z0-9._@+-]+", p) for p in parts):
+                  raise SystemExit("Unsafe project path.")
+              if path in seen:
+                  raise SystemExit("Duplicate project path.")
+              seen.add(path)
+              out = (root / path).resolve()
+              if not out.is_relative_to(root):
+                  raise SystemExit("Project path escapes target directory.")
+              out.parent.mkdir(parents=True, exist_ok=True)
+              return out
+          for item in files:
+              if not isinstance(item, dict) or not isinstance(item.get("content"), str):
+                  raise SystemExit("Invalid text file entry.")
+              data = item["content"].encode("utf-8")
+              if len(data) > 1024 * 1024:
+                  raise SystemExit("Text file exceeds 1 MiB.")
+              destination(item.get("path")).write_bytes(data)
+          for item in assets:
+              if not isinstance(item, dict) or not isinstance(item.get("contentBase64"), str):
+                  raise SystemExit("Invalid binary asset entry.")
+              data = base64.b64decode(item["contentBase64"], validate=True)
+              if not data or len(data) > 2 * 1024 * 1024 or len(data) != item.get("bytes"):
+                  raise SystemExit("Invalid binary asset size.")
+              total_assets += len(data)
+              if total_assets > 8 * 1024 * 1024:
+                  raise SystemExit("Binary assets exceed 8 MiB total.")
+              destination(item.get("path")).write_bytes(data)
+          print(f"Imported {len(files)} text files and {len(assets)} binary assets.")
+          PY
+          fi
+          if [[ ! -f "$PROJECT_PATH/gradlew" && ! -f "$PROJECT_PATH/pubspec.yaml" ]]; then
+            echo "No Gradle wrapper or Flutter pubspec found in the selected project directory."
             exit 1
           fi
           echo "path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
