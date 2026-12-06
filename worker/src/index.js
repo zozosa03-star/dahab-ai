@@ -255,12 +255,14 @@ export default {
       ]);
       const operationMatch = url.pathname.match(/^\/api\/operations\/([0-9a-f-]{36})\/approve$/i);
       if (url.pathname === "/api/operations" && request.method === "GET") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const result = await env.DB.prepare(
           "SELECT id, kind, provider, summary, status, approval_required, created_at, updated_at FROM owner_operations ORDER BY created_at DESC LIMIT 50"
         ).all();
         return json({ operations: result.results ?? [], executionEnabled: false }, 200, headers);
       }
       if (url.pathname === "/api/operations" && request.method === "POST") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         let body;
         try { body = await request.json(); } catch { return json({ error: "صيغة الطلب غير صالحة." }, 400, headers); }
         if (!body || !operationKinds.has(body.kind) ||
@@ -280,6 +282,7 @@ export default {
         return json({ id, kind: body.kind, provider: body.provider, summary: body.summary.trim(), status, approval_required: approvalRequired, executed: false }, 201, headers);
       }
       if (operationMatch && request.method === "POST") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const operation = await env.DB.prepare(
           "SELECT id, kind, provider, summary, status, approval_required FROM owner_operations WHERE id = ?"
         ).bind(operationMatch[1]).first();
