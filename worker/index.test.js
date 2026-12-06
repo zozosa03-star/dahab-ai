@@ -50,7 +50,8 @@ function makeDb() {
             return { meta: { changes: 0 } };
           }
           if (sql.startsWith("INSERT INTO owner_audit_log")) {
-            auditLog.push({ action: sql.includes("'operation_approved'") ? "operation_approved" : "operation_planned", values });
+            const action = sql.match(/VALUES \\(\\?, '([^']+)'/)?.[1] || "unknown";
+            auditLog.push({ action, values });
             return { meta: { changes: 1 } };
           }
           if (sql.startsWith("INSERT INTO ad_drafts")) {
@@ -196,6 +197,65 @@ test('Cloudflare DNS records are readable by the owner without exposing credenti
   assert.equal(data.records[0].name, "www.example.com");
   assert.equal(data.records[0].content, "192.0.2.1");
   assert.equal(JSON.stringify(data).includes("private-cloudflare-token"), false);
+});
+
+test('owner can create a Cloudflare DNS record only with explicit confirmation', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const zoneId = "e".repeat(32);
+  env.CLOUDFLARE_ACCOUNT_ID = "a".repeat(32);
+  env.CLOUDFLARE_API_TOKEN = "private-cloudflare-token";
+  let sent;
+  env.CLOUDFLARE_FETCH = async (url, init) => {
+    assert.equal(url, `https://api.cloudflare.com/client/v4/zones/${zoneId}/dns_records`);
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.authorization, "Bearer private-cloudflare-token");
+    sent = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      success: true,
+      result: { id: "created-record", ...sent }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const path = `/api/owner/cloudflare/zones/${zoneId}/records`;
+  const missingConfirmation = await worker.fetch(request(path, {
+    method: "POST", token,
+    body: { type: "A", name: "www.example.com", content: "192.0.2.10" }
+  }), env);
+  assert.equal(missingConfirmation.status, 400);
+
+  const created = await worker.fetch(request(path, {
+    method: "POST", token,
+    body: {
+      confirmation: "CREATE_DNS_RECORD",
+      type: "A", name: "WWW.Example.com", content: "192.0.2.10", ttl: 300, proxied: true
+    }
+  }), env);
+  assert.equal(created.status, 201);
+  const data = await created.json();
+  assert.equal(data.created, true);
+  assert.equal(data.record.name, "www.example.com");
+  assert.equal(sent.proxied, true);
+  assert.equal(env.DB.auditLog.filter((entry) => entry.action === "cloudflare_dns_record_created").length, 1);
+  assert.equal(JSON.stringify(data).includes("private-cloudflare-token"), false);
+});
+
+test('Cloudflare DNS creation rejects unsafe or invalid record parameters', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const zoneId = "f".repeat(32);
+  env.CLOUDFLARE_ACCOUNT_ID = "a".repeat(32);
+  env.CLOUDFLARE_API_TOKEN = "private-cloudflare-token";
+  env.CLOUDFLARE_FETCH = async () => { throw new Error("must not call provider"); };
+  for (const body of [
+    { confirmation: "CREATE_DNS_RECORD", type: "A", name: "bad name", content: "192.0.2.1" },
+    { confirmation: "CREATE_DNS_RECORD", type: "TXT", name: "example.com", content: "x", proxied: true },
+    { confirmation: "CREATE_DNS_RECORD", type: "A", name: "example.com", content: "x", ttl: 10 }
+  ]) {
+    const response = await worker.fetch(request(`/api/owner/cloudflare/zones/${zoneId}/records`, {
+      method: "POST", token, body
+    }), env);
+    assert.equal(response.status, 400);
+  }
 });
 
 test('Cloudflare adapter rejects missing credentials and provider failures safely', async () => {
