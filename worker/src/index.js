@@ -185,7 +185,7 @@ export default {
         }, 201, headers);
       }
 
-      const adMatch = url.pathname.match(/^\\/api\\/ads\\/([0-9a-f-]{36})$/i);
+      const adMatch = url.pathname.match(/^\/api\/ads\/([0-9a-f-]{36})$/i);
       if (adMatch && request.method === "DELETE") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const result = await env.DB.prepare("DELETE FROM ad_drafts WHERE id = ?").bind(adMatch[1]).run();
