@@ -59,6 +59,7 @@ export default function App() {
   const [voiceError, setVoiceError] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const recognitionRef = useRef(null);
+  const voiceMessagesRef = useRef([]);
   const voiceActiveRef = useRef(false);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
@@ -142,13 +143,16 @@ export default function App() {
     if (!text || voiceBusy) return;
     setVoiceBusy(true);
     setVoiceError('');
-    const next = [...voiceMessages, { role: 'user', content: text }].slice(-12);
+    const next = [...voiceMessagesRef.current, { role: 'user', content: text }].slice(-12);
+    voiceMessagesRef.current = next;
     setVoiceMessages(next);
     try {
       const response = await fetch(`${API_BASE}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: next }) });
       const data = await response.json();
       if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على رد دهب AI');
-      setVoiceMessages(items => [...items, { role: 'assistant', content: data.reply }].slice(-12));
+      const updatedMessages = [...voiceMessagesRef.current, { role: 'assistant', content: data.reply }].slice(-12);
+      voiceMessagesRef.current = updatedMessages;
+      setVoiceMessages(updatedMessages);
       const utterance = new SpeechSynthesisUtterance(data.reply);
       utterance.lang = 'ar-SA';
       utterance.onend = () => { if (voiceActiveRef.current) startVoiceListening(); };
