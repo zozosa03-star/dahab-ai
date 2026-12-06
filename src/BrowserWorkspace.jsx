@@ -124,7 +124,7 @@ export default function BrowserWorkspace() {
       return;
     }
     if (selected.size > MAX_BUNDLE_BYTES) {
-      setFileNotice('حجم الحزمة يتجاوز 10 ميغابايت.');
+      setFileNotice('حجم الحزمة يتجاوز 24 ميغابايت.');
       return;
     }
     setFileBusy(true);
@@ -139,8 +139,6 @@ export default function BrowserWorkspace() {
       const incomingPaths = incoming.map(item => item?.path);
       if (new Set(incomingPaths).size !== incomingPaths.length) throw new Error('الحزمة تحتوي مسارات مكررة.');
       if (new Set([...existing.map(item => item.path), ...incomingPaths]).size > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
-      let importedAssetBytes = existing.filter(item => item.mode === 'binary').reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
-      if (importedAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('فهرس الأصول الثنائية يتجاوز الحد الإجمالي.');
       const byPath = new Map(existing.map(item => [item.path, item]));
       for (const item of bundle.files) {
         if (!item || !safeProjectPath(item.path) || typeof item.content !== 'string') throw new Error('تحتوي الحزمة على مسار أو محتوى غير صالح.');
@@ -156,8 +154,6 @@ export default function BrowserWorkspace() {
         if (!asset || !safeProjectPath(asset.path) || typeof asset.contentBase64 !== 'string') throw new Error('يوجد أصل ثنائي بمسار أو محتوى غير صالح.');
         const bytes = base64ToBytes(asset.contentBase64);
         if (Number.isInteger(asset.bytes) && asset.bytes !== bytes.byteLength) throw new Error('حجم الأصل الثنائي لا يطابق البيانات.');
-        importedAssetBytes += bytes.byteLength;
-        if (importedAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
         const parent = asset.path.split('/').slice(0, -1).join('/');
         if (parent) await pod.createDirectory(PROJECT_ROOT + '/' + parent, { recursive: true });
         const handle = await pod.createFile(PROJECT_ROOT + '/' + asset.path, 'binary');
@@ -166,6 +162,8 @@ export default function BrowserWorkspace() {
       }
       const files = [...byPath.values()];
       if (files.length > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
+      const finalAssetBytes = files.filter(item => item.mode === 'binary').reduce((sum, item) => sum + (Number(item.bytes) || 0), 0);
+      if (finalAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
       await writeManifest(pod, files);
       setFileNotice(`تم استيراد ${bundle.files.length} ملفاً نصياً و${(bundle.assets || []).length} أصلاً ثنائياً إلى مساحة المشروع.`);
     } catch (cause) {
@@ -255,7 +253,7 @@ export default function BrowserWorkspace() {
         }
       }
       const bundle = { format: 'dahab-ai-project', version: 2, exportedAt: new Date().toISOString(), files, assets };
-      if (new Blob([JSON.stringify(bundle)]).size > MAX_BUNDLE_BYTES) throw new Error('حزمة التصدير المشفّرة تتجاوز 24 ميغابايت.');
+      if (new Blob([JSON.stringify(bundle, null, 2)]).size > MAX_BUNDLE_BYTES) throw new Error('حزمة التصدير المشفّرة تتجاوز 24 ميغابايت.');
       downloadJson('dahab-ai-project.dahab-project.json', bundle);
       setFileNotice('تم تجهيز حزمة تضم ' + files.length + ' ملفاً نصياً و' + assets.length + ' أصلاً ثنائياً.');
     } catch (cause) {
