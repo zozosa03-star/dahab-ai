@@ -10,6 +10,7 @@ const sections = [
   { id: 'voice', icon: '♫', title: 'الصوت', desc: 'تحويل النص إلى كلام' },
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
   { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
+  { id: 'ads', icon: '◈', title: 'إعلاناتي الخاصة', desc: 'إنشاء وحفظ مسودات لا يراها أحد غيرك' },
 ];
 
 export default function App() {
@@ -35,6 +36,15 @@ export default function App() {
   const [codeError, setCodeError] = useState('');
   const [generatingCode, setGeneratingCode] = useState(false);
   const [codeActivity, setCodeActivity] = useState([]);
+  const [ads, setAds] = useState([]);
+  const [adsLoading, setAdsLoading] = useState(false);
+  const [adsError, setAdsError] = useState('');
+  const [adTitle, setAdTitle] = useState('');
+  const [adContent, setAdContent] = useState('');
+  const [adTargetUrl, setAdTargetUrl] = useState('');
+  const [adPlacement, setAdPlacement] = useState('banner');
+  const [savingAd, setSavingAd] = useState(false);
+  const [adNotice, setAdNotice] = useState('');
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   useEffect(() => {
@@ -63,6 +73,11 @@ export default function App() {
   useEffect(() => {
     if (active !== 'projects' || !token) return;
     loadProjects();
+  }, [active, token]);
+
+  useEffect(() => {
+    if (active !== 'ads' || !token) return;
+    loadAds();
   }, [active, token]);
 
   async function sendMessage(event) {
@@ -138,6 +153,71 @@ export default function App() {
       setProjectsError(error.message || 'تعذّر الاتصال بالخادم');
     } finally {
       setProjectsLoading(false);
+    }
+  }
+
+  async function loadAds() {
+    setAdsLoading(true);
+    setAdsError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/ads`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر تحميل المسودات');
+      setAds(Array.isArray(data.ads) ? data.ads : []);
+    } catch (error) {
+      setAdsError(error.message || 'تعذّر الاتصال بالخادم');
+    } finally {
+      setAdsLoading(false);
+    }
+  }
+
+  async function createAdDraft(event) {
+    event.preventDefault();
+    if (!adTitle.trim() || !adContent.trim() || savingAd) return;
+    setSavingAd(true);
+    setAdsError('');
+    setAdNotice('');
+    try {
+      const response = await fetch(`${API_BASE}/api/ads`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          title: adTitle.trim(),
+          content: adContent.trim(),
+          target_url: adTargetUrl.trim(),
+          placement: adPlacement
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر حفظ الإعلان');
+      setAdTitle('');
+      setAdContent('');
+      setAdTargetUrl('');
+      setAdNotice('انحفظ الإعلان كمسودة خاصة؛ لم يتم نشره للعامة.');
+      await loadAds();
+    } catch (error) {
+      setAdsError(error.message || 'تعذّر حفظ الإعلان');
+    } finally {
+      setSavingAd(false);
+    }
+  }
+
+  async function deleteAdDraft(id) {
+    if (!window.confirm('هل تريد حذف مسودة الإعلان الخاصة؟')) return;
+    setAdsError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/ads/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok || !data.deleted) throw new Error(data.error || 'تعذّر حذف المسودة');
+      setAds((items) => items.filter((item) => item.id !== id));
+      setAdNotice('تم حذف المسودة');
+    } catch (error) {
+      setAdsError(error.message || 'تعذّر حذف المسودة');
     }
   }
 
@@ -311,6 +391,36 @@ export default function App() {
               </section>
               {codeResult && <section className="code-result"><div className="code-result-head"><b>النتيجة البرمجية</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد الكود فقط؛ لم يتم تشغيله أو اختباره أو بناء APK بعد.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
+            </div>
+          ) : active === 'ads' ? (
+            <div className="projects-panel">
+              <div className="setup-status">
+                <span className="status-dot" />
+                <div><b>مساحة إعلانات خاصة بالمالك</b><small>كل إعلان يُحفظ كمسودة خاصة داخل حسابك. لا يوجد نشر عام أو صفحة إعلانات يراها الآخرون.</small></div>
+              </div>
+              <form className="project-form" onSubmit={createAdDraft}>
+                <h2>إنشاء مسودة إعلان</h2>
+                <input aria-label="عنوان الإعلان" value={adTitle} onChange={(event) => setAdTitle(event.target.value)} maxLength={100} placeholder="عنوان الإعلان" required />
+                <textarea aria-label="محتوى الإعلان" value={adContent} onChange={(event) => setAdContent(event.target.value)} maxLength={5000} rows={4} placeholder="اكتب نص الإعلان أو وصفه..." required />
+                <input aria-label="رابط وجهة الإعلان" type="url" value={adTargetUrl} onChange={(event) => setAdTargetUrl(event.target.value)} placeholder="رابط الوجهة (اختياري، https فقط)" />
+                <label htmlFor="ad-placement">نوع الإعلان</label>
+                <select id="ad-placement" value={adPlacement} onChange={(event) => setAdPlacement(event.target.value)}>
+                  <option value="banner">بنر</option><option value="text">نصي</option><option value="image">صورة</option><option value="video">فيديو</option><option value="gif">GIF</option>
+                </select>
+                <button type="submit" disabled={!adTitle.trim() || !adContent.trim() || savingAd}>{savingAd ? 'جارٍ حفظ المسودة...' : 'حفظ كمسودة خاصة'}</button>
+              </form>
+              {adNotice && <div className="project-notice" role="status">{adNotice}</div>}
+              {adsError && <div className="login-error" role="alert">{adsError}</div>}
+              <div className="projects-heading"><h2>مسوداتي الخاصة</h2><button type="button" onClick={loadAds} disabled={adsLoading}>{adsLoading ? 'جارٍ التحديث...' : 'تحديث'}</button></div>
+              {adsLoading ? <p className="projects-empty">جارٍ تحميل المسودات...</p> :
+                ads.length === 0 ? <p className="projects-empty">لا توجد مسودات بعد. أنشئ إعلانك الأول؛ سيبقى خاصاً.</p> :
+                <div className="projects-list">{ads.map((ad) => (
+                  <article className="project-card" key={ad.id}>
+                    <div><h3>{ad.title}</h3><p>{ad.content}</p><small>مسودة خاصة · {ad.placement} · لا يوجد نشر عام</small></div>
+                    <button type="button" className="delete-project" onClick={() => deleteAdDraft(ad.id)}>حذف</button>
+                  </article>
+                ))}</div>
+              }
             </div>
           ) : active === 'projects' ? (
             <div className="projects-panel">
