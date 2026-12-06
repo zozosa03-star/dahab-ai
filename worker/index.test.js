@@ -573,6 +573,68 @@ test('owner can generate code through the configured AI model', async () => {
   assert.equal(received.input.messages.at(-1).content, 'اكتب برنامج hello world');
 });
 
+test('project generation returns validated multi-file text projects without claiming execution', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = {
+    async run(model, input) {
+      assert.equal(model, '@cf/google/gemma-4-26b-a4b-it');
+      assert.match(input.messages[0].content, /JSON صالحاً فقط/);
+      return { response: JSON.stringify({
+        summary: 'تطبيق تجريبي',
+        files: [
+          { path: 'package.json', content: '{"scripts":{"start":"vite"}}' },
+          { path: 'src/main.jsx', content: 'console.log("hello");' }
+        ]
+      }) };
+    }
+  };
+  const response = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ تطبيق React بسيط' }
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.fileCount, 2);
+  assert.equal(data.saved, false);
+  assert.equal(data.executed, false);
+  assert.equal(data.tested, false);
+  assert.deepEqual(data.files.map(file => file.path), ['package.json', 'src/main.jsx']);
+});
+
+test('project generation rejects unsafe, duplicate, oversized and malformed model output', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  for (const files of [
+    [{ path: '../escape.txt', content: 'x' }],
+    [{ path: 'same.txt', content: 'x' }, { path: 'same.txt', content: 'y' }],
+    [{ path: 'large.txt', content: 'x'.repeat(1024 * 1024 + 1) }]
+  ]) {
+    env.AI = { async run() { return { response: JSON.stringify({ files }) }; } };
+    const response = await worker.fetch(request('/api/project/generate', {
+      method: 'POST', token, body: { prompt: 'أنشئ مشروعاً' }
+    }), env);
+    assert.equal(response.status, 502);
+  }
+  env.AI = { async run() { return { response: 'not json' }; } };
+  const malformed = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ مشروعاً' }
+  }), env);
+  assert.equal(malformed.status, 502);
+});
+
+test('project generation validates owner access and prompt size', async () => {
+  const env = makeEnv();
+  const unauthorized = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', body: { prompt: 'hello' }
+  }), env);
+  assert.equal(unauthorized.status, 401);
+  const token = await login(env);
+  const invalid = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'x'.repeat(4001) }
+  }), env);
+  assert.equal(invalid.status, 400);
+});
+
 test('owner can enqueue and inspect a code workspace job without claiming it ran', async () => {
   const env = makeEnv();
   const token = await login(env);
