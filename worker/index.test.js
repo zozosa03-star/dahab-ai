@@ -323,6 +323,63 @@ test('GitHub installation repositories use a server-only short-lived installatio
   assert.equal(calls.length, 1);
 });
 
+test('GitHub repository branches are listed only after installation and repository checks', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const pair = await webcrypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: Uint8Array.from([1, 0, 1]),
+    hash: 'SHA-256'
+  }, true, ['sign', 'verify']);
+  const der = new Uint8Array(await webcrypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const wrapped = Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\\n');
+  env.GITHUB_APP_ID = '123456';
+  env.GITHUB_APP_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\\n' + wrapped + '\\n-----END PRIVATE KEY-----';
+
+  const calls = [];
+  env.GITHUB_FETCH = async (url, init) => {
+    calls.push({ url, method: init.method, authorization: init.headers.authorization });
+    if (url === 'https://api.github.com/app/installations?per_page=100') {
+      return new Response(JSON.stringify([{ id: 987654, account: { login: 'zozosa03-star' } }]), {
+        status: 200, headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (url === 'https://api.github.com/app/installations/987654/access_tokens') {
+      return new Response(JSON.stringify({ token: 'temporary-branch-token' }), {
+        status: 201, headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (url === 'https://api.github.com/repos/zozosa03-star/dahab-ai') {
+      assert.equal(init.headers.authorization, 'Bearer temporary-branch-token');
+      return new Response(JSON.stringify({ full_name: 'zozosa03-star/dahab-ai' }), {
+        status: 200, headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (url === 'https://api.github.com/repos/zozosa03-star/dahab-ai/branches?per_page=100') {
+      return new Response(JSON.stringify([{
+        name: 'main', commit: { sha: 'a'.repeat(40) }, protected: true
+      }, {
+        name: 'feature/work', commit: { sha: 'b'.repeat(40) }, protected: false
+      }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('Unexpected GitHub API URL');
+  };
+  const response = await worker.fetch(request('/api/owner/github/installations/987654/repositories/zozosa03-star/dahab-ai/branches', { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.repository, 'zozosa03-star/dahab-ai');
+  assert.equal(data.branches.length, 2);
+  assert.equal(data.branches[0].name, 'main');
+  assert.equal(data.branches[0].protected, true);
+  assert.equal(data.executionReady, false);
+  assert.equal(JSON.stringify(data).includes('temporary-branch-token'), false);
+  assert.equal(calls.length, 4);
+
+  const invalid = await worker.fetch(request('/api/owner/github/installations/987654/repositories/../dahab-ai/branches', { token }), env);
+  assert.equal(invalid.status, 400);
+});
+
 test('Cloudflare adapter lists zones read-only and never exposes the token', async () => {
   const env = makeEnv();
   const token = await login(env);
