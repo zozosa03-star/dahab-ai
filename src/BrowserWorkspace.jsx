@@ -340,7 +340,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
         <div className="browser-project-actions">
           <button type="button" onClick={() => importInput.current?.click()} disabled={fileBusy}>استيراد حزمة مشروع</button>
           <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>
-          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !generatedCode.trim()}>حفظ ملفات المشروع داخل مساحة العمل</button>
+          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !((Array.isArray(generatedFiles) && generatedFiles.length > 0) || (typeof generatedCode === 'string' && generatedCode.trim()))}>حفظ ملفات المشروع داخل مساحة العمل</button>
           <input ref={importInput} type="file" accept=".json,.dahab-project.json,application/json" onChange={importProject} hidden />
         </div>
         <div className="browser-register-file">
