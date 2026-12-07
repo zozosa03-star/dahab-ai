@@ -140,6 +140,11 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       if (incoming.some(item => !item || !safeProjectPath(item.path))) throw new Error('تحتوي الحزمة على مسار غير آمن أو عنصر غير صالح.');
       const incomingPaths = incoming.map(item => item.path);
       if (new Set(incomingPaths).size !== incomingPaths.length) throw new Error('الحزمة تحتوي مسارات مكررة.');
+      const overwrittenPaths = incomingPaths.filter(filePath => existing.some(item => item.path === filePath));
+      if (overwrittenPaths.length > 0 && !window.confirm(`ستستبدل الحزمة ${overwrittenPaths.length} ملفاً موجوداً في مساحة المشروع. هل تريد المتابعة؟`)) {
+        setFileNotice('تم إلغاء الاستيراد؛ لم تُستبدل الملفات الموجودة.');
+        return;
+      }
       if (new Set([...existing.map(item => item.path), ...incomingPaths]).size > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
       let incomingTextBytes = 0;
       const preparedFiles = bundle.files.map(item => {
