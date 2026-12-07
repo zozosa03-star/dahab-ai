@@ -256,6 +256,73 @@ test('GitHub App installations can be listed without issuing installation tokens
   assert.equal(JSON.stringify(data).includes(privateKey), false);
 });
 
+test('GitHub installation repositories use a server-only short-lived installation token', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const unauthorized = await worker.fetch(request('/api/owner/github/installations/987654/repositories'), env);
+  assert.equal(unauthorized.status, 401);
+
+  const pair = await webcrypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: Uint8Array.from([1, 0, 1]),
+    hash: 'SHA-256'
+  }, true, ['sign', 'verify']);
+  const der = new Uint8Array(await webcrypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const wrapped = Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\\n');
+  const privateKey = '-----BEGIN PRIVATE KEY-----\\n' + wrapped + '\\n-----END PRIVATE KEY-----';
+  env.GITHUB_APP_ID = '123456';
+  env.GITHUB_APP_PRIVATE_KEY = privateKey;
+
+  let calls = [];
+  env.GITHUB_FETCH = async (url, init) => {
+    calls.push({ url, method: init.method, authorization: init.headers.authorization });
+    if (url === 'https://api.github.com/app/installations?per_page=100') {
+      return new Response(JSON.stringify([{
+        id: 987654,
+        account: { login: 'zozosa03-star', type: 'User' },
+        suspended_at: null
+      }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url === 'https://api.github.com/app/installations/987654/access_tokens') {
+      assert.equal(init.method, 'POST');
+      assert.match(init.headers.authorization, /^Bearer [A-Za-z0-9_.-]+$/);
+      return new Response(JSON.stringify({ token: 'temporary-installation-token' }), {
+        status: 201, headers: { 'content-type': 'application/json' }
+      });
+    }
+    if (url === 'https://api.github.com/installation/repositories?per_page=100') {
+      assert.equal(init.headers.authorization, 'Bearer temporary-installation-token');
+      return new Response(JSON.stringify({
+        repositories: [{
+          id: 42, name: 'dahab-ai', full_name: 'zozosa03-star/dahab-ai',
+          private: true, default_branch: 'main',
+          permissions: { contents: true, pull_requests: false }
+        }]
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('Unexpected GitHub API URL');
+  };
+
+  const response = await worker.fetch(request('/api/owner/github/installations/987654/repositories', { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.installationId, 987654);
+  assert.equal(data.repositories.length, 1);
+  assert.equal(data.repositories[0].fullName, 'zozosa03-star/dahab-ai');
+  assert.equal(data.repositories[0].permissions.contents, true);
+  assert.equal(data.executionReady, false);
+  assert.equal(JSON.stringify(data).includes('temporary-installation-token'), false);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].method, 'POST');
+  assert.equal(calls[2].authorization, 'Bearer temporary-installation-token');
+
+  calls = [];
+  const rejected = await worker.fetch(request('/api/owner/github/installations/123/repositories', { token }), env);
+  assert.equal(rejected.status, 403);
+  assert.equal(calls.length, 1);
+});
+
 test('Cloudflare adapter lists zones read-only and never exposes the token', async () => {
   const env = makeEnv();
   const token = await login(env);
