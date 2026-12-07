@@ -850,7 +850,7 @@ export default function App() {
                 <p>يفحص هذا الزر هوية GitHub App من الخادم باستخدام مفتاحه الخاص دون إظهار المفتاح للمتصفح. نجاح الفحص لا يعني تثبيت التطبيق على حساب GitHub ولا يفعّل حفظ المشاريع بعد.</p>
                 <button type="button" onClick={verifyGithubApp} disabled={githubAppLoading}>{githubAppLoading ? 'جارٍ التحقق...' : 'التحقق من GitHub App'}</button>
                 {githubAppError && <p className="login-error" role="alert">{githubAppError}</p>}
-                {githubAppStatus && <div className="setup-status" role="status"><span className="status-dot" /><div><b>{githubAppStatus.app?.name || githubAppStatus.app?.slug || 'GitHub App'} — تم التحقق من الهوية</b><small>{githubAppStatus.note}</small><small>التثبيت على الحساب: يحتاج فحصاً منفصلاً · تنفيذ وحفظ المشاريع: غير مفعّل</small></div></div>}
+                {githubAppStatus && <div className="setup-status" role="status"><span className="status-dot" /><div><b>{githubAppStatus.app?.name || githubAppStatus.app?.slug || 'GitHub App'} — تم التحقق من الهوية</b><small>{githubAppStatus.note}</small><small>التثبيت على الحساب: يحتاج فحصاً منفصلاً · تنفيذ وحفظ المشاريع: غير مفعّل</small>{githubAppStatus.app?.installUrl && <a className="operation-approve" href={githubAppStatus.app.installUrl} target="_blank" rel="noopener noreferrer">تثبيت دهب AI على GitHub</a>}</div></div>}
                 <button type="button" onClick={checkGithubInstallations} disabled={githubInstallationsLoading}>{githubInstallationsLoading ? 'جارٍ فحص التثبيتات...' : 'فحص تثبيتات GitHub App'}</button>
                 {githubInstallationsNote && <p role="status">{githubInstallationsNote}</p>}
                 {githubCommitNotice && <p role="status">{githubCommitNotice}</p>}
