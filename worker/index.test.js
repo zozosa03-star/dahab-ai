@@ -224,8 +224,8 @@ test('GitHub App installations can be listed without issuing installation tokens
     hash: 'SHA-256'
   }, true, ['sign', 'verify']);
   const der = new Uint8Array(await webcrypto.subtle.exportKey('pkcs8', pair.privateKey));
-  const wrapped = Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\\n');
-  const privateKey = '-----BEGIN PRIVATE KEY-----\\n' + wrapped + '\\n-----END PRIVATE KEY-----';
+  const wrapped = Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\n');
+  const privateKey = '-----BEGIN PRIVATE KEY-----\n' + wrapped + '\n-----END PRIVATE KEY-----';
   env.GITHUB_APP_ID = '123456';
   env.GITHUB_APP_PRIVATE_KEY = privateKey;
   env.GITHUB_FETCH = async (url, init) => {
