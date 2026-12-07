@@ -133,6 +133,35 @@ function corsHeaders(request, env) {
   };
 }
 
+function validGitHubProjectFiles(input) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 100) {
+    return { error: "يجب أن يحتوي المشروع على 1 إلى 100 ملف." };
+  }
+  const seen = new Set();
+  const files = [];
+  let totalBytes = 0;
+  for (const file of input) {
+    if (!file || typeof file.path !== "string" || typeof file.content !== "string") {
+      return { error: "أحد الملفات لا يحتوي مساراً ومحتوى نصياً صالحين." };
+    }
+    const path = file.path.trim();
+    const parts = path.split("/");
+    if (!path || path.length > 240 || path.startsWith("/") || path.includes("\\") ||
+        path.includes(String.fromCharCode(0)) ||
+        parts.some((part) => !part || part === "." || part === ".." || !/^[a-zA-Z0-9._@+-]+$/.test(part)) ||
+        seen.has(path)) {
+      return { error: "المشروع يحتوي مسار ملف غير آمن أو مكرراً." };
+    }
+    const bytes = new TextEncoder().encode(file.content).length;
+    if (bytes > 1024 * 1024) return { error: "حجم أحد الملفات يتجاوز 1 ميغابايت." };
+    totalBytes += bytes;
+    if (totalBytes > 10 * 1024 * 1024) return { error: "الحجم الإجمالي للمشروع يتجاوز 10 ميغابايت." };
+    seen.add(path);
+    files.push({ path, content: file.content });
+  }
+  return { files, totalBytes };
+}
+
 function validTitle(value) {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= 100;
 }
@@ -615,6 +644,146 @@ export default {
           }, 200, headers);
         } catch {
           return json({ error: "تعذّر جلب فروع المستودع حالياً." }, 502, headers);
+        }
+      }
+
+      // Commit validated text project files to an existing branch after a separate owner confirmation.
+      const githubCommitMatch = url.pathname.match(/^\\/api\\/owner\\/github\\/installations\\/(\\d+)\\/repositories\\/([A-Za-z0-9_.-]+)\\/([A-Za-z0-9_.-]+)\\/commits$/);
+      if (githubCommitMatch && request.method === "POST") {
+        if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
+          return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
+        }
+        let body;
+        try { body = await request.json(); } catch {
+          return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
+        }
+        const installationId = Number(githubCommitMatch[1]);
+        const owner = githubCommitMatch[2];
+        const repoName = githubCommitMatch[3];
+        const branch = typeof body?.branch === "string" ? body.branch.trim() : "";
+        const message = typeof body?.message === "string" ? body.message.trim() : "";
+        if (!Number.isSafeInteger(installationId) || installationId <= 0 ||
+            !/^(?!\\/)(?!.*\\.\\.)(?!.*\\/\\/)[A-Za-z0-9._/-]{1,200}$/.test(branch) ||
+            branch.endsWith("/") || branch.endsWith(".") || branch.includes("@{") ||
+            typeof body?.confirmation !== "string" || body.confirmation !== "COMMIT_PROJECT_FILES" ||
+            !message || message.length > 200) {
+          return json({ error: "بيانات الحفظ أو تأكيد العملية غير صالحة." }, 400, headers);
+        }
+        const validated = validGitHubProjectFiles(body.files);
+        if (validated.error) return json({ error: validated.error }, 400, headers);
+        try {
+          const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
+          const apiFetch = env.GITHUB_FETCH || fetch;
+          const appHeaders = {
+            authorization: `Bearer ${jwt}`,
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+            "user-agent": "Dahab-AI"
+          };
+          const installationsResponse = await apiFetch("https://api.github.com/app/installations?per_page=100", {
+            method: "GET", headers: appHeaders
+          });
+          const installations = await installationsResponse.json();
+          const installation = Array.isArray(installations)
+            ? installations.find((item) => Number(item.id) === installationId && !item.suspended_at)
+            : null;
+          if (!installationsResponse.ok || !installation) {
+            return json({ error: "تثبيت GitHub غير متاح لهذا التطبيق أو أنه موقوف." }, 403, headers);
+          }
+          if (installation.permissions?.contents !== "write") {
+            return json({ error: "يحتاج GitHub App إلى صلاحية Contents: Read and write." }, 403, headers);
+          }
+          const tokenResponse = await apiFetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
+            method: "POST", headers: appHeaders
+          });
+          const tokenPayload = await tokenResponse.json();
+          if (!tokenResponse.ok || typeof tokenPayload.token !== "string" || !tokenPayload.token) {
+            return json({ error: "تعذّر إصدار رمز وصول مؤقت للتثبيت." }, 502, headers);
+          }
+          const tokenHeaders = {
+            authorization: `Bearer ${tokenPayload.token}`,
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+            "user-agent": "Dahab-AI"
+          };
+          const repositoryResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}`, {
+            method: "GET", headers: tokenHeaders
+          });
+          const repository = await repositoryResponse.json();
+          if (!repositoryResponse.ok || repository.full_name?.toLowerCase() !== `${owner}/${repoName}`.toLowerCase()) {
+            return json({ error: "المستودع غير موجود أو غير مسموح لهذا التثبيت." }, 403, headers);
+          }
+          if (repository.permissions?.push === false) {
+            return json({ error: "لا يملك تثبيت GitHub صلاحية الكتابة إلى هذا المستودع." }, 403, headers);
+          }
+          const encodedBranch = branch.split("/").map(encodeURIComponent).join("/");
+          const refResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/${encodedBranch}`, {
+            method: "GET", headers: tokenHeaders
+          });
+          const refPayload = await refResponse.json();
+          const parentSha = refPayload?.object?.sha;
+          if (!refResponse.ok || typeof parentSha !== "string" || !/^[a-f0-9]{40}$/i.test(parentSha)) {
+            return json({ error: "تعذّر قراءة الفرع المحدد. تحقق من اسمه وصلاحية الوصول." }, 409, headers);
+          }
+          const baseCommitResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/commits/${parentSha}`, {
+            method: "GET", headers: tokenHeaders
+          });
+          const baseCommit = await baseCommitResponse.json();
+          if (!baseCommitResponse.ok || typeof baseCommit.tree?.sha !== "string") {
+            return json({ error: "تعذّر قراءة شجرة ملفات الفرع الحالي." }, 502, headers);
+          }
+          const treeResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/trees`, {
+            method: "POST",
+            headers: { ...tokenHeaders, "content-type": "application/json" },
+            body: JSON.stringify({
+              base_tree: baseCommit.tree.sha,
+              tree: validated.files.map((file) => ({
+                path: file.path,
+                mode: "100644",
+                type: "blob",
+                content: file.content
+              }))
+            })
+          });
+          const treePayload = await treeResponse.json();
+          if (!treeResponse.ok || typeof treePayload.sha !== "string") {
+            return json({ error: "رفض GitHub إنشاء شجرة ملفات المشروع." }, 502, headers);
+          }
+          const commitResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/commits`, {
+            method: "POST",
+            headers: { ...tokenHeaders, "content-type": "application/json" },
+            body: JSON.stringify({
+              message,
+              tree: treePayload.sha,
+              parents: [parentSha]
+            })
+          });
+          const commitPayload = await commitResponse.json();
+          if (!commitResponse.ok || typeof commitPayload.sha !== "string") {
+            return json({ error: "تعذّر إنشاء commit للمشروع في GitHub." }, 502, headers);
+          }
+          const updateResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/refs/heads/${encodedBranch}`, {
+            method: "PATCH",
+            headers: { ...tokenHeaders, "content-type": "application/json" },
+            body: JSON.stringify({ sha: commitPayload.sha, force: false })
+          });
+          const updatePayload = await updateResponse.json();
+          if (!updateResponse.ok || updatePayload.object?.sha !== commitPayload.sha) {
+            return json({ error: "تم إنشاء commit لكن GitHub لم يحدّث الفرع. لم يتم تجاوز حماية الفرع؛ راجع حالة المستودع قبل إعادة المحاولة." }, 409, headers);
+          }
+          return json({
+            saved: true,
+            executed: false,
+            repository: repository.full_name,
+            branch,
+            commitSha: commitPayload.sha,
+            commitUrl: commitPayload.html_url || "",
+            fileCount: validated.files.length,
+            totalBytes: validated.totalBytes,
+            note: "تم حفظ ملفات المشروع في commit على الفرع المحدد. لم يتم تشغيل الكود أو نشره."
+          }, 201, headers);
+        } catch {
+          return json({ error: "تعذّر حفظ المشروع في GitHub حالياً. لم يتم عرض أي رمز وصول للمتصفح." }, 502, headers);
         }
       }
 
