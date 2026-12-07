@@ -904,6 +904,21 @@ export default {
         ).bind(crypto.randomUUID(), "operation_planned", id, JSON.stringify({ kind: body.kind, provider: body.provider })).run();
         return json({ id, kind: body.kind, provider: body.provider, summary: body.summary.trim(), status, approval_required: approvalRequired, executed: false }, 201, headers);
       }
+      const cancelOperationMatch = url.pathname.match(/^\\/api\\/operations\\/([0-9a-f-]{36})$/i);
+      if (cancelOperationMatch && request.method === "DELETE") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const update = await env.DB.prepare(
+          "UPDATE owner_operations SET status = 'cancelled', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'awaiting_approval' AND approval_required = 1"
+        ).bind(cancelOperationMatch[1]).run();
+        if ((update.meta?.changes ?? 0) !== 1) {
+          return json({ error: "لا يمكن إلغاء هذه الخطة؛ ربما اعتُمدت أو أُلغيت مسبقاً." }, 409, headers);
+        }
+        await env.DB.prepare(
+          "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, 'operation_cancelled', 'operation', ?, '{}')"
+        ).bind(crypto.randomUUID(), cancelOperationMatch[1]).run();
+        return json({ id: cancelOperationMatch[1], status: "cancelled", executed: false }, 200, headers);
+      }
+
       if (operationMatch && request.method === "POST") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const operation = await env.DB.prepare(
