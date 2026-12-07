@@ -59,9 +59,15 @@ export default function App() {
   const [githubInstallations, setGithubInstallations] = useState([]);
   const [githubInstallationsLoading, setGithubInstallationsLoading] = useState(false);
   const [githubInstallationsNote, setGithubInstallationsNote] = useState('');
+  const [githubInstallationsPage, setGithubInstallationsPage] = useState(1);
+  const [githubInstallationsHasMore, setGithubInstallationsHasMore] = useState(false);
   const [githubRepositories, setGithubRepositories] = useState({});
+  const [githubRepositoriesPage, setGithubRepositoriesPage] = useState({});
+  const [githubRepositoriesHasMore, setGithubRepositoriesHasMore] = useState({});
   const [githubRepositoriesLoading, setGithubRepositoriesLoading] = useState('');
   const [githubBranches, setGithubBranches] = useState({});
+  const [githubBranchesPage, setGithubBranchesPage] = useState({});
+  const [githubBranchesHasMore, setGithubBranchesHasMore] = useState({});
   const [githubBranchesLoading, setGithubBranchesLoading] = useState('');
   const [githubCommitLoading, setGithubCommitLoading] = useState('');
   const [githubCommitNotice, setGithubCommitNotice] = useState('');
@@ -346,17 +352,21 @@ export default function App() {
     }
   }
 
-  async function checkGithubInstallations() {
+  async function checkGithubInstallations(page = 1) {
     setGithubInstallationsLoading(true);
     setGithubInstallationsNote('');
     setGithubAppError('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/github/installations`, {
+      const suffix = page > 1 ? `?page=${page}` : '';
+      const response = await fetch(`${API_BASE}/api/owner/github/installations${suffix}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر فحص تثبيتات GitHub App');
-      setGithubInstallations(Array.isArray(data.installations) ? data.installations : []);
+      const items = Array.isArray(data.installations) ? data.installations : [];
+      setGithubInstallations((current) => page === 1 ? items : [...current, ...items]);
+      setGithubInstallationsPage(page);
+      setGithubInstallationsHasMore(Boolean(data.hasMore));
       setGithubInstallationsNote(data.note || '');
     } catch (error) {
       setGithubAppError(error.message || 'تعذّر فحص تثبيتات GitHub App');
@@ -365,16 +375,23 @@ export default function App() {
     }
   }
 
-  async function loadGithubRepositories(installationId) {
+  async function loadGithubRepositories(installationId, page = 1) {
     setGithubRepositoriesLoading(String(installationId));
     setGithubAppError('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories`, {
+      const suffix = page > 1 ? `?page=${page}` : '';
+      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories${suffix}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر جلب مستودعات GitHub');
-      setGithubRepositories((current) => ({ ...current, [installationId]: data.repositories || [] }));
+      const items = Array.isArray(data.repositories) ? data.repositories : [];
+      setGithubRepositories((current) => ({
+        ...current,
+        [installationId]: page === 1 ? items : [...(current[installationId] || []), ...items]
+      }));
+      setGithubRepositoriesPage((current) => ({ ...current, [installationId]: page }));
+      setGithubRepositoriesHasMore((current) => ({ ...current, [installationId]: Boolean(data.hasMore) }));
     } catch (error) {
       setGithubAppError(error.message || 'تعذّر جلب مستودعات GitHub');
     } finally {
@@ -382,19 +399,23 @@ export default function App() {
     }
   }
 
-  async function loadGithubBranches(installationId, fullName) {
+  async function loadGithubBranches(installationId, fullName, page = 1) {
     const [owner, repository] = String(fullName || '').split('/');
     if (!owner || !repository) return;
     const key = `${installationId}:${fullName}`;
     setGithubBranchesLoading(key);
     setGithubAppError('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/branches`, {
+      const suffix = page > 1 ? `?page=${page}` : '';
+      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/branches${suffix}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر جلب فروع المستودع');
-      setGithubBranches((current) => ({ ...current, [key]: data.branches || [] }));
+      const items = Array.isArray(data.branches) ? data.branches : [];
+      setGithubBranches((current) => ({ ...current, [key]: page === 1 ? items : [...(current[key] || []), ...items] }));
+      setGithubBranchesPage((current) => ({ ...current, [key]: page }));
+      setGithubBranchesHasMore((current) => ({ ...current, [key]: Boolean(data.hasMore) }));
     } catch (error) {
       setGithubAppError(error.message || 'تعذّر جلب فروع المستودع');
     } finally {
@@ -858,6 +879,7 @@ export default function App() {
                   <article className="project-card" key={installation.id}>
                     <div><h3>{installation.account.login}</h3><small>{installation.targetType} · المستودعات: {installation.repositorySelection}</small><small>صلاحية المحتوى: {installation.permissions?.contents || 'غير متاحة'} · Pull requests: {installation.permissions?.pullRequests || 'غير متاحة'}</small>
                       {!installation.suspended && <button type="button" className="operation-approve" onClick={() => loadGithubRepositories(installation.id)} disabled={githubRepositoriesLoading === String(installation.id)}>{githubRepositoriesLoading === String(installation.id) ? 'جارٍ جلب المستودعات...' : 'عرض المستودعات المسموح بها'}</button>}
+                      {githubRepositoriesHasMore[installation.id] && <button type="button" className="operation-approve" onClick={() => loadGithubRepositories(installation.id, (githubRepositoriesPage[installation.id] || 1) + 1)} disabled={githubRepositoriesLoading === String(installation.id)}>{githubRepositoriesLoading === String(installation.id) ? 'جارٍ تحميل المزيد...' : 'عرض المزيد من المستودعات'}</button>}
                       {githubRepositories[installation.id]?.map((repository) => {
                         const branchKey = `${installation.id}:${repository.fullName}`;
                         return <div className="github-repository-row" key={repository.id}>
@@ -878,12 +900,14 @@ export default function App() {
                               )}
                             </div>
                           ))}
+                          {githubBranchesHasMore[branchKey] && <button type="button" className="operation-approve" onClick={() => loadGithubBranches(installation.id, repository.fullName, (githubBranchesPage[branchKey] || 1) + 1)} disabled={githubBranchesLoading === branchKey}>{githubBranchesLoading === branchKey ? 'جارٍ تحميل المزيد...' : 'عرض المزيد من الفروع'}</button>}
                         </div>;
                       })}
                     </div>
                     <span className="work-state">{installation.suspended ? 'موقوف' : 'مثبّت'}</span>
                   </article>
                 ))}</div>}
+                {githubInstallationsHasMore && <button type="button" className="operation-approve" onClick={() => checkGithubInstallations(githubInstallationsPage + 1)} disabled={githubInstallationsLoading}>{githubInstallationsLoading ? 'جارٍ تحميل المزيد...' : 'عرض المزيد من التثبيتات'}</button>}
 
               </section>
 
