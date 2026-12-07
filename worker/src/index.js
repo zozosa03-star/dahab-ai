@@ -445,6 +445,9 @@ export default {
               name: typeof payload.name === "string" ? payload.name : "",
               slug: typeof payload.slug === "string" ? payload.slug : "",
               url: typeof payload.html_url === "string" ? payload.html_url : "",
+              installUrl: typeof payload.slug === "string" && /^[a-z0-9-]{1,100}$/i.test(payload.slug)
+                ? `https://github.com/apps/${payload.slug}/installations/new`
+                : "",
               permissions: payload.permissions && typeof payload.permissions === "object" ? payload.permissions : {}
             },
             note: "تم التحقق من هوية التطبيق فقط. لم يتم التحقق من تثبيت GitHub App على حسابك بعد."
