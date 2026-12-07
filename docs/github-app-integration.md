@@ -29,7 +29,7 @@ The GitHub App ID, client ID/secret (if using the user authorization flow), priv
 
 The Worker now exposes an owner-authenticated `GET /api/owner/github/app` endpoint when `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are configured as server-side secrets. It creates a short-lived RS256 App JWT inside the Worker and calls GitHub's `GET /app` endpoint. The private key and JWT are never returned to the browser.
 
-The owner dashboard includes a button to run this verification and displays only the App identity and granted permission metadata. A successful response means only that the App credentials identify a valid GitHub App. It explicitly reports `installationConnected: false` and `executionReady: false`; it does not verify an account installation, list repositories, mint installation tokens, or save project files.
+The owner dashboard includes buttons to verify the App and list its installations. `GET /api/owner/github/installations` returns installation/account metadata and permission scopes, without returning credentials. For a selected installation, `GET /api/owner/github/installations/:id/repositories` first verifies that the installation belongs to this App and is not suspended, then mints a short-lived installation token inside the Worker and uses it to list accessible repositories. The token is never returned or persisted. The UI displays repository names, default branches and whether Contents write permission is granted. This is repository discovery only: it does not yet save project files or make commits, and `executionReady` remains false.
 
 ## Project save flow
 
@@ -56,4 +56,4 @@ No repository should be made public, no new repository created, and no deploymen
 
 ## Honest implementation status
 
-This document is an implementation contract, not a live connection. The current repository does not yet contain a Dahab AI GitHub App callback, installation-token exchange, encrypted credential persistence, repository picker, or project commit adapter. The GitHub connector used by ChatGPT to edit this repository is separate from Dahab AI's own runtime and cannot be treated as an in-app connection. Do not show GitHub as connected or project publishing as available until the complete flow is implemented and tested against a real test repository.
+This document is an implementation contract, not a live connection. The current repository does not yet contain a Dahab AI GitHub App callback, installation-to-owner binding persisted across sessions, encrypted credential persistence, full repository picker/branch selection, project bundle upload, Git tree/commit adapter, or read-back verification. The GitHub connector used by ChatGPT to edit this repository is separate from Dahab AI's own runtime and cannot be treated as an in-app connection. Do not show GitHub as connected or project publishing as available until the complete flow is implemented and tested against a real test repository.
