@@ -533,6 +533,91 @@ export default {
         }
       }
 
+      // List branches only for a repository visible to the selected installation.
+      const githubBranchPath = url.pathname.split("/");
+      if (githubBranchPath.length === 10 && githubBranchPath[1] === "api" &&
+          githubBranchPath[2] === "owner" && githubBranchPath[3] === "github" &&
+          githubBranchPath[4] === "installations" && githubBranchPath[6] === "repositories" &&
+          githubBranchPath[9] === "branches" && request.method === "GET") {
+        if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
+          return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
+        }
+        const installationId = Number(githubBranchPath[5]);
+        const owner = githubBranchPath[7];
+        const repoName = githubBranchPath[8];
+        if (!Number.isSafeInteger(installationId) || installationId <= 0 ||
+            !/^[A-Za-z0-9_.-]{1,100}$/.test(owner) || !/^[A-Za-z0-9_.-]{1,100}$/.test(repoName)) {
+          return json({ error: "بيانات المستودع أو التثبيت غير صالحة." }, 400, headers);
+        }
+        try {
+          const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
+          const apiFetch = env.GITHUB_FETCH || fetch;
+          const appHeaders = {
+            authorization: `Bearer ${jwt}`,
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+            "user-agent": "Dahab-AI"
+          };
+          const installationResponse = await apiFetch("https://api.github.com/app/installations?per_page=100", {
+            method: "GET", headers: appHeaders
+          });
+          const installations = await installationResponse.json();
+          const installation = Array.isArray(installations)
+            ? installations.find((item) => Number(item.id) === installationId && !item.suspended_at)
+            : null;
+          if (!installationResponse.ok || !installation) {
+            return json({ error: "التثبيت غير متاح لهذا التطبيق أو أنه موقوف." }, 403, headers);
+          }
+          const tokenResponse = await apiFetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
+            method: "POST", headers: appHeaders
+          });
+          const tokenPayload = await tokenResponse.json();
+          if (!tokenResponse.ok || typeof tokenPayload.token !== "string" || !tokenPayload.token) {
+            return json({ error: "تعذّر إصدار رمز وصول مؤقت للتثبيت." }, 502, headers);
+          }
+          const repoResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}`, {
+            method: "GET",
+            headers: {
+              authorization: `Bearer ${tokenPayload.token}`,
+              accept: "application/vnd.github+json",
+              "x-github-api-version": "2022-11-28",
+              "user-agent": "Dahab-AI"
+            }
+          });
+          const repoPayload = await repoResponse.json();
+          if (!repoResponse.ok || repoPayload.full_name?.toLowerCase() !== `${owner}/${repoName}`.toLowerCase()) {
+            return json({ error: "المستودع غير موجود أو غير مسموح لهذا التثبيت." }, 403, headers);
+          }
+          const branchesResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/branches?per_page=100`, {
+            method: "GET",
+            headers: {
+              authorization: `Bearer ${tokenPayload.token}`,
+              accept: "application/vnd.github+json",
+              "x-github-api-version": "2022-11-28",
+              "user-agent": "Dahab-AI"
+            }
+          });
+          const branchesPayload = await branchesResponse.json();
+          if (!branchesResponse.ok || !Array.isArray(branchesPayload)) {
+            return json({ error: "تعذّر قراءة فروع المستودع." }, 502, headers);
+          }
+          return json({
+            installationId,
+            repository: repoPayload.full_name,
+            branches: branchesPayload.map((item) => ({
+              name: item.name,
+              commitSha: item.commit?.sha || "",
+              protected: Boolean(item.protected)
+            })).filter((item) => item.name && item.commitSha),
+            hasMore: /rel="next"/.test(branchesResponse.headers.get("link") || ""),
+            executionReady: false,
+            note: "تم جلب الفروع للمعاينة فقط؛ لم يتم تعديل أي فرع أو ملف."
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر جلب فروع المستودع حالياً." }, 502, headers);
+        }
+      }
+
       // Provider status is metadata-only: credentials are never stored in D1 or returned to the browser.
       if (url.pathname === "/api/owner/connections" && request.method === "GET") {
         const providers = [
