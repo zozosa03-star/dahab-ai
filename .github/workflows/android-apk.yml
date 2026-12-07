@@ -149,11 +149,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dahab-apk"
           if [[ "$FRAMEWORK" == "flutter" ]]; then
-            find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \\;
+            find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
           elif [[ "$FRAMEWORK" == "capacitor" ]]; then
-            find android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \\;
+            find android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
           else
-            find "$PROJECT_PATH" -type f -path "*/build/outputs/apk/*" -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \\;
+            find "$PROJECT_PATH" -type f -path "*/build/outputs/apk/*" -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
           fi
           if ! compgen -G "$RUNNER_TEMP/dahab-apk/*.apk" > /dev/null; then
             echo "Build finished but no APK artifact was found."
