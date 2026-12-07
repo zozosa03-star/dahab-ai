@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { webcrypto, generateKeyPairSync } from 'node:crypto';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -898,4 +898,97 @@ test('code workspace jobs reject invalid requests and require owner authenticati
     method: 'POST', token, body: { prompt: ' ' }
   }), env);
   assert.equal(invalid.status, 400);
+});
+
+
+test('owner can save validated project files to an authorized GitHub installation branch', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  env.GITHUB_APP_ID = '12345';
+  env.GITHUB_APP_PRIVATE_KEY = privateKey;
+  const parentSha = 'a'.repeat(40);
+  const treeSha = 'b'.repeat(40);
+  const newTreeSha = 'c'.repeat(40);
+  const commitSha = 'd'.repeat(40);
+  const calls = [];
+  env.GITHUB_FETCH = async (url, init = {}) => {
+    calls.push({ url, method: init.method || 'GET', body: init.body, authorization: new Headers(init.headers).get('authorization') });
+    if (url.endsWith('/app/installations?per_page=100')) {
+      return Response.json([{ id: 7, permissions: { contents: 'write' }, account: { login: 'acme' } }]);
+    }
+    if (url.endsWith('/app/installations/7/access_tokens')) return Response.json({ token: 'temporary-installation-token' });
+    if (url.endsWith('/repos/acme/demo')) return Response.json({ full_name: 'acme/demo', permissions: { push: true } });
+    if (url.endsWith('/git/ref/heads/main')) return Response.json({ object: { sha: parentSha } });
+    if (url.endsWith('/git/commits/' + parentSha)) return Response.json({ tree: { sha: treeSha } });
+    if (url.endsWith('/git/trees')) return Response.json({ sha: newTreeSha });
+    if (url.endsWith('/git/commits')) return Response.json({ sha: commitSha, html_url: 'https://github.com/acme/demo/commit/' + commitSha });
+    if (url.endsWith('/git/refs/heads/main')) return Response.json({ object: { sha: commitSha } });
+    throw new Error('Unexpected GitHub request: ' + url);
+  };
+
+  const response = await worker.fetch(request('/api/owner/github/installations/7/repositories/acme/demo/commits', {
+    method: 'POST',
+    token,
+    body: {
+      branch: 'main',
+      message: 'Save Dahab AI project',
+      confirmation: 'COMMIT_PROJECT_FILES',
+      files: [{ path: 'src/main.js', content: 'console.log("Dahab AI");' }]
+    }
+  }), env);
+
+  assert.equal(response.status, 201);
+  const data = await response.json();
+  assert.equal(data.saved, true);
+  assert.equal(data.executed, false);
+  assert.equal(data.commitSha, commitSha);
+  assert.equal(data.fileCount, 1);
+  assert.equal(JSON.stringify(data).includes('temporary-installation-token'), false);
+  const treeCall = calls.find((call) => call.url.endsWith('/git/trees'));
+  assert.deepEqual(JSON.parse(treeCall.body).tree, [{
+    path: 'src/main.js',
+    mode: '100644',
+    type: 'blob',
+    content: 'console.log("Dahab AI");'
+  }]);
+  const refUpdate = calls.find((call) => call.method === 'PATCH');
+  assert.equal(JSON.parse(refUpdate.body).force, false);
+  assert.equal(refUpdate.authorization, 'Bearer temporary-installation-token');
+});
+
+test('GitHub project commit rejects unsafe paths and missing explicit confirmation before contacting GitHub', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.GITHUB_APP_ID = '12345';
+  env.GITHUB_APP_PRIVATE_KEY = 'not-used-for-invalid-input';
+  let calls = 0;
+  env.GITHUB_FETCH = async () => { calls += 1; throw new Error('should not contact GitHub'); };
+
+  const unsafe = await worker.fetch(request('/api/owner/github/installations/7/repositories/acme/demo/commits', {
+    method: 'POST', token,
+    body: {
+      branch: 'main',
+      message: 'Save files',
+      confirmation: 'COMMIT_PROJECT_FILES',
+      files: [{ path: '../private.txt', content: 'x' }]
+    }
+  }), env);
+  assert.equal(unsafe.status, 400);
+
+  const unconfirmed = await worker.fetch(request('/api/owner/github/installations/7/repositories/acme/demo/commits', {
+    method: 'POST', token,
+    body: {
+      branch: 'main',
+      message: 'Save files',
+      confirmation: 'no',
+      files: [{ path: 'safe.txt', content: 'x' }]
+    }
+  }), env);
+  assert.equal(unconfirmed.status, 400);
+  assert.equal(calls, 0);
 });
