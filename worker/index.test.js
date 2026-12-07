@@ -151,6 +151,64 @@ test('protected endpoints reject missing or invalid sessions', async () => {
 
 
 
+test('GitHub App identity can be verified server-side without exposing its private key', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const unauthorized = await worker.fetch(request('/api/owner/github/app'), env);
+  assert.equal(unauthorized.status, 401);
+
+  const missing = await worker.fetch(request('/api/owner/github/app', { token }), env);
+  assert.equal(missing.status, 503);
+
+  const pair = await webcrypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: Uint8Array.from([1, 0, 1]),
+    hash: 'SHA-256'
+  }, true, ['sign', 'verify']);
+  const der = new Uint8Array(await webcrypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const base64 = Buffer.from(der).toString('base64');
+  const wrapped = base64.match(/.{1,64}/g).join('\n');
+  const privateKey = '-----BEGIN PRIVATE KEY-----\n' + wrapped + '\n-----END PRIVATE KEY-----';
+
+  env.GITHUB_APP_ID = '123456';
+  env.GITHUB_APP_PRIVATE_KEY = privateKey;
+  env.GITHUB_FETCH = async (url, init) => {
+    assert.equal(url, 'https://api.github.com/app');
+    assert.equal(init.method, 'GET');
+    assert.match(init.headers.authorization, /^Bearer [A-Za-z0-9_.-]+$/);
+    assert.equal(init.headers['x-github-api-version'], '2022-11-28');
+    const jwt = init.headers.authorization.slice(7).split('.');
+    assert.equal(jwt.length, 3);
+    const claims = JSON.parse(Buffer.from(jwt[1], 'base64url').toString('utf8'));
+    assert.equal(claims.iss, '123456');
+    return new Response(JSON.stringify({
+      id: 123456,
+      name: 'Dahab AI Test App',
+      slug: 'dahab-ai-test',
+      html_url: 'https://github.com/apps/dahab-ai-test',
+      permissions: { contents: 'write', metadata: 'read' }
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  const response = await worker.fetch(request('/api/owner/github/app', { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.appVerified, true);
+  assert.equal(data.installationConnected, false);
+  assert.equal(data.executionReady, false);
+  assert.equal(data.app.slug, 'dahab-ai-test');
+  assert.equal(JSON.stringify(data).includes(privateKey), false);
+
+  env.GITHUB_FETCH = async () => new Response(JSON.stringify({ message: 'Bad credentials' }), {
+    status: 401,
+    headers: { 'content-type': 'application/json' }
+  });
+  const rejected = await worker.fetch(request('/api/owner/github/app', { token }), env);
+  assert.equal(rejected.status, 502);
+  assert.equal((await rejected.text()).includes(privateKey), false);
+});
+
 test('Cloudflare adapter lists zones read-only and never exposes the token', async () => {
   const env = makeEnv();
   const token = await login(env);
