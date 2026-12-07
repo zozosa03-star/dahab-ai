@@ -402,6 +402,58 @@ export default {
         }
       }
 
+      // List installations for the configured GitHub App. This is metadata-only and does not mint installation tokens.
+      if (url.pathname === "/api/owner/github/installations" && request.method === "GET") {
+        if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
+          return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
+        }
+        try {
+          const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
+          const apiFetch = env.GITHUB_FETCH || fetch;
+          const response = await apiFetch("https://api.github.com/app/installations?per_page=100", {
+            method: "GET",
+            headers: {
+              authorization: `Bearer ${jwt}`,
+              accept: "application/vnd.github+json",
+              "x-github-api-version": "2022-11-28",
+              "user-agent": "Dahab-AI"
+            }
+          });
+          const payload = await response.json();
+          if (!response.ok || !Array.isArray(payload)) {
+            return json({ error: "تعذّر جلب تثبيتات GitHub App. تحقق من إعداد التطبيق وصلاحياته." }, 502, headers);
+          }
+          const installations = payload.map((item) => ({
+            id: item.id,
+            account: {
+              login: typeof item.account?.login === "string" ? item.account.login : "",
+              type: typeof item.account?.type === "string" ? item.account.type : ""
+            },
+            targetType: typeof item.target_type === "string" ? item.target_type : "",
+            repositorySelection: typeof item.repository_selection === "string" ? item.repository_selection : "",
+            permissions: item.permissions && typeof item.permissions === "object" ? {
+              contents: item.permissions.contents || "none",
+              metadata: item.permissions.metadata || "none",
+              pullRequests: item.permissions.pull_requests || "none"
+            } : {},
+            suspended: Boolean(item.suspended_at)
+          })).filter((item) => Number.isInteger(item.id) && item.account.login);
+          const link = response.headers.get("link") || "";
+          return json({
+            appVerified: true,
+            installationConnected: installations.length > 0,
+            executionReady: false,
+            hasMore: /rel="next"/.test(link),
+            installations,
+            note: installations.length
+              ? "تم العثور على تثبيتات GitHub App. لم يتم إصدار رموز تثبيت أو تفعيل رفع المشاريع بعد."
+              : "التطبيق موثّق، لكن لا توجد تثبيتات ظاهرة له على الحسابات المتاحة."
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر التحقق من تثبيتات GitHub App حالياً." }, 502, headers);
+        }
+      }
+
       // Provider status is metadata-only: credentials are never stored in D1 or returned to the browser.
       if (url.pathname === "/api/owner/connections" && request.method === "GET") {
         const providers = [
