@@ -27,7 +27,7 @@ function base64UrlDecode(value) {
 function githubPage(url) {
   const raw = url.searchParams.get("page");
   if (raw === null) return 1;
-  if (!/^[1-9]\\d{0,3}$/.test(raw) || Number(raw) > 1000) return 0;
+  if (!/^[1-9]\d{0,3}$/.test(raw) || Number(raw) > 1000) return 0;
   return Number(raw);
 }
 
