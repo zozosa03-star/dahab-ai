@@ -44,7 +44,7 @@ function downloadJson(filename, data) {
   URL.revokeObjectURL(url);
 }
 
-export default function BrowserWorkspace({ generatedCode = '', generatedFiles = [] }) {
+export default function BrowserWorkspace({ generatedCode = '', generatedFiles = [], onProjectBundle }) {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
   const importInput = useRef(null);
@@ -318,6 +318,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
         }
       }
       const bundle = { format: 'dahab-ai-project', version: 2, exportedAt: new Date().toISOString(), files, assets };
+      onProjectBundle?.({ files, assets });
       if (new Blob([JSON.stringify(bundle, null, 2)]).size > MAX_BUNDLE_BYTES) throw new Error('حزمة التصدير المشفّرة تتجاوز 24 ميغابايت.');
       downloadJson('dahab-ai-project.dahab-project.json', bundle);
       setFileNotice('تم تجهيز حزمة تضم ' + files.length + ' ملفاً نصياً و' + assets.length + ' أصلاً ثنائياً.');
