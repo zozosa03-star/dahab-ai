@@ -24,6 +24,38 @@ function base64UrlDecode(value) {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
+async function createGitHubAppJwt(appId, privateKeyPem) {
+  const pem = privateKeyPem.replace(/\\n/g, "\n").trim();
+  const encoded = pem
+    .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  if (!encoded || !/^\d{1,20}$/.test(String(appId))) {
+    throw new Error("GitHub App credentials are invalid");
+  }
+  const binary = atob(encoded);
+  const keyBytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    keyBytes,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
+    iat: now - 60,
+    exp: now + 540,
+    iss: String(appId)
+  })));
+  const unsigned = header + "." + payload;
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(unsigned)
+  ));
+  return unsigned + "." + base64UrlEncode(signature);
+}
+
 function constantTimeEqual(a, b) {
   const left = new TextEncoder().encode(a);
   const right = new TextEncoder().encode(b);
@@ -328,6 +360,45 @@ export default {
           }, 200, headers);
         } catch {
           return json({ error: "تعذّر الاتصال بخدمة Cloudflare حالياً." }, 502, headers);
+        }
+      }
+
+      // Verify the configured GitHub App with a short-lived server-side JWT. This does not imply an installation.
+      if (url.pathname === "/api/owner/github/app" && request.method === "GET") {
+        if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
+          return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
+        }
+        try {
+          const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
+          const apiFetch = env.GITHUB_FETCH || fetch;
+          const response = await apiFetch("https://api.github.com/app", {
+            method: "GET",
+            headers: {
+              authorization: `Bearer ${jwt}`,
+              accept: "application/vnd.github+json",
+              "x-github-api-version": "2022-11-28",
+              "user-agent": "Dahab-AI"
+            }
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload?.id || String(payload.id) !== String(env.GITHUB_APP_ID)) {
+            return json({ error: "تعذّر التحقق من GitHub App. راجع App ID والمفتاح الخاص وإعداد التطبيق." }, 502, headers);
+          }
+          return json({
+            appVerified: true,
+            installationConnected: false,
+            executionReady: false,
+            app: {
+              id: payload.id,
+              name: typeof payload.name === "string" ? payload.name : "",
+              slug: typeof payload.slug === "string" ? payload.slug : "",
+              url: typeof payload.html_url === "string" ? payload.html_url : "",
+              permissions: payload.permissions && typeof payload.permissions === "object" ? payload.permissions : {}
+            },
+            note: "تم التحقق من هوية التطبيق فقط. لم يتم التحقق من تثبيت GitHub App على حسابك بعد."
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر التحقق من إعداد GitHub App. تأكد من أن المفتاح الخاص بصيغة PEM صحيحة." }, 502, headers);
         }
       }
 
