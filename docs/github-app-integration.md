@@ -25,6 +25,12 @@ Installation flow:
 
 The GitHub App ID, client ID/secret (if using the user authorization flow), private key, callback URL and webhook secret are server-side configuration only. Never place them in React, D1 plaintext, prompts, logs, or chat. Never ask the owner to paste credentials into this conversation.
 
+## Implemented read-only verification step
+
+The Worker now exposes an owner-authenticated `GET /api/owner/github/app` endpoint when `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are configured as server-side secrets. It creates a short-lived RS256 App JWT inside the Worker and calls GitHub's `GET /app` endpoint. The private key and JWT are never returned to the browser.
+
+The owner dashboard includes a button to run this verification and displays only the App identity and granted permission metadata. A successful response means only that the App credentials identify a valid GitHub App. It explicitly reports `installationConnected: false` and `executionReady: false`; it does not verify an account installation, list repositories, mint installation tokens, or save project files.
+
 ## Project save flow
 
 1. BrowserPod exports its validated v2 project bundle (text files plus bounded binary assets).
