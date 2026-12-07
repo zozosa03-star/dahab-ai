@@ -413,7 +413,7 @@ export default function App() {
     const [owner, repository] = String(fullName || '').split('/');
     if (!owner || !repository || !branch) return;
     const confirmation = window.prompt(
-      `سيتم حفظ ${generatedFiles.length} ملفاً في ${fullName} على الفرع ${branch}. لن يتم النشر أو تشغيل الكود. اكتب COMMIT_PROJECT_FILES للتأكيد:`
+      `سيتم حفظ ${bundleFiles.length} ملفاً في ${fullName} على الفرع ${branch}. لن يتم النشر أو تشغيل الكود. اكتب COMMIT_PROJECT_FILES للتأكيد:`
     );
     if (confirmation !== 'COMMIT_PROJECT_FILES') {
       setGithubCommitNotice('تم إلغاء الحفظ؛ لم يُرسل أي commit.');
