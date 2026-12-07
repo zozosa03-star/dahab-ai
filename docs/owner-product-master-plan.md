@@ -143,7 +143,7 @@
 
 ### غير مكتمل أو غير موصول بعد
 - مزامنة BrowserPod إلى GitHub تلقائياً وتفعيل البناء بضغطة واحدة.
-- GitHub OAuth داخل تطبيق دهب AI نفسه.
+- GitHub OAuth داخل تطبيق دهب AI نفسه، وتبادل Installation Token وحفظ commits من BrowserPod (مواصفة التنفيذ: [GitHub App integration](github-app-integration.md)).
 - عامل التنفيذ المعزول وتشغيل أوامر المشاريع على خادم.
 - Android SDK/Gradle داخل BrowserPod.
 - نشر Cloudflare وD1 migrations عن بعد من داخل التطبيق.
