@@ -454,6 +454,82 @@ export default {
         }
       }
 
+      // List repositories for one installation. The installation is verified against this App before minting a short-lived token.
+      const installationReposMatch = url.pathname.match(/^\\/api\\/owner\\/github\\/installations\\/(\\d+)\\/repositories$/);
+      if (installationReposMatch && request.method === "GET") {
+        if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
+          return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
+        }
+        const installationId = Number(installationReposMatch[1]);
+        if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+          return json({ error: "رقم تثبيت GitHub غير صالح." }, 400, headers);
+        }
+        try {
+          const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
+          const apiFetch = env.GITHUB_FETCH || fetch;
+          const appHeaders = {
+            authorization: `Bearer ${jwt}`,
+            accept: "application/vnd.github+json",
+            "x-github-api-version": "2022-11-28",
+            "user-agent": "Dahab-AI"
+          };
+          const installationsResponse = await apiFetch("https://api.github.com/app/installations?per_page=100", {
+            method: "GET",
+            headers: appHeaders
+          });
+          const installations = await installationsResponse.json();
+          if (!installationsResponse.ok || !Array.isArray(installations)) {
+            return json({ error: "تعذّر التحقق من تثبيت GitHub." }, 502, headers);
+          }
+          const installation = installations.find((item) => Number(item.id) === installationId && !item.suspended_at);
+          if (!installation) {
+            return json({ error: "هذا التثبيت غير متاح لهذا التطبيق أو أنه موقوف." }, 403, headers);
+          }
+          const tokenResponse = await apiFetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
+            method: "POST",
+            headers: appHeaders
+          });
+          const tokenPayload = await tokenResponse.json();
+          if (!tokenResponse.ok || typeof tokenPayload.token !== "string" || !tokenPayload.token) {
+            return json({ error: "تعذّر إصدار رمز وصول مؤقت للتثبيت. تحقق من صلاحيات GitHub App." }, 502, headers);
+          }
+          const repositoriesResponse = await apiFetch("https://api.github.com/installation/repositories?per_page=100", {
+            method: "GET",
+            headers: {
+              authorization: `Bearer ${tokenPayload.token}`,
+              accept: "application/vnd.github+json",
+              "x-github-api-version": "2022-11-28",
+              "user-agent": "Dahab-AI"
+            }
+          });
+          const repositoriesPayload = await repositoriesResponse.json();
+          if (!repositoriesResponse.ok || !Array.isArray(repositoriesPayload.repositories)) {
+            return json({ error: "تعذّر قراءة المستودعات المسموح بها لهذا التثبيت." }, 502, headers);
+          }
+          const repositories = repositoriesPayload.repositories.map((item) => ({
+            id: item.id,
+            name: typeof item.name === "string" ? item.name : "",
+            fullName: typeof item.full_name === "string" ? item.full_name : "",
+            private: Boolean(item.private),
+            defaultBranch: typeof item.default_branch === "string" ? item.default_branch : "",
+            permissions: item.permissions && typeof item.permissions === "object" ? {
+              contents: item.permissions.contents === true,
+              pullRequests: item.permissions.pull_requests === true
+            } : {}
+          })).filter((item) => Number.isSafeInteger(item.id) && item.fullName && item.defaultBranch);
+          return json({
+            installationId,
+            account: typeof installation.account?.login === "string" ? installation.account.login : "",
+            repositories,
+            hasMore: /rel="next"/.test(repositoriesResponse.headers.get("link") || ""),
+            executionReady: false,
+            note: "تم جلب المستودعات المسموح بها. رمز التثبيت مؤقت وخاص بالخادم، ولم يتم حفظ أو تعديل أي ملف."
+          }, 200, headers);
+        } catch {
+          return json({ error: "تعذّر جلب مستودعات GitHub حالياً." }, 502, headers);
+        }
+      }
+
       // Provider status is metadata-only: credentials are never stored in D1 or returned to the browser.
       if (url.pathname === "/api/owner/connections" && request.method === "GET") {
         const providers = [
