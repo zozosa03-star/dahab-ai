@@ -1009,7 +1009,7 @@ test('GitHub project commit uploads validated binary assets as Git blobs and lin
   const blobSha = 'c'.repeat(40);
   const newTreeSha = 'd'.repeat(40);
   const commitSha = 'e'.repeat(40);
-  const binaryBase64 = 'AAECAwQ=';
+  const binaryBase64 = 'AAECAw==';
   const calls = [];
   env.GITHUB_FETCH = async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body });
@@ -1062,7 +1062,7 @@ test('GitHub project commit rejects invalid base64 and binary size mismatches be
 
   for (const asset of [
     { path: 'public/logo.png', content: '%%%bad%%%', encoding: 'base64', bytes: 4 },
-    { path: 'public/logo.png', content: 'AAECAwQ=', encoding: 'base64', bytes: 5 }
+    { path: 'public/logo.png', content: 'AAECAwQ=', encoding: 'base64', bytes: 4 }
   ]) {
     const response = await worker.fetch(request('/api/owner/github/installations/7/repositories/acme/demo/commits', {
       method: 'POST', token,
