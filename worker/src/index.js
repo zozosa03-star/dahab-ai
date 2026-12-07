@@ -147,7 +147,7 @@ function validGitHubProjectFiles(input) {
     const path = file.path.trim();
     const parts = path.split("/");
     if (!path || path.length > 240 || path.startsWith("/") || path.includes("\\") ||
-        path.includes(String.fromCharCode(0)) ||
+    if (!path || path.length > 240 || path.startsWith("/") || path.includes("\\") ||
         parts.some((part) => !part || part === "." || part === ".." || !/^[a-zA-Z0-9._@+-]+$/.test(part)) ||
         seen.has(path)) {
       return { error: "المشروع يحتوي مسار ملف غير آمن أو مكرراً." };
@@ -648,7 +648,7 @@ export default {
       }
 
       // Commit validated text project files to an existing branch after a separate owner confirmation.
-      const githubCommitMatch = url.pathname.match(/^\\/api\\/owner\\/github\\/installations\\/(\\d+)\\/repositories\\/([A-Za-z0-9_.-]+)\\/([A-Za-z0-9_.-]+)\\/commits$/);
+      const githubCommitMatch = url.pathname.match(/^\/api\/owner\/github\/installations\/(\d+)\/repositories\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/commits$/);
       if (githubCommitMatch && request.method === "POST") {
         if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
           return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
@@ -663,7 +663,7 @@ export default {
         const branch = typeof body?.branch === "string" ? body.branch.trim() : "";
         const message = typeof body?.message === "string" ? body.message.trim() : "";
         if (!Number.isSafeInteger(installationId) || installationId <= 0 ||
-            !/^(?!\\/)(?!.*\\.\\.)(?!.*\\/\\/)[A-Za-z0-9._/-]{1,200}$/.test(branch) ||
+            !/^(?!\/)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]{1,200}$/.test(branch) ||
             branch.endsWith("/") || branch.endsWith(".") || branch.includes("@{") ||
             typeof body?.confirmation !== "string" || body.confirmation !== "COMMIT_PROJECT_FILES" ||
             !message || message.length > 200) {
