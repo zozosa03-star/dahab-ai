@@ -69,7 +69,19 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       try {
         const raw = await file.read(256 * 1024);
         const parsed = JSON.parse(raw || '{"version":1,"files":[]}');
-        if (parsed.version !== 1 || !Array.isArray(parsed.files)) throw new Error('ملف فهرس المشروع غير صالح.');
+        if (parsed.version !== 1 || !Array.isArray(parsed.files) || parsed.files.length > MAX_FILES) throw new Error('ملف فهرس المشروع غير صالح أو يتجاوز 250 ملفاً.');
+        const seen = new Set();
+        for (const item of parsed.files) {
+          if (!item || !safeProjectPath(item.path) || seen.has(item.path) ||
+              !['utf-8', 'binary'].includes(item.mode) ||
+              (item.mode === 'binary' && (!Number.isInteger(item.bytes) || item.bytes < 1 || item.bytes > MAX_ASSET_BYTES)) ||
+              (item.mode === 'utf-8' && item.bytes !== undefined && (!Number.isInteger(item.bytes) || item.bytes < 0 || item.bytes > MAX_FILE_BYTES))) {
+            throw new Error('يحتوي فهرس المشروع على مسار مكرر أو بيانات ملف غير صالحة.');
+          }
+          seen.add(item.path);
+        }
+        const binaryTotal = parsed.files.filter(item => item.mode === 'binary').reduce((sum, item) => sum + item.bytes, 0);
+        if (binaryTotal > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية المسجلة تتجاوز 8 ميغابايت.');
         return parsed.files;
       } finally { await file.close(); }
     } catch (cause) {
@@ -264,6 +276,11 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
         return { path: item.path, content: item.content, bytes };
       });
       const existing = await readManifest(pod);
+      const overwrittenPaths = prepared.filter(item => existing.some(current => current.path === item.path)).map(item => item.path);
+      if (overwrittenPaths.length && !window.confirm(`ستستبدل الملفات المولّدة ${overwrittenPaths.length} ملفاً موجوداً في مساحة المشروع. هل تريد المتابعة؟`)) {
+        setFileNotice('تم إلغاء الحفظ؛ لم تُستبدل الملفات الموجودة.');
+        return;
+      }
       const mergedPaths = new Set([...existing.map(item => item.path), ...prepared.map(item => item.path)]);
       if (mergedPaths.size > MAX_FILES) throw new Error('عدد ملفات مساحة المشروع سيتجاوز 250 ملفاً.');
       for (const item of prepared) {
