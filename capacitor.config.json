@@ -1,0 +1,8 @@
+{
+  "appId": "com.zozosa03.dahabai",
+  "appName": "دهب AI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
