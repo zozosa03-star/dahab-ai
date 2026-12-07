@@ -762,12 +762,58 @@ export default function App() {
   }
 
   function logout() {
+    // Stop browser media APIs before clearing the owner session and private workspace state.
+    stopVoiceSession();
     sessionStorage.removeItem('dahab_owner_session');
     setToken('');
     setPassword('');
+    setLoginError('');
     setProjects([]);
+    setProjectsError('');
+    setProjectNotice('');
     setChatMessages([]);
     setChatError('');
+    setPrompt('');
+    setCodePrompt('');
+    setCodeResult('');
+    setGeneratedFiles([]);
+    setCodeError('');
+    setCodeActivity([]);
+    setAds([]);
+    setAdsError('');
+    setAdTitle('');
+    setAdContent('');
+    setAdTargetUrl('');
+    setAdNotice('');
+    setConnections([]);
+    setConnectionsError('');
+    setGithubAppStatus(null);
+    setGithubAppError('');
+    setGithubInstallations([]);
+    setGithubInstallationsNote('');
+    setGithubInstallationsPage(1);
+    setGithubInstallationsHasMore(false);
+    setGithubRepositories({});
+    setGithubRepositoriesPage({});
+    setGithubRepositoriesHasMore({});
+    setGithubBranches({});
+    setGithubBranchesPage({});
+    setGithubBranchesHasMore({});
+    setGithubCommitNotice('');
+    setGithubProjectBundle(null);
+    setCloudflareZones([]);
+    setCloudflareRecords({});
+    setCloudflareMessage('');
+    setDnsDrafts({});
+    setDnsNotice('');
+    setOperations([]);
+    setOperationsError('');
+    setOperationSummary('');
+    setOperationNotice('');
+    setVoiceMessages([]);
+    voiceMessagesRef.current = [];
+    setVoiceTranscript('');
+    setVoiceError('');
     setActive('assistant');
   }
 
