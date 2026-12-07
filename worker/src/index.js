@@ -797,10 +797,42 @@ export default {
           });
           const updatePayload = await updateResponse.json();
           if (!updateResponse.ok || updatePayload.object?.sha !== commitPayload.sha) {
-            return json({ error: "تم إنشاء commit لكن GitHub لم يحدّث الفرع. لم يتم تجاوز حماية الفرع؛ راجع حالة المستودع قبل إعادة المحاولة." }, 409, headers);
+            return json({
+              error: "تم إنشاء commit لكن GitHub لم يؤكد تحديث الفرع. لم يتم تجاوز حماية الفرع؛ افحص سجل المستودع قبل إعادة المحاولة.",
+              commitSha: commitPayload.sha,
+              recoveryRequired: true
+            }, 409, headers);
           }
+
+          // Read the branch and commit back from GitHub before reporting a successful save.
+          const readBackRefResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/ref/heads/${encodedBranch}`, {
+            method: "GET", headers: tokenHeaders
+          });
+          const readBackRef = await readBackRefResponse.json();
+          if (!readBackRefResponse.ok || readBackRef.object?.sha !== commitPayload.sha) {
+            return json({
+              error: "أُرسل commit لكن تعذّر التحقق من أن الفرع يشير إليه. افحص GitHub قبل إعادة المحاولة.",
+              commitSha: commitPayload.sha,
+              recoveryRequired: true
+            }, 502, headers);
+          }
+
+          const readBackCommitResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/commits/${commitPayload.sha}`, {
+            method: "GET", headers: tokenHeaders
+          });
+          const readBackCommit = await readBackCommitResponse.json();
+          if (!readBackCommitResponse.ok || readBackCommit.sha !== commitPayload.sha ||
+              readBackCommit.tree?.sha !== treePayload.sha) {
+            return json({
+              error: "الفرع يشير إلى commit لكن تعذّر مطابقة شجرة الملفات المحفوظة. يلزم فحص المستودع.",
+              commitSha: commitPayload.sha,
+              recoveryRequired: true
+            }, 502, headers);
+          }
+
           return json({
             saved: true,
+            verified: true,
             executed: false,
             repository: repository.full_name,
             branch,
