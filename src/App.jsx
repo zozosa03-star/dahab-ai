@@ -58,6 +58,8 @@ export default function App() {
   const [githubInstallationsNote, setGithubInstallationsNote] = useState('');
   const [githubRepositories, setGithubRepositories] = useState({});
   const [githubRepositoriesLoading, setGithubRepositoriesLoading] = useState('');
+  const [githubBranches, setGithubBranches] = useState({});
+  const [githubBranchesLoading, setGithubBranchesLoading] = useState('');
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareRecords, setCloudflareRecords] = useState({});
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
@@ -371,6 +373,26 @@ export default function App() {
       setGithubAppError(error.message || 'تعذّر جلب مستودعات GitHub');
     } finally {
       setGithubRepositoriesLoading('');
+    }
+  }
+
+  async function loadGithubBranches(installationId, fullName) {
+    const [owner, repository] = String(fullName || '').split('/');
+    if (!owner || !repository) return;
+    const key = `${installationId}:${fullName}`;
+    setGithubBranchesLoading(key);
+    setGithubAppError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/branches`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر جلب فروع المستودع');
+      setGithubBranches((current) => ({ ...current, [key]: data.branches || [] }));
+    } catch (error) {
+      setGithubAppError(error.message || 'تعذّر جلب فروع المستودع');
+    } finally {
+      setGithubBranchesLoading('');
     }
   }
 
@@ -771,7 +793,14 @@ export default function App() {
                   <article className="project-card" key={installation.id}>
                     <div><h3>{installation.account.login}</h3><small>{installation.targetType} · المستودعات: {installation.repositorySelection}</small><small>صلاحية المحتوى: {installation.permissions?.contents || 'غير متاحة'} · Pull requests: {installation.permissions?.pullRequests || 'غير متاحة'}</small>
                       {!installation.suspended && <button type="button" className="operation-approve" onClick={() => loadGithubRepositories(installation.id)} disabled={githubRepositoriesLoading === String(installation.id)}>{githubRepositoriesLoading === String(installation.id) ? 'جارٍ جلب المستودعات...' : 'عرض المستودعات المسموح بها'}</button>}
-                      {githubRepositories[installation.id]?.map((repository) => <small key={repository.id}>{repository.fullName} · الفرع: {repository.defaultBranch} · المحتوى: {repository.permissions?.contents ? 'قراءة وكتابة' : 'قراءة فقط'}</small>)}
+                      {githubRepositories[installation.id]?.map((repository) => {
+                        const branchKey = `${installation.id}:${repository.fullName}`;
+                        return <div className="github-repository-row" key={repository.id}>
+                          <small>{repository.fullName} · الفرع الافتراضي: {repository.defaultBranch} · المحتوى: {repository.permissions?.contents ? 'قراءة وكتابة' : 'قراءة فقط'}</small>
+                          <button type="button" className="operation-approve" onClick={() => loadGithubBranches(installation.id, repository.fullName)} disabled={githubBranchesLoading === branchKey}>{githubBranchesLoading === branchKey ? 'جارٍ جلب الفروع...' : 'عرض الفروع'}</button>
+                          {githubBranches[branchKey]?.map((item) => <small key={item.name}>↳ {item.name} · {item.protected ? 'محمي' : 'غير محمي'} · {item.commitSha.slice(0, 8)}</small>)}
+                        </div>;
+                      })}
                     </div>
                     <span className="work-state">{installation.suspended ? 'موقوف' : 'مثبّت'}</span>
                   </article>
