@@ -3,24 +3,25 @@ name: Build Android APK
 on:
   workflow_dispatch:
     inputs:
-      project_path:
-        description: "Path to the Android project inside this repository"
+      framework:
+        description: "Build from the Dahab AI web app or an existing native project"
         required: true
+        default: "capacitor"
+        type: choice
+        options:
+          - capacitor
+          - gradle
+          - flutter
+      project_path:
+        description: "Path to an existing Gradle or Flutter project (ignored for capacitor)"
+        required: false
         default: "android-project"
         type: string
       bundle_path:
-        description: "Optional dahab-ai-project JSON bundle committed to this repository"
+        description: "Optional BrowserPod JSON bundle for an existing project"
         required: false
         default: ""
         type: string
-      framework:
-        description: "Android project build system"
-        required: true
-        default: "gradle"
-        type: choice
-        options:
-          - gradle
-          - flutter
       build_type:
         description: "APK build type"
         required: true
@@ -34,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.ref }}-${{ inputs.project_path }}
+  group: android-apk-${{ github.ref }}-${{ inputs.framework }}
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +46,25 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Validate project path
+      - name: Set up Node.js
+        if: inputs.framework == 'capacitor'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Build Dahab AI web assets
+        if: inputs.framework == 'capacitor'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run build
+          npx cap add android
+          npx cap sync android
+
+      - name: Validate existing native project
+        if: inputs.framework != 'capacitor'
         id: project
         shell: bash
         env:
@@ -103,9 +122,9 @@ jobs:
             flutter build apk --debug
           fi
 
-      - name: Build Gradle APK
-        if: inputs.framework == 'gradle'
-        working-directory: ${{ steps.project.outputs.path }}
+      - name: Build Gradle or Capacitor APK
+        if: inputs.framework == 'gradle' || inputs.framework == 'capacitor'
+        working-directory: ${{ inputs.framework == 'capacitor' && 'android' || steps.project.outputs.path }}
         shell: bash
         env:
           BUILD_TYPE: ${{ inputs.build_type }}
@@ -125,15 +144,17 @@ jobs:
       - name: Collect APK files
         shell: bash
         env:
-          PROJECT_PATH: ${{ steps.project.outputs.path }}
           FRAMEWORK: ${{ inputs.framework }}
+          PROJECT_PATH: ${{ steps.project.outputs.path }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dahab-apk"
           if [[ "$FRAMEWORK" == "flutter" ]]; then
-            find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+            find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \\;
+          elif [[ "$FRAMEWORK" == "capacitor" ]]; then
+            find android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \\;
           else
-            find "$PROJECT_PATH" -type f -path "*/build/outputs/apk/*" -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+            find "$PROJECT_PATH" -type f -path "*/build/outputs/apk/*" -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \\;
           fi
           if ! compgen -G "$RUNNER_TEMP/dahab-apk/*.apk" > /dev/null; then
             echo "Build finished but no APK artifact was found."
