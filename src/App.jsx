@@ -102,6 +102,21 @@ export default function App() {
   const voiceSpeakingRef = useRef(false);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
+  async function ownerFetch(url, options = {}) {
+    const response = await fetch(url, options);
+    if (response.status === 401 && token) {
+      sessionStorage.removeItem('dahab_owner_session');
+      setToken('');
+      setPassword('');
+      setLoginError('انتهت جلسة المالك أو لم تعد صالحة. سجّل الدخول من جديد للمتابعة.');
+      setChatMessages([]);
+      setVoiceMessages([]);
+      voiceMessagesRef.current = [];
+      stopVoiceSession();
+    }
+    return response;
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function checkSession() {
@@ -199,7 +214,7 @@ export default function App() {
     voiceMessagesRef.current = next;
     setVoiceMessages(next);
     try {
-      const response = await fetch(`${API_BASE}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: next }) });
+      const response = await ownerFetch(`${API_BASE}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: next }) });
       const data = await response.json();
       if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على رد دهب AI');
       const updatedMessages = [...voiceMessagesRef.current, { role: 'assistant', content: data.reply }].slice(-12);
@@ -250,7 +265,7 @@ export default function App() {
     setChatError('');
     setSendingMessage(true);
     try {
-      const response = await fetch(`${API_BASE}/api/chat`, {
+      const response = await ownerFetch(`${API_BASE}/api/chat`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -279,7 +294,7 @@ export default function App() {
     setCodeActivity([{ id: 1, text: 'تم استلام طلب البرمجة من الهاتف', state: 'done', time: new Date().toLocaleTimeString('ar') }]);
     try {
       setCodeActivity((items) => [...items, { id: 2, text: 'جارٍ إرسال المهمة إلى محرك الذكاء الاصطناعي على الخادم', state: 'running', time: new Date().toLocaleTimeString('ar') }]);
-      const response = await fetch(`${API_BASE}/api/project/generate`, {
+      const response = await ownerFetch(`${API_BASE}/api/project/generate`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -304,7 +319,7 @@ export default function App() {
     setProjectsLoading(true);
     setProjectsError('');
     try {
-      const response = await fetch(`${API_BASE}/api/projects`, {
+      const response = await ownerFetch(`${API_BASE}/api/projects`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -321,7 +336,7 @@ export default function App() {
     setConnectionsLoading(true);
     setConnectionsError('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/connections`, { headers: { Authorization: `Bearer ${token}` } });
+      const response = await ownerFetch(`${API_BASE}/api/owner/connections`, { headers: { Authorization: `Bearer ${token}` } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر تحميل حالة الاتصالات');
       setConnections(Array.isArray(data.connections) ? data.connections : []);
@@ -339,7 +354,7 @@ export default function App() {
     setGithubAppError('');
     setGithubAppStatus(null);
     try {
-      const response = await fetch(`${API_BASE}/api/owner/github/app`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/github/app`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -358,7 +373,7 @@ export default function App() {
     setGithubAppError('');
     try {
       const suffix = page > 1 ? `?page=${page}` : '';
-      const response = await fetch(`${API_BASE}/api/owner/github/installations${suffix}`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/github/installations${suffix}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -380,7 +395,7 @@ export default function App() {
     setGithubAppError('');
     try {
       const suffix = page > 1 ? `?page=${page}` : '';
-      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories${suffix}`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories${suffix}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -407,7 +422,7 @@ export default function App() {
     setGithubAppError('');
     try {
       const suffix = page > 1 ? `?page=${page}` : '';
-      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/branches${suffix}`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/branches${suffix}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -481,7 +496,7 @@ export default function App() {
     setOperationsLoading(true);
     setOperationsError('');
     try {
-      const response = await fetch(`${API_BASE}/api/operations`, { headers: { Authorization: `Bearer ${token}` } });
+      const response = await ownerFetch(`${API_BASE}/api/operations`, { headers: { Authorization: `Bearer ${token}` } });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر تحميل خطط العمليات');
       setOperations(Array.isArray(data.operations) ? data.operations : []);
@@ -497,7 +512,7 @@ export default function App() {
     setOperationsError('');
     setOperationNotice('');
     try {
-      const response = await fetch(`${API_BASE}/api/operations`, {
+      const response = await ownerFetch(`${API_BASE}/api/operations`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ kind: operationKind, provider: operationProvider, summary: operationSummary.trim() })
@@ -517,7 +532,7 @@ export default function App() {
     setOperationsError('');
     setOperationNotice('');
     try {
-      const response = await fetch(`${API_BASE}/api/operations/${id}/approve`, {
+      const response = await ownerFetch(`${API_BASE}/api/operations/${id}/approve`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -534,7 +549,7 @@ export default function App() {
     setCloudflareLoading(true);
     setCloudflareMessage('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/cloudflare/zones`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/cloudflare/zones`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -553,7 +568,7 @@ export default function App() {
     setCloudflareRecordsLoading(zoneId);
     setCloudflareMessage('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/cloudflare/zones/${zoneId}/records`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/cloudflare/zones/${zoneId}/records`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -582,7 +597,7 @@ export default function App() {
     setDnsNotice('');
     setCloudflareMessage('');
     try {
-      const response = await fetch(`${API_BASE}/api/owner/cloudflare/zones/${zoneId}/records`, {
+      const response = await ownerFetch(`${API_BASE}/api/owner/cloudflare/zones/${zoneId}/records`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -610,7 +625,7 @@ export default function App() {
     setAdsLoading(true);
     setAdsError('');
     try {
-      const response = await fetch(`${API_BASE}/api/ads`, {
+      const response = await ownerFetch(`${API_BASE}/api/ads`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
@@ -630,7 +645,7 @@ export default function App() {
     setAdsError('');
     setAdNotice('');
     try {
-      const response = await fetch(`${API_BASE}/api/ads`, {
+      const response = await ownerFetch(`${API_BASE}/api/ads`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
@@ -658,7 +673,7 @@ export default function App() {
     if (!window.confirm('هل تريد حذف مسودة الإعلان الخاصة؟')) return;
     setAdsError('');
     try {
-      const response = await fetch(`${API_BASE}/api/ads/${id}`, {
+      const response = await ownerFetch(`${API_BASE}/api/ads/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -704,7 +719,7 @@ export default function App() {
     setProjectsError('');
     setProjectNotice('');
     try {
-      const response = await fetch(`${API_BASE}/api/projects`, {
+      const response = await ownerFetch(`${API_BASE}/api/projects`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -733,7 +748,7 @@ export default function App() {
     setProjectsError('');
     setProjectNotice('');
     try {
-      const response = await fetch(`${API_BASE}/api/projects/${id}`, {
+      const response = await ownerFetch(`${API_BASE}/api/projects/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
       });
