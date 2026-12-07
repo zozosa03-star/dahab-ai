@@ -24,6 +24,28 @@ function base64UrlDecode(value) {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
+function githubPage(url) {
+  const raw = url.searchParams.get("page");
+  if (raw === null) return 1;
+  if (!/^[1-9]\\d{0,3}$/.test(raw) || Number(raw) > 1000) return 0;
+  return Number(raw);
+}
+
+async function findGitHubAppInstallation(apiFetch, headers, installationId) {
+  for (let page = 1; page <= 10; page++) {
+    const suffix = page === 1 ? "?per_page=100" : `?per_page=100&page=${page}`;
+    const response = await apiFetch(`https://api.github.com/app/installations${suffix}`, {
+      method: "GET", headers
+    });
+    const payload = await response.json();
+    if (!response.ok || !Array.isArray(payload)) throw new Error("Unable to verify GitHub installation");
+    const found = payload.find((item) => Number(item.id) === installationId && !item.suspended_at);
+    if (found) return found;
+    if (!/rel="next"/.test(response.headers.get("link") || "")) return null;
+  }
+  return null;
+}
+
 async function createGitHubAppJwt(appId, privateKeyPem) {
   const pem = privateKeyPem.replace(/\\n/g, "\n").trim();
   const encoded = pem
@@ -462,10 +484,15 @@ export default {
         if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
           return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
         }
+        const page = githubPage(url);
+        if (!page) return json({ error: "رقم صفحة تثبيتات GitHub غير صالح." }, 400, headers);
         try {
           const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
           const apiFetch = env.GITHUB_FETCH || fetch;
-          const response = await apiFetch("https://api.github.com/app/installations?per_page=100", {
+          const installationsUrl = page === 1
+            ? "https://api.github.com/app/installations?per_page=100"
+            : `https://api.github.com/app/installations?per_page=100&page=${page}`;
+          const response = await apiFetch(installationsUrl, {
             method: "GET",
             headers: {
               authorization: `Bearer ${jwt}`,
@@ -519,8 +546,9 @@ export default {
           return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
         }
         const installationId = Number(installationReposParts[5]);
-        if (!Number.isSafeInteger(installationId) || installationId <= 0) {
-          return json({ error: "رقم تثبيت GitHub غير صالح." }, 400, headers);
+        const page = githubPage(url);
+        if (!Number.isSafeInteger(installationId) || installationId <= 0 || !page) {
+          return json({ error: "رقم تثبيت GitHub أو رقم الصفحة غير صالح." }, 400, headers);
         }
         try {
           const jwt = await createGitHubAppJwt(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY);
@@ -531,15 +559,7 @@ export default {
             "x-github-api-version": "2022-11-28",
             "user-agent": "Dahab-AI"
           };
-          const installationsResponse = await apiFetch("https://api.github.com/app/installations?per_page=100", {
-            method: "GET",
-            headers: appHeaders
-          });
-          const installations = await installationsResponse.json();
-          if (!installationsResponse.ok || !Array.isArray(installations)) {
-            return json({ error: "تعذّر التحقق من تثبيت GitHub." }, 502, headers);
-          }
-          const installation = installations.find((item) => Number(item.id) === installationId && !item.suspended_at);
+          const installation = await findGitHubAppInstallation(apiFetch, appHeaders, installationId);
           if (!installation) {
             return json({ error: "هذا التثبيت غير متاح لهذا التطبيق أو أنه موقوف." }, 403, headers);
           }
@@ -551,7 +571,10 @@ export default {
           if (!tokenResponse.ok || typeof tokenPayload.token !== "string" || !tokenPayload.token) {
             return json({ error: "تعذّر إصدار رمز وصول مؤقت للتثبيت. تحقق من صلاحيات GitHub App." }, 502, headers);
           }
-          const repositoriesResponse = await apiFetch("https://api.github.com/installation/repositories?per_page=100", {
+          const repositoriesUrl = page === 1
+            ? "https://api.github.com/installation/repositories?per_page=100"
+            : `https://api.github.com/installation/repositories?per_page=100&page=${page}`;
+          const repositoriesResponse = await apiFetch(repositoriesUrl, {
             method: "GET",
             headers: {
               authorization: `Bearer ${tokenPayload.token}`,
@@ -600,7 +623,8 @@ export default {
         const installationId = Number(githubBranchPath[5]);
         const owner = githubBranchPath[7];
         const repoName = githubBranchPath[8];
-        if (!Number.isSafeInteger(installationId) || installationId <= 0 ||
+        const page = githubPage(url);
+        if (!Number.isSafeInteger(installationId) || installationId <= 0 || !page ||
             !/^[A-Za-z0-9_.-]{1,100}$/.test(owner) || !/^[A-Za-z0-9_.-]{1,100}$/.test(repoName)) {
           return json({ error: "بيانات المستودع أو التثبيت غير صالحة." }, 400, headers);
         }
@@ -613,14 +637,8 @@ export default {
             "x-github-api-version": "2022-11-28",
             "user-agent": "Dahab-AI"
           };
-          const installationResponse = await apiFetch("https://api.github.com/app/installations?per_page=100", {
-            method: "GET", headers: appHeaders
-          });
-          const installations = await installationResponse.json();
-          const installation = Array.isArray(installations)
-            ? installations.find((item) => Number(item.id) === installationId && !item.suspended_at)
-            : null;
-          if (!installationResponse.ok || !installation) {
+          const installation = await findGitHubAppInstallation(apiFetch, appHeaders, installationId);
+          if (!installation) {
             return json({ error: "التثبيت غير متاح لهذا التطبيق أو أنه موقوف." }, 403, headers);
           }
           const tokenResponse = await apiFetch(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
@@ -643,7 +661,10 @@ export default {
           if (!repoResponse.ok || repoPayload.full_name?.toLowerCase() !== `${owner}/${repoName}`.toLowerCase()) {
             return json({ error: "المستودع غير موجود أو غير مسموح لهذا التثبيت." }, 403, headers);
           }
-          const branchesResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/branches?per_page=100`, {
+          const branchesUrl = page === 1
+            ? `https://api.github.com/repos/${owner}/${repoName}/branches?per_page=100`
+            : `https://api.github.com/repos/${owner}/${repoName}/branches?per_page=100&page=${page}`;
+          const branchesResponse = await apiFetch(branchesUrl, {
             method: "GET",
             headers: {
               authorization: `Bearer ${tokenPayload.token}`,
