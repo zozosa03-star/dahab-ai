@@ -198,6 +198,7 @@ test('GitHub App identity can be verified server-side without exposing its priva
   assert.equal(data.installationConnected, false);
   assert.equal(data.executionReady, false);
   assert.equal(data.app.slug, 'dahab-ai-test');
+  assert.equal(data.app.installUrl, 'https://github.com/apps/dahab-ai-test/installations/new');
   assert.equal(JSON.stringify(data).includes(privateKey), false);
 
   env.GITHUB_FETCH = async () => new Response(JSON.stringify({ message: 'Bad credentials' }), {
