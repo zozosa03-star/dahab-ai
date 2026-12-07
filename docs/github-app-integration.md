@@ -62,6 +62,7 @@ Implemented on the development branch:
 - Owner UI can choose an already-listed repository branch and, after typing the exact confirmation phrase `COMMIT_PROJECT_FILES`, save the exported BrowserPod v2 project bundle (text files and binary assets), or the currently generated text files, as one Git commit.
 - The Worker validates every relative path, rejects traversal, absolute paths, backslashes, duplicate paths and unsafe path segments, and limits the upload to 250 files, 1 MiB per text file, 2 MiB per binary asset, 8 MiB of binary assets, and 10 MiB total decoded content.
 - The commit is based on the selected branch's current commit, creates a Git tree and commit, then advances the branch without force-pushing. GitHub branch protection and non-fast-forward conflicts are not bypassed.
+- After updating the branch, the Worker reads the branch ref and commit back from GitHub and confirms that the branch points to the new commit and that the commit references the expected tree before returning `saved: true`. Unverified outcomes return a recovery-required error with the commit SHA instead of claiming success.
 - The BrowserPod export now passes its full v2 bundle to the GitHub save UI, including binary assets.
 - Binary assets are uploaded as Git blobs using Base64 and referenced by SHA in the Git tree; text files are added directly to the tree.
 - The UI and API explicitly report that saving files does not execute the project or deploy it.
@@ -70,7 +71,8 @@ Still not implemented or verified:
 - GitHub App installation callback/OAuth handoff and durable installation-to-owner binding across sessions.
 - Encrypted credential persistence (the current flow avoids persistence and mints a short-lived installation token per request).
 - Real GitHub App end-to-end testing against a separately installed test App and repository.
-- Commit read-back verification, conflict recovery UI, and pagination beyond the first 100 repositories/branches.
+- Conflict recovery UI and pagination beyond the first 100 repositories/branches.
+- A real GitHub App end-to-end test against a separately installed test App and repository.
 - Automatic APK build triggering after a commit. Saving to GitHub is separate from building, publishing, or deployment.
 
 The GitHub connector used by ChatGPT to edit this repository is separate from Dahab AI's own runtime and is not treated as an in-app connection. Do not describe the integration as fully connected or production-ready until the remaining items are implemented and tested.
