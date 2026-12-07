@@ -56,6 +56,8 @@ export default function App() {
   const [githubInstallations, setGithubInstallations] = useState([]);
   const [githubInstallationsLoading, setGithubInstallationsLoading] = useState(false);
   const [githubInstallationsNote, setGithubInstallationsNote] = useState('');
+  const [githubRepositories, setGithubRepositories] = useState({});
+  const [githubRepositoriesLoading, setGithubRepositoriesLoading] = useState('');
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareRecords, setCloudflareRecords] = useState({});
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
@@ -352,6 +354,23 @@ export default function App() {
       setGithubAppError(error.message || 'تعذّر فحص تثبيتات GitHub App');
     } finally {
       setGithubInstallationsLoading(false);
+    }
+  }
+
+  async function loadGithubRepositories(installationId) {
+    setGithubRepositoriesLoading(String(installationId));
+    setGithubAppError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/github/installations/${installationId}/repositories`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر جلب مستودعات GitHub');
+      setGithubRepositories((current) => ({ ...current, [installationId]: data.repositories || [] }));
+    } catch (error) {
+      setGithubAppError(error.message || 'تعذّر جلب مستودعات GitHub');
+    } finally {
+      setGithubRepositoriesLoading('');
     }
   }
 
@@ -750,7 +769,10 @@ export default function App() {
                 {githubInstallationsNote && <p role="status">{githubInstallationsNote}</p>}
                 {githubInstallations.length > 0 && <div className="projects-list">{githubInstallations.map((installation) => (
                   <article className="project-card" key={installation.id}>
-                    <div><h3>{installation.account.login}</h3><small>{installation.targetType} · المستودعات: {installation.repositorySelection}</small><small>صلاحية المحتوى: {installation.permissions?.contents || 'غير متاحة'} · Pull requests: {installation.permissions?.pullRequests || 'غير متاحة'}</small></div>
+                    <div><h3>{installation.account.login}</h3><small>{installation.targetType} · المستودعات: {installation.repositorySelection}</small><small>صلاحية المحتوى: {installation.permissions?.contents || 'غير متاحة'} · Pull requests: {installation.permissions?.pullRequests || 'غير متاحة'}</small>
+                      {!installation.suspended && <button type="button" className="operation-approve" onClick={() => loadGithubRepositories(installation.id)} disabled={githubRepositoriesLoading === String(installation.id)}>{githubRepositoriesLoading === String(installation.id) ? 'جارٍ جلب المستودعات...' : 'عرض المستودعات المسموح بها'}</button>}
+                      {githubRepositories[installation.id]?.map((repository) => <small key={repository.id}>{repository.fullName} · الفرع: {repository.defaultBranch} · المحتوى: {repository.permissions?.contents ? 'قراءة وكتابة' : 'قراءة فقط'}</small>)}
+                    </div>
                     <span className="work-state">{installation.suspended ? 'موقوف' : 'مثبّت'}</span>
                   </article>
                 ))}</div>}
