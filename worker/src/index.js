@@ -134,15 +134,16 @@ function corsHeaders(request, env) {
 }
 
 function validGitHubProjectFiles(input) {
-  if (!Array.isArray(input) || input.length < 1 || input.length > 100) {
-    return { error: "يجب أن يحتوي المشروع على 1 إلى 100 ملف." };
+  if (!Array.isArray(input) || input.length < 1 || input.length > 250) {
+    return { error: "يجب أن يحتوي المشروع على 1 إلى 250 ملفاً." };
   }
   const seen = new Set();
   const files = [];
   let totalBytes = 0;
+  let binaryBytes = 0;
   for (const file of input) {
-    if (!file || typeof file.path !== "string" || typeof file.content !== "string") {
-      return { error: "أحد الملفات لا يحتوي مساراً ومحتوى نصياً صالحين." };
+    if (!file || typeof file.path !== "string") {
+      return { error: "أحد الملفات لا يحتوي مساراً صالحاً." };
     }
     const path = file.path.trim();
     const parts = path.split("/");
@@ -151,14 +152,33 @@ function validGitHubProjectFiles(input) {
         seen.has(path)) {
       return { error: "المشروع يحتوي مسار ملف غير آمن أو مكرراً." };
     }
-    const bytes = new TextEncoder().encode(file.content).length;
-    if (bytes > 1024 * 1024) return { error: "حجم أحد الملفات يتجاوز 1 ميغابايت." };
-    totalBytes += bytes;
+    if (file.encoding === "base64") {
+      if (typeof file.content !== "string" || !file.content ||
+          !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.content)) {
+        return { error: "محتوى أحد الأصول الثنائية بصيغة Base64 غير صالح." };
+      }
+      let decoded;
+      try { decoded = atob(file.content); } catch { return { error: "تعذّر فك ترميز أحد الأصول الثنائية." }; }
+      if (!decoded.length || decoded.length > 2 * 1024 * 1024 ||
+          (Number.isInteger(file.bytes) && file.bytes !== decoded.length) ||
+          btoa(decoded) !== file.content) {
+        return { error: "حجم أو ترميز أحد الأصول الثنائية غير صالح." };
+      }
+      binaryBytes += decoded.length;
+      totalBytes += decoded.length;
+      if (binaryBytes > 8 * 1024 * 1024) return { error: "الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً." };
+      files.push({ path, content: file.content, encoding: "base64", bytes: decoded.length });
+    } else {
+      if (typeof file.content !== "string") return { error: "محتوى أحد الملفات النصية غير صالح." };
+      const bytes = new TextEncoder().encode(file.content).length;
+      if (bytes > 1024 * 1024) return { error: "حجم أحد الملفات النصية يتجاوز 1 ميغابايت." };
+      totalBytes += bytes;
+      files.push({ path, content: file.content, encoding: "utf-8", bytes });
+    }
     if (totalBytes > 10 * 1024 * 1024) return { error: "الحجم الإجمالي للمشروع يتجاوز 10 ميغابايت." };
     seen.add(path);
-    files.push({ path, content: file.content });
   }
-  return { files, totalBytes };
+  return { files, totalBytes, binaryBytes };
 }
 
 function validTitle(value) {
@@ -731,18 +751,27 @@ export default {
           if (!baseCommitResponse.ok || typeof baseCommit.tree?.sha !== "string") {
             return json({ error: "تعذّر قراءة شجرة ملفات الفرع الحالي." }, 502, headers);
           }
+          const treeEntries = [];
+          for (const file of validated.files) {
+            if (file.encoding === "base64") {
+              const blobResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/blobs`, {
+                method: "POST",
+                headers: { ...tokenHeaders, "content-type": "application/json" },
+                body: JSON.stringify({ content: file.content, encoding: "base64" })
+              });
+              const blobPayload = await blobResponse.json();
+              if (!blobResponse.ok || typeof blobPayload.sha !== "string" || !/^[a-f0-9]{40}$/i.test(blobPayload.sha)) {
+                return json({ error: "تعذّر رفع الأصل الثنائي إلى GitHub." }, 502, headers);
+              }
+              treeEntries.push({ path: file.path, mode: "100644", type: "blob", sha: blobPayload.sha });
+            } else {
+              treeEntries.push({ path: file.path, mode: "100644", type: "blob", content: file.content });
+            }
+          }
           const treeResponse = await apiFetch(`https://api.github.com/repos/${owner}/${repoName}/git/trees`, {
             method: "POST",
             headers: { ...tokenHeaders, "content-type": "application/json" },
-            body: JSON.stringify({
-              base_tree: baseCommit.tree.sha,
-              tree: validated.files.map((file) => ({
-                path: file.path,
-                mode: "100644",
-                type: "blob",
-                content: file.content
-              }))
-            })
+            body: JSON.stringify({ base_tree: baseCommit.tree.sha, tree: treeEntries })
           });
           const treePayload = await treeResponse.json();
           if (!treeResponse.ok || typeof treePayload.sha !== "string") {
@@ -779,7 +808,8 @@ export default {
             commitUrl: commitPayload.html_url || "",
             fileCount: validated.files.length,
             totalBytes: validated.totalBytes,
-            note: "تم حفظ ملفات المشروع في commit على الفرع المحدد. لم يتم تشغيل الكود أو نشره."
+            binaryBytes: validated.binaryBytes,
+            note: "تم حفظ الملفات النصية والأصول الثنائية في commit على الفرع المحدد. لم يتم تشغيل الكود أو نشره."
           }, 201, headers);
         } catch {
           return json({ error: "تعذّر حفظ المشروع في GitHub حالياً. لم يتم عرض أي رمز وصول للمتصفح." }, 502, headers);
