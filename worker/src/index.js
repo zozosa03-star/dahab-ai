@@ -111,18 +111,22 @@ async function verifySession(request, env) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("origin");
-  if (!origin || !env.APP_ORIGIN) return {};
+  if (!origin) return {};
 
-  // APP_ORIGIN is an origin, not a URL path. Normalize harmless formatting
-  // differences (such as a trailing slash) while still requiring an exact
-  // scheme + host + port match with the browser's Origin header.
-  let configuredOrigin;
-  try {
-    configuredOrigin = new URL(env.APP_ORIGIN).origin;
-  } catch {
-    return {};
+  // Capacitor Android serves the bundled app from https://localhost
+  // (capacitor.config.json sets androidScheme to "https"). Keep the
+  // deployed web origin configurable, and allow this exact native origin.
+  const allowedOrigins = new Set(["https://localhost"]);
+  for (const value of String(env.APP_ORIGIN || "").split(",")) {
+    const candidate = value.trim();
+    if (!candidate) continue;
+    try {
+      allowedOrigins.add(new URL(candidate).origin);
+    } catch {
+      // Ignore malformed entries rather than widening the CORS policy.
+    }
   }
-  if (origin !== configuredOrigin) return {};
+  if (!allowedOrigins.has(origin)) return {};
 
   return {
     "access-control-allow-origin": origin,
