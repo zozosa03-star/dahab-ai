@@ -230,9 +230,19 @@ test('GitHub App installations can be listed without issuing installation tokens
   env.GITHUB_APP_ID = '123456';
   env.GITHUB_APP_PRIVATE_KEY = privateKey;
   env.GITHUB_FETCH = async (url, init) => {
-    assert.equal(url, 'https://api.github.com/app/installations?per_page=100');
     assert.equal(init.method, 'GET');
     assert.match(init.headers.authorization, /^Bearer [A-Za-z0-9_.-]+$/);
+    if (url === 'https://api.github.com/app/installations?per_page=100&page=2') {
+      return new Response(JSON.stringify([{
+        id: 987655,
+        account: { login: 'second-account', type: 'Organization' },
+        target_type: 'Organization',
+        repository_selection: 'all',
+        permissions: { contents: 'read', metadata: 'read' },
+        suspended_at: null
+      }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    assert.equal(url, 'https://api.github.com/app/installations?per_page=100');
     return new Response(JSON.stringify([{
       id: 987654,
       account: { login: 'zozosa03-star', type: 'User' },
@@ -255,6 +265,16 @@ test('GitHub App installations can be listed without issuing installation tokens
   assert.equal(data.installations[0].id, 987654);
   assert.equal(data.installations[0].account.login, 'zozosa03-star');
   assert.equal(JSON.stringify(data).includes(privateKey), false);
+
+  const secondPage = await worker.fetch(request('/api/owner/github/installations?page=2', { token }), env);
+  assert.equal(secondPage.status, 200);
+  const secondPageData = await secondPage.json();
+  assert.equal(secondPageData.installations[0].id, 987655);
+  assert.equal(secondPageData.installations[0].account.login, 'second-account');
+  assert.equal(secondPageData.hasMore, false);
+
+  const invalidPage = await worker.fetch(request('/api/owner/github/installations?page=0', { token }), env);
+  assert.equal(invalidPage.status, 400);
 });
 
 test('GitHub installation repositories use a server-only short-lived installation token', async () => {
