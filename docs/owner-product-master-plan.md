@@ -143,7 +143,7 @@
 
 ### غير مكتمل أو غير موصول بعد
 - مزامنة BrowserPod إلى GitHub تلقائياً وتفعيل البناء بضغطة واحدة.
-- تثبيت GitHub App وتفويض المستودعات، وتبادل Installation Token وحفظ commits من BrowserPod. أُضيف فحص هوية التطبيق server-side عبر RS256 وزر لوحة المالك، لكنه لا يثبت التثبيت ولا يفعّل حفظ المشاريع بعد (مواصفة التنفيذ: [GitHub App integration](github-app-integration.md)).
+- اكتمل جزء من موصل GitHub App: فحص هوية التطبيق، قراءة التثبيتات والمستودعات والفروع، وحفظ ملفات المشروع النصية كـ commit بعد تأكيد المالك باستخدام Installation Token قصير العمر من الخادم. ما زال OAuth/callback والربط الدائم بالتثبيت، رفع ملفات BrowserPod الثنائية، التحقق بعد الحفظ، والاختبار مع تثبيت حقيقي غير مكتملة. الحفظ لا يشغّل المشروع ولا ينشره (التفاصيل: [GitHub App integration](github-app-integration.md)).
 - عامل التنفيذ المعزول وتشغيل أوامر المشاريع على خادم.
 - Android SDK/Gradle داخل BrowserPod.
 - نشر Cloudflare وD1 migrations عن بعد من داخل التطبيق.
