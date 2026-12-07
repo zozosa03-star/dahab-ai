@@ -318,8 +318,8 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
         }
       }
       const bundle = { format: 'dahab-ai-project', version: 2, exportedAt: new Date().toISOString(), files, assets };
-      onProjectBundle?.({ files, assets });
       if (new Blob([JSON.stringify(bundle, null, 2)]).size > MAX_BUNDLE_BYTES) throw new Error('حزمة التصدير المشفّرة تتجاوز 24 ميغابايت.');
+      onProjectBundle?.({ files, assets });
       downloadJson('dahab-ai-project.dahab-project.json', bundle);
       setFileNotice('تم تجهيز حزمة تضم ' + files.length + ' ملفاً نصياً و' + assets.length + ' أصلاً ثنائياً.');
     } catch (cause) {
