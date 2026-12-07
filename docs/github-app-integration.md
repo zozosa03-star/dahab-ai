@@ -71,7 +71,7 @@ Still not implemented or verified:
 - GitHub App installation callback/OAuth handoff and durable installation-to-owner binding across sessions.
 - Encrypted credential persistence (the current flow avoids persistence and mints a short-lived installation token per request).
 - Real GitHub App end-to-end testing against a separately installed test App and repository.
-- Conflict recovery UI and pagination beyond the first 100 repositories/branches.
+- A guided conflict-resolution/retry interface and pagination beyond the first 100 repositories/branches. If read-back fails after a commit attempt, the owner UI now shows the commit SHA and automatically refreshes the selected repository's branch list before another save can be attempted.
 - A real GitHub App end-to-end test against a separately installed test App and repository.
 - Automatic APK build triggering after a commit. Saving to GitHub is separate from building, publishing, or deployment.
 
