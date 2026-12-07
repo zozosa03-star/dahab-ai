@@ -727,14 +727,8 @@ export default {
             "x-github-api-version": "2022-11-28",
             "user-agent": "Dahab-AI"
           };
-          const installationsResponse = await apiFetch("https://api.github.com/app/installations?per_page=100", {
-            method: "GET", headers: appHeaders
-          });
-          const installations = await installationsResponse.json();
-          const installation = Array.isArray(installations)
-            ? installations.find((item) => Number(item.id) === installationId && !item.suspended_at)
-            : null;
-          if (!installationsResponse.ok || !installation) {
+          const installation = await findGitHubAppInstallation(apiFetch, appHeaders, installationId);
+          if (!installation) {
             return json({ error: "تثبيت GitHub غير متاح لهذا التطبيق أو أنه موقوف." }, 403, headers);
           }
           if (installation.permissions?.contents !== "write") {
