@@ -108,13 +108,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
+          # Install supported SDK packages; the removed legacy "tools" package is not requested.
           packages: |
             platform-tools
             platforms;android-35
             build-tools;35.0.0
-        with:
-          # The legacy "tools" SDK package was removed; cmdline-tools are installed by the action.
-          packages: platform-tools
 
       - name: Set up Flutter
         if: env.BUILD_FRAMEWORK == 'flutter'
