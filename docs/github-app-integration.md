@@ -54,6 +54,22 @@ No repository should be made public, no new repository created, and no deploymen
 - Require explicit confirmation before commit. Require a separate approval before public release, deployment, deletion, or changes to production.
 - Do not fall back to paid services or request a paid plan.
 
-## Honest implementation status
+## Current implementation status
 
-This document is an implementation contract, not a live connection. The current repository does not yet contain a Dahab AI GitHub App callback, installation-to-owner binding persisted across sessions, encrypted credential persistence, full repository/branch selection state, project bundle upload, Git tree/commit adapter, or read-back verification. The GitHub connector used by ChatGPT to edit this repository is separate from Dahab AI's own runtime and cannot be treated as an in-app connection. Do not show GitHub as connected or project publishing as available until the complete flow is implemented and tested against a real test repository.
+Implemented on the development branch:
+- Server-side App identity verification using a short-lived RS256 App JWT.
+- Listing installations, checking installation status and Contents permission, and listing accessible repositories and branches using short-lived installation tokens that never reach the browser.
+- Owner UI can choose an already-listed repository branch and, after typing the exact confirmation phrase `COMMIT_PROJECT_FILES`, save the currently generated text files as one Git commit.
+- The Worker validates every relative path, rejects traversal, absolute paths, backslashes, duplicate paths and unsafe path segments, and limits the upload to 100 files, 1 MiB per file and 10 MiB total.
+- The commit is based on the selected branch's current commit, creates a Git tree and commit, then advances the branch without force-pushing. GitHub branch protection and non-fast-forward conflicts are not bypassed.
+- The UI and API explicitly report that saving files does not execute the project or deploy it.
+
+Still not implemented or verified:
+- GitHub App installation callback/OAuth handoff and durable installation-to-owner binding across sessions.
+- Encrypted credential persistence (the current flow avoids persistence and mints a short-lived installation token per request).
+- Binary BrowserPod bundle upload; the current commit endpoint accepts validated UTF-8 text files only.
+- Commit read-back verification, conflict recovery UI, and pagination beyond the first 100 repositories/branches.
+- Real end-to-end testing against a separately installed GitHub App and test repository.
+- Automatic APK build triggering after a commit. Saving to GitHub is separate from building, publishing, or deployment.
+
+The GitHub connector used by ChatGPT to edit this repository is separate from Dahab AI's own runtime and is not treated as an in-app connection. Do not describe the integration as fully connected or production-ready until the remaining items are implemented and tested.
