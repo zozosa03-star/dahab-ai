@@ -916,6 +916,7 @@ test('owner can save validated project files to an authorized GitHub installatio
   const newTreeSha = 'c'.repeat(40);
   const commitSha = 'd'.repeat(40);
   const calls = [];
+  let branchReads = 0;
   env.GITHUB_FETCH = async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body, authorization: new Headers(init.headers).get('authorization') });
     if (url.endsWith('/app/installations?per_page=100')) {
@@ -923,8 +924,12 @@ test('owner can save validated project files to an authorized GitHub installatio
     }
     if (url.endsWith('/app/installations/7/access_tokens')) return Response.json({ token: 'temporary-installation-token' });
     if (url.endsWith('/repos/acme/demo')) return Response.json({ full_name: 'acme/demo', permissions: { push: true } });
-    if (url.endsWith('/git/ref/heads/main')) return Response.json({ object: { sha: parentSha } });
+    if (url.endsWith('/git/ref/heads/main')) {
+      branchReads += 1;
+      return Response.json({ object: { sha: branchReads === 1 ? parentSha : commitSha } });
+    }
     if (url.endsWith('/git/commits/' + parentSha)) return Response.json({ tree: { sha: treeSha } });
+    if (url.endsWith('/git/commits/' + commitSha)) return Response.json({ sha: commitSha, tree: { sha: newTreeSha } });
     if (url.endsWith('/git/trees')) return Response.json({ sha: newTreeSha });
     if (url.endsWith('/git/commits')) return Response.json({ sha: commitSha, html_url: 'https://github.com/acme/demo/commit/' + commitSha });
     if (url.endsWith('/git/refs/heads/main')) return Response.json({ object: { sha: commitSha } });
@@ -945,6 +950,7 @@ test('owner can save validated project files to an authorized GitHub installatio
   assert.equal(response.status, 201);
   const data = await response.json();
   assert.equal(data.saved, true);
+  assert.equal(data.verified, true);
   assert.equal(data.executed, false);
   assert.equal(data.commitSha, commitSha);
   assert.equal(data.fileCount, 1);
@@ -1011,13 +1017,18 @@ test('GitHub project commit uploads validated binary assets as Git blobs and lin
   const commitSha = 'e'.repeat(40);
   const binaryBase64 = 'AAECAw==';
   const calls = [];
+  let branchReads = 0;
   env.GITHUB_FETCH = async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body });
     if (url.endsWith('/app/installations?per_page=100')) return Response.json([{ id: 7, permissions: { contents: 'write' } }]);
     if (url.endsWith('/app/installations/7/access_tokens')) return Response.json({ token: 'temporary-installation-token' });
     if (url.endsWith('/repos/acme/demo')) return Response.json({ full_name: 'acme/demo', permissions: { push: true } });
-    if (url.endsWith('/git/ref/heads/main')) return Response.json({ object: { sha: parentSha } });
+    if (url.endsWith('/git/ref/heads/main')) {
+      branchReads += 1;
+      return Response.json({ object: { sha: branchReads === 1 ? parentSha : commitSha } });
+    }
     if (url.endsWith('/git/commits/' + parentSha)) return Response.json({ tree: { sha: treeSha } });
+    if (url.endsWith('/git/commits/' + commitSha)) return Response.json({ sha: commitSha, tree: { sha: newTreeSha } });
     if (url.endsWith('/git/blobs')) return Response.json({ sha: blobSha });
     if (url.endsWith('/git/trees')) return Response.json({ sha: newTreeSha });
     if (url.endsWith('/git/commits')) return Response.json({ sha: commitSha, html_url: 'https://github.com/acme/demo/commit/' + commitSha });
@@ -1041,6 +1052,7 @@ test('GitHub project commit uploads validated binary assets as Git blobs and lin
   assert.equal(response.status, 201);
   const data = await response.json();
   assert.equal(data.saved, true);
+  assert.equal(data.verified, true);
   assert.equal(data.binaryBytes, 4);
   const blobCall = calls.find((call) => call.url.endsWith('/git/blobs'));
   assert.deepEqual(JSON.parse(blobCall.body), { content: binaryBase64, encoding: 'base64' });
