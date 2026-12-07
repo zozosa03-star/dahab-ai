@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BrowserWorkspace from './BrowserWorkspace.jsx';
+import MediaStudio from './MediaStudio.jsx';
 
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
 
@@ -802,6 +803,8 @@ export default function App() {
               <div className="quick-title">استكشف أدوات دهب AI</div>
               <div className="tool-grid">{sections.slice(1,5).map((item) => <button className="tool-card" key={item.id} aria-label={item.title + ': ' + item.desc} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small><span className="card-arrow">↗</span></button>)}</div>
             </div>
+          ) : ['images', 'video', 'voice'].includes(active) ? (
+            <div className="media-panel"><MediaStudio type={active} /></div>
           ) : active === 'code' ? (
             <div className="code-panel">
               <form className="code-form" onSubmit={generateCode}>
