@@ -209,6 +209,53 @@ test('GitHub App identity can be verified server-side without exposing its priva
   assert.equal((await rejected.text()).includes(privateKey), false);
 });
 
+test('GitHub App installations can be listed without issuing installation tokens', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const unauthorized = await worker.fetch(request('/api/owner/github/installations'), env);
+  assert.equal(unauthorized.status, 401);
+  const missing = await worker.fetch(request('/api/owner/github/installations', { token }), env);
+  assert.equal(missing.status, 503);
+
+  const pair = await webcrypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: Uint8Array.from([1, 0, 1]),
+    hash: 'SHA-256'
+  }, true, ['sign', 'verify']);
+  const der = new Uint8Array(await webcrypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const wrapped = Buffer.from(der).toString('base64').match(/.{1,64}/g).join('\\n');
+  const privateKey = '-----BEGIN PRIVATE KEY-----\\n' + wrapped + '\\n-----END PRIVATE KEY-----';
+  env.GITHUB_APP_ID = '123456';
+  env.GITHUB_APP_PRIVATE_KEY = privateKey;
+  env.GITHUB_FETCH = async (url, init) => {
+    assert.equal(url, 'https://api.github.com/app/installations?per_page=100');
+    assert.equal(init.method, 'GET');
+    assert.match(init.headers.authorization, /^Bearer [A-Za-z0-9_.-]+$/);
+    return new Response(JSON.stringify([{
+      id: 987654,
+      account: { login: 'zozosa03-star', type: 'User' },
+      target_type: 'User',
+      repository_selection: 'selected',
+      permissions: { contents: 'write', metadata: 'read', pull_requests: 'write' },
+      suspended_at: null
+    }]), {
+      status: 200,
+      headers: { 'content-type': 'application/json', link: '<https://api.github.com/app/installations?page=2>; rel="next"' }
+    });
+  };
+  const response = await worker.fetch(request('/api/owner/github/installations', { token }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.appVerified, true);
+  assert.equal(data.installationConnected, true);
+  assert.equal(data.executionReady, false);
+  assert.equal(data.hasMore, true);
+  assert.equal(data.installations[0].id, 987654);
+  assert.equal(data.installations[0].account.login, 'zozosa03-star');
+  assert.equal(JSON.stringify(data).includes(privateKey), false);
+});
+
 test('Cloudflare adapter lists zones read-only and never exposes the token', async () => {
   const env = makeEnv();
   const token = await login(env);
