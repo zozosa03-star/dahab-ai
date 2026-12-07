@@ -62,6 +62,7 @@ export default function App() {
   const [githubBranchesLoading, setGithubBranchesLoading] = useState('');
   const [githubCommitLoading, setGithubCommitLoading] = useState('');
   const [githubCommitNotice, setGithubCommitNotice] = useState('');
+  const [githubProjectBundle, setGithubProjectBundle] = useState(null);
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareRecords, setCloudflareRecords] = useState({});
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
@@ -399,7 +400,13 @@ export default function App() {
   }
 
   async function saveGeneratedFilesToGithub(installationId, fullName, branch) {
-    if (!Array.isArray(generatedFiles) || generatedFiles.length === 0) {
+    const bundleFiles = githubProjectBundle
+      ? [
+          ...(Array.isArray(githubProjectBundle.files) ? githubProjectBundle.files.map((file) => ({ path: file.path, content: file.content, encoding: 'utf-8' })) : []),
+          ...(Array.isArray(githubProjectBundle.assets) ? githubProjectBundle.assets.map((asset) => ({ path: asset.path, content: asset.contentBase64, encoding: 'base64', bytes: asset.bytes })) : [])
+        ]
+      : generatedFiles.map(({ path, content }) => ({ path, content, encoding: 'utf-8' }));
+    if (bundleFiles.length === 0) {
       setGithubCommitNotice('ولّد ملفات المشروع أولاً من مختبر البرمجة.');
       return;
     }
@@ -426,13 +433,13 @@ export default function App() {
             branch,
             message: 'Save project from Dahab AI',
             confirmation,
-            files: generatedFiles.map(({ path, content }) => ({ path, content }))
+            files: bundleFiles
           })
         }
       );
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'تعذّر حفظ المشروع في GitHub');
-      setGithubCommitNotice(`تم حفظ ${data.fileCount} ملفاً في ${data.repository} / ${data.branch}. commit: ${data.commitSha.slice(0, 8)} — لم يتم تشغيل المشروع أو نشره.`);
+      setGithubCommitNotice(`تم حفظ ${data.fileCount} ملفاً (نصي: ${data.fileCount - (githubProjectBundle?.assets?.length || 0)}، ثنائي: ${githubProjectBundle?.assets?.length || 0}) في ${data.repository} / ${data.branch}. commit: ${data.commitSha.slice(0, 8)} — لم يتم تشغيل المشروع أو نشره.`);
     } catch (error) {
       setGithubCommitNotice(error.message || 'تعذّر حفظ المشروع في GitHub');
     } finally {
@@ -811,7 +818,7 @@ export default function App() {
                   <div className="screen-footer"><span>عرض مباشر لحالة طلب التوليد</span><span>لا توجد محاكاة لحركة ماوس أو شاشة كمبيوتر</span></div>
                 </div>
                 <div className="desktop-pending"><b>سطح المكتب والتحكم بالماوس والكيبورد</b><small>سيظهر هنا بثّ شاشة بيئة التشغيل السحابية والتحكم باللمس من هاتفك بعد تجهيز الخادم المعزول. هذا الجزء غير متصل حالياً، لذلك لن نعرض حركة وهمية.</small></div>
-                <BrowserWorkspace generatedCode={codeResult} generatedFiles={generatedFiles} />
+                <BrowserWorkspace generatedCode={codeResult} generatedFiles={generatedFiles} onProjectBundle={(bundle) => { setGithubProjectBundle(bundle); setGithubCommitNotice(`تم تجهيز حزمة مساحة العمل: ${bundle.files.length} ملفاً نصياً و${bundle.assets.length} أصلاً ثنائياً. اختر المستودع والفرع لحفظها.`); }} />
               </section>
               {codeResult && <section className="code-result"><div className="code-result-head"><b>ملفات المشروع ({generatedFiles.length})</b><button type="button" onClick={() => navigator.clipboard?.writeText(codeResult)}>نسخ الكود</button></div><pre>{codeResult}</pre><small>تم توليد النص البرمجي. حفظه داخل مساحة المشروع لا يعني أنه شُغّل أو اختُبر أو بُني كـ APK.</small></section>}
               {!codeResult && !codeError && !generatingCode && <div className="setup-status"><span className="status-dot" /><div><b>جاهز لاستقبال طلبك</b><small>أرسل المهمة مرة واحدة، وستظهر هنا مراحل الاتصال والتوليد الحقيقية.</small></div></div>}
@@ -846,14 +853,14 @@ export default function App() {
                           {githubBranches[branchKey]?.map((item) => (
                             <div className="github-branch-row" key={item.name}>
                               <small>↳ {item.name} · {item.protected ? 'محمي' : 'غير محمي'} · {item.commitSha.slice(0, 8)}</small>
-                              {generatedFiles.length > 0 && repository.permissions?.contents && (
+                              {(generatedFiles.length > 0 || (githubProjectBundle && (githubProjectBundle.files.length + githubProjectBundle.assets.length) > 0)) && repository.permissions?.contents && (
                                 <button
                                   type="button"
                                   className="operation-approve"
                                   onClick={() => saveGeneratedFilesToGithub(installation.id, repository.fullName, item.name)}
                                   disabled={githubCommitLoading === `${installation.id}:${repository.fullName}:${item.name}`}
                                 >
-                                  {githubCommitLoading === `${installation.id}:${repository.fullName}:${item.name}` ? 'جارٍ حفظ ملفات المشروع...' : 'حفظ الملفات في هذا الفرع'}
+                                  {githubCommitLoading === `${installation.id}:${repository.fullName}:${item.name}` ? 'جارٍ حفظ ملفات المشروع...' : githubProjectBundle ? 'حفظ حزمة مساحة العمل في هذا الفرع' : 'حفظ الملفات المولّدة في هذا الفرع'}
                                 </button>
                               )}
                             </div>
