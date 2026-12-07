@@ -438,8 +438,14 @@ export default function App() {
         }
       );
       const data = await response.json();
+      if (!response.ok && data.recoveryRequired) {
+        setGithubCommitNotice(`${data.error} رقم commit للمراجعة: ${data.commitSha || 'غير متاح'}. جارٍ إعادة فحص الفروع قبل أي محاولة حفظ جديدة.`);
+        await loadGithubBranches(installationId, fullName);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || 'تعذّر حفظ المشروع في GitHub');
-      setGithubCommitNotice(`تم حفظ ${data.fileCount} ملفاً (نصي: ${data.fileCount - (githubProjectBundle?.assets?.length || 0)}، ثنائي: ${githubProjectBundle?.assets?.length || 0}) في ${data.repository} / ${data.branch}. commit: ${data.commitSha.slice(0, 8)} — لم يتم تشغيل المشروع أو نشره.`);
+      if (data.verified !== true) throw new Error('لم يؤكد GitHub قراءة commit بعد الحفظ؛ لن نعرض العملية على أنها ناجحة.');
+      setGithubCommitNotice(`تم حفظ ${data.fileCount} ملفاً والتحقق منها عبر GitHub (نصي: ${data.fileCount - (githubProjectBundle?.assets?.length || 0)}، ثنائي: ${githubProjectBundle?.assets?.length || 0}) في ${data.repository} / ${data.branch}. commit: ${data.commitSha.slice(0, 8)} — لم يتم تشغيل المشروع أو نشره.`);
     } catch (error) {
       setGithubCommitNotice(error.message || 'تعذّر حفظ المشروع في GitHub');
     } finally {
