@@ -53,6 +53,9 @@ export default function App() {
   const [githubAppStatus, setGithubAppStatus] = useState(null);
   const [githubAppLoading, setGithubAppLoading] = useState(false);
   const [githubAppError, setGithubAppError] = useState('');
+  const [githubInstallations, setGithubInstallations] = useState([]);
+  const [githubInstallationsLoading, setGithubInstallationsLoading] = useState(false);
+  const [githubInstallationsNote, setGithubInstallationsNote] = useState('');
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareRecords, setCloudflareRecords] = useState({});
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
@@ -330,6 +333,25 @@ export default function App() {
       setGithubAppError(error.message || 'تعذّر التحقق من GitHub App');
     } finally {
       setGithubAppLoading(false);
+    }
+  }
+
+  async function checkGithubInstallations() {
+    setGithubInstallationsLoading(true);
+    setGithubInstallationsNote('');
+    setGithubAppError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/github/installations`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر فحص تثبيتات GitHub App');
+      setGithubInstallations(Array.isArray(data.installations) ? data.installations : []);
+      setGithubInstallationsNote(data.note || '');
+    } catch (error) {
+      setGithubAppError(error.message || 'تعذّر فحص تثبيتات GitHub App');
+    } finally {
+      setGithubInstallationsLoading(false);
     }
   }
 
@@ -723,7 +745,16 @@ export default function App() {
                 <p>يفحص هذا الزر هوية GitHub App من الخادم باستخدام مفتاحه الخاص دون إظهار المفتاح للمتصفح. نجاح الفحص لا يعني تثبيت التطبيق على حساب GitHub ولا يفعّل حفظ المشاريع بعد.</p>
                 <button type="button" onClick={verifyGithubApp} disabled={githubAppLoading}>{githubAppLoading ? 'جارٍ التحقق...' : 'التحقق من GitHub App'}</button>
                 {githubAppError && <p className="login-error" role="alert">{githubAppError}</p>}
-                {githubAppStatus && <div className="setup-status" role="status"><span className="status-dot" /><div><b>{githubAppStatus.app?.name || githubAppStatus.app?.slug || 'GitHub App'} — تم التحقق من الهوية</b><small>{githubAppStatus.note}</small><small>التثبيت على الحساب: غير متحقق · تنفيذ وحفظ المشاريع: غير مفعّل</small></div></div>}
+                {githubAppStatus && <div className="setup-status" role="status"><span className="status-dot" /><div><b>{githubAppStatus.app?.name || githubAppStatus.app?.slug || 'GitHub App'} — تم التحقق من الهوية</b><small>{githubAppStatus.note}</small><small>التثبيت على الحساب: يحتاج فحصاً منفصلاً · تنفيذ وحفظ المشاريع: غير مفعّل</small></div></div>}
+                <button type="button" onClick={checkGithubInstallations} disabled={githubInstallationsLoading}>{githubInstallationsLoading ? 'جارٍ فحص التثبيتات...' : 'فحص تثبيتات GitHub App'}</button>
+                {githubInstallationsNote && <p role="status">{githubInstallationsNote}</p>}
+                {githubInstallations.length > 0 && <div className="projects-list">{githubInstallations.map((installation) => (
+                  <article className="project-card" key={installation.id}>
+                    <div><h3>{installation.account.login}</h3><small>{installation.targetType} · المستودعات: {installation.repositorySelection}</small><small>صلاحية المحتوى: {installation.permissions?.contents || 'غير متاحة'} · Pull requests: {installation.permissions?.pullRequests || 'غير متاحة'}</small></div>
+                    <span className="work-state">{installation.suspended ? 'موقوف' : 'مثبّت'}</span>
+                  </article>
+                ))}</div>}
+
               </section>
 
               <section className="project-form">
