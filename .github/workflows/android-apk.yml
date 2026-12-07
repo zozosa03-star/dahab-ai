@@ -1,6 +1,10 @@
 name: Build Android APK
 
 on:
+  push:
+    branches: [feature/ten-minute-media-lab]
+    paths:
+      - ".github/workflows/android-apk.yml"
   workflow_dispatch:
     inputs:
       framework:
@@ -34,8 +38,14 @@ on:
 permissions:
   contents: read
 
+env:
+  BUILD_FRAMEWORK: ${{ inputs.framework || 'capacitor' }}
+  BUILD_PROJECT_PATH: ${{ inputs.project_path || 'android-project' }}
+  BUILD_BUNDLE_PATH: ${{ inputs.bundle_path || '' }}
+  BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+
 concurrency:
-  group: android-apk-${{ github.ref }}-${{ inputs.framework }}
+  group: android-apk-${{ github.ref }}-${{ inputs.framework || 'capacitor' }}
   cancel-in-progress: false
 
 jobs:
@@ -47,13 +57,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Node.js
-        if: inputs.framework == 'capacitor'
+        if: env.BUILD_FRAMEWORK == 'capacitor'
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
       - name: Build Dahab AI web assets
-        if: inputs.framework == 'capacitor'
+        if: env.BUILD_FRAMEWORK == 'capacitor'
         shell: bash
         run: |
           set -euo pipefail
@@ -63,12 +73,12 @@ jobs:
           npx cap sync android
 
       - name: Validate existing native project
-        if: inputs.framework != 'capacitor'
+        if: env.BUILD_FRAMEWORK != 'capacitor'
         id: project
         shell: bash
         env:
-          PROJECT_PATH: ${{ inputs.project_path }}
-          BUNDLE_PATH: ${{ inputs.bundle_path }}
+          PROJECT_PATH: ${{ env.BUILD_PROJECT_PATH }}
+          BUNDLE_PATH: ${{ env.BUILD_BUNDLE_PATH }}
         run: |
           set -euo pipefail
           if [[ ! "$PROJECT_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$PROJECT_PATH" == /* ]] || [[ "$PROJECT_PATH" == *".."* ]] || [[ "$PROJECT_PATH" == *"//"* ]]; then
@@ -99,18 +109,18 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Set up Flutter
-        if: inputs.framework == 'flutter'
+        if: env.BUILD_FRAMEWORK == 'flutter'
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
       - name: Build Flutter APK
-        if: inputs.framework == 'flutter'
+        if: env.BUILD_FRAMEWORK == 'flutter'
         working-directory: ${{ steps.project.outputs.path }}
         shell: bash
         env:
-          BUILD_TYPE: ${{ inputs.build_type }}
+          BUILD_TYPE: ${{ env.BUILD_TYPE }}
         run: |
           set -euo pipefail
           flutter --version
@@ -122,11 +132,11 @@ jobs:
           fi
 
       - name: Build Gradle or Capacitor APK
-        if: inputs.framework == 'gradle' || inputs.framework == 'capacitor'
-        working-directory: ${{ inputs.framework == 'capacitor' && 'android' || steps.project.outputs.path }}
+        if: env.BUILD_FRAMEWORK == 'gradle' || env.BUILD_FRAMEWORK == 'capacitor'
+        working-directory: ${{ env.BUILD_FRAMEWORK == 'capacitor' && 'android' || steps.project.outputs.path }}
         shell: bash
         env:
-          BUILD_TYPE: ${{ inputs.build_type }}
+          BUILD_TYPE: ${{ env.BUILD_TYPE }}
         run: |
           set -euo pipefail
           if [[ ! -f ./gradlew ]]; then
@@ -143,7 +153,7 @@ jobs:
       - name: Collect APK files
         shell: bash
         env:
-          FRAMEWORK: ${{ inputs.framework }}
+          FRAMEWORK: ${{ env.BUILD_FRAMEWORK }}
           PROJECT_PATH: ${{ steps.project.outputs.path }}
         run: |
           set -euo pipefail
@@ -165,7 +175,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dahab-ai-${{ inputs.framework }}-${{ inputs.build_type }}-apk
+          name: dahab-ai-${{ env.BUILD_FRAMEWORK }}-${{ env.BUILD_TYPE }}-apk
           path: ${{ runner.temp }}/dahab-apk/*
           if-no-files-found: error
           retention-days: 14
