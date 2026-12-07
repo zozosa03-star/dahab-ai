@@ -60,6 +60,8 @@ export default function App() {
   const [githubRepositoriesLoading, setGithubRepositoriesLoading] = useState('');
   const [githubBranches, setGithubBranches] = useState({});
   const [githubBranchesLoading, setGithubBranchesLoading] = useState('');
+  const [githubCommitLoading, setGithubCommitLoading] = useState('');
+  const [githubCommitNotice, setGithubCommitNotice] = useState('');
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareRecords, setCloudflareRecords] = useState({});
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
@@ -393,6 +395,48 @@ export default function App() {
       setGithubAppError(error.message || 'تعذّر جلب فروع المستودع');
     } finally {
       setGithubBranchesLoading('');
+    }
+  }
+
+  async function saveGeneratedFilesToGithub(installationId, fullName, branch) {
+    if (!Array.isArray(generatedFiles) || generatedFiles.length === 0) {
+      setGithubCommitNotice('ولّد ملفات المشروع أولاً من مختبر البرمجة.');
+      return;
+    }
+    const [owner, repository] = String(fullName || '').split('/');
+    if (!owner || !repository || !branch) return;
+    const confirmation = window.prompt(
+      `سيتم حفظ ${generatedFiles.length} ملفاً في ${fullName} على الفرع ${branch}. لن يتم النشر أو تشغيل الكود. اكتب COMMIT_PROJECT_FILES للتأكيد:`
+    );
+    if (confirmation !== 'COMMIT_PROJECT_FILES') {
+      setGithubCommitNotice('تم إلغاء الحفظ؛ لم يُرسل أي commit.');
+      return;
+    }
+    const key = `${installationId}:${fullName}:${branch}`;
+    setGithubCommitLoading(key);
+    setGithubCommitNotice('');
+    setGithubAppError('');
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/owner/github/installations/${installationId}/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/commits`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            branch,
+            message: 'Save project from Dahab AI',
+            confirmation,
+            files: generatedFiles.map(({ path, content }) => ({ path, content }))
+          })
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر حفظ المشروع في GitHub');
+      setGithubCommitNotice(`تم حفظ ${data.fileCount} ملفاً في ${data.repository} / ${data.branch}. commit: ${data.commitSha.slice(0, 8)} — لم يتم تشغيل المشروع أو نشره.`);
+    } catch (error) {
+      setGithubCommitNotice(error.message || 'تعذّر حفظ المشروع في GitHub');
+    } finally {
+      setGithubCommitLoading('');
     }
   }
 
@@ -789,6 +833,7 @@ export default function App() {
                 {githubAppStatus && <div className="setup-status" role="status"><span className="status-dot" /><div><b>{githubAppStatus.app?.name || githubAppStatus.app?.slug || 'GitHub App'} — تم التحقق من الهوية</b><small>{githubAppStatus.note}</small><small>التثبيت على الحساب: يحتاج فحصاً منفصلاً · تنفيذ وحفظ المشاريع: غير مفعّل</small></div></div>}
                 <button type="button" onClick={checkGithubInstallations} disabled={githubInstallationsLoading}>{githubInstallationsLoading ? 'جارٍ فحص التثبيتات...' : 'فحص تثبيتات GitHub App'}</button>
                 {githubInstallationsNote && <p role="status">{githubInstallationsNote}</p>}
+                {githubCommitNotice && <p role="status">{githubCommitNotice}</p>}
                 {githubInstallations.length > 0 && <div className="projects-list">{githubInstallations.map((installation) => (
                   <article className="project-card" key={installation.id}>
                     <div><h3>{installation.account.login}</h3><small>{installation.targetType} · المستودعات: {installation.repositorySelection}</small><small>صلاحية المحتوى: {installation.permissions?.contents || 'غير متاحة'} · Pull requests: {installation.permissions?.pullRequests || 'غير متاحة'}</small>
@@ -798,7 +843,21 @@ export default function App() {
                         return <div className="github-repository-row" key={repository.id}>
                           <small>{repository.fullName} · الفرع الافتراضي: {repository.defaultBranch} · المحتوى: {repository.permissions?.contents ? 'قراءة وكتابة' : 'قراءة فقط'}</small>
                           <button type="button" className="operation-approve" onClick={() => loadGithubBranches(installation.id, repository.fullName)} disabled={githubBranchesLoading === branchKey}>{githubBranchesLoading === branchKey ? 'جارٍ جلب الفروع...' : 'عرض الفروع'}</button>
-                          {githubBranches[branchKey]?.map((item) => <small key={item.name}>↳ {item.name} · {item.protected ? 'محمي' : 'غير محمي'} · {item.commitSha.slice(0, 8)}</small>)}
+                          {githubBranches[branchKey]?.map((item) => (
+                            <div className="github-branch-row" key={item.name}>
+                              <small>↳ {item.name} · {item.protected ? 'محمي' : 'غير محمي'} · {item.commitSha.slice(0, 8)}</small>
+                              {generatedFiles.length > 0 && repository.permissions?.contents && (
+                                <button
+                                  type="button"
+                                  className="operation-approve"
+                                  onClick={() => saveGeneratedFilesToGithub(installation.id, repository.fullName, item.name)}
+                                  disabled={githubCommitLoading === `${installation.id}:${repository.fullName}:${item.name}`}
+                                >
+                                  {githubCommitLoading === `${installation.id}:${repository.fullName}:${item.name}` ? 'جارٍ حفظ ملفات المشروع...' : 'حفظ الملفات في هذا الفرع'}
+                                </button>
+                              )}
+                            </div>
+                          ))}
                         </div>;
                       })}
                     </div>
