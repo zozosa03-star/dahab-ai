@@ -607,7 +607,9 @@ test('project generation rejects unsafe, duplicate, oversized and malformed mode
   for (const files of [
     [{ path: '../escape.txt', content: 'x' }],
     [{ path: 'same.txt', content: 'x' }, { path: 'same.txt', content: 'y' }],
-    [{ path: 'large.txt', content: 'x'.repeat(1024 * 1024 + 1) }]
+    [{ path: 'large.txt', content: 'x'.repeat(1024 * 1024 + 1) }],
+    Array.from({ length: 101 }, (_, index) => ({ path: 'file-' + index + '.txt', content: 'x' })),
+    Array.from({ length: 11 }, (_, index) => ({ path: 'large-' + index + '.txt', content: 'x'.repeat(1024 * 1024) }))
   ]) {
     env.AI = { async run() { return { response: JSON.stringify({ files }) }; } };
     const response = await worker.fetch(request('/api/project/generate', {
