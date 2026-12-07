@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BrowserWorkspace from './BrowserWorkspace.jsx';
 import MediaStudio from './MediaStudio.jsx';
+import FileStudio from './FileStudio.jsx';
 
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
 
@@ -11,6 +12,7 @@ const sections = [
   { id: 'voice', icon: '♫', title: 'الصوت', desc: 'تحويل النص إلى كلام' },
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
   { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
+  { id: 'files', icon: '▧', title: 'الملفات', desc: 'استعراض وتحرير الملفات محلياً' },
   { id: 'ads', icon: '◈', title: 'إعلاناتي الخاصة', desc: 'إنشاء وحفظ مسودات لا يراها أحد غيرك' },
   { id: 'connections', icon: '⇄', title: 'اتصالات الحسابات', desc: 'حالة ربط خدماتك ومزودي الاستضافة' },
 ];
@@ -805,6 +807,8 @@ export default function App() {
             </div>
           ) : ['images', 'video', 'voice'].includes(active) ? (
             <div className="media-panel"><MediaStudio type={active} /></div>
+          ) : active === 'files' ? (
+            <FileStudio />
           ) : active === 'code' ? (
             <div className="code-panel">
               <form className="code-form" onSubmit={generateCode}>
