@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 const MAX_FILES = 30;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 80 * 1024 * 1024;
 const TEXT_PREVIEW_BYTES = 1024 * 1024;
 const TEXT_TYPES = new Set(['text/plain','text/markdown','text/csv','application/json','application/xml','text/xml']);
 
@@ -43,17 +44,31 @@ export default function FileStudio() {
   function addFiles(event) {
     const incoming = Array.from(event.target.files || []);
     event.target.value = '';
-    const accepted = incoming.filter(file => file.size <= MAX_FILE_BYTES);
+    const oversized = incoming.filter(file => file.size > MAX_FILE_BYTES);
     const room = Math.max(0, MAX_FILES - items.length);
-    const additions = accepted.slice(0, room).map((file, index) => ({ id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`, file }));
+    const usedBytes = items.reduce((sum, item) => sum + item.file.size, 0);
+    let remainingBytes = Math.max(0, MAX_TOTAL_BYTES - usedBytes);
+    const additions = [];
+    for (const file of incoming) {
+      if (file.size > MAX_FILE_BYTES || additions.length >= room || file.size > remainingBytes) continue;
+      additions.push({ id: `${Date.now()}-${additions.length}-${Math.random().toString(36).slice(2)}`, file });
+      remainingBytes -= file.size;
+    }
     setItems(current => [...current, ...additions]);
-    if (incoming.length !== accepted.length) setNotice('تم تجاهل ملفات يتجاوز حجمها 20 ميغابايت.');
-    else if (accepted.length > additions.length) setNotice('وصلت للحد الأقصى: 30 ملفاً.');
+    if (oversized.length) setNotice('تم تجاهل ملفات يتجاوز حجم الواحد منها 20 ميغابايت.');
+    else if (additions.length < incoming.length) setNotice('تم تجاهل بعض الملفات بسبب حد 30 ملفاً أو حد الحجم الإجمالي 80 ميغابايت.');
     else setNotice(additions.length ? `تمت إضافة ${additions.length} ملفاً محلياً.` : 'لم يتم اختيار ملفات.');
     if (!selectedId && additions.length) setSelectedId(additions[0].id);
   }
 
+  function selectFile(id) {
+    if (id === selectedId) return;
+    if (dirty && !window.confirm('لديك تعديلات لم تنزّلها. هل تريد تبديل الملف وفقدان هذه التعديلات؟')) return;
+    setSelectedId(id);
+  }
+
   function removeFile(id) {
+    if (dirty && selectedId === id && !window.confirm('لديك تعديلات لم تنزّلها. هل تريد إزالة الملف وفقدان هذه التعديلات؟')) return;
     setItems(current => current.filter(item => item.id !== id));
     if (selectedId === id) { setSelectedId(''); setContent(''); setDirty(false); }
     setNotice('تمت إزالة الملف من مساحة العمل المحلية فقط.');
@@ -73,8 +88,14 @@ export default function FileStudio() {
     try {
       const digest = await crypto.subtle.digest('SHA-256', await selected.file.arrayBuffer());
       const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-      await navigator.clipboard?.writeText(hex);
-      setNotice(`SHA-256: ${hex}${navigator.clipboard ? ' — تم نسخه' : ''}`);
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(hex);
+          copied = true;
+        }
+      } catch { /* Clipboard permission is optional; the hash remains available below. */ }
+      setNotice(`SHA-256: ${hex}${copied ? ' — تم نسخه' : ' — انسخه يدوياً'}`);
     } catch { setNotice('تعذّر حساب بصمة الملف.'); }
     finally { setBusy(false); }
   }
@@ -89,10 +110,10 @@ export default function FileStudio() {
 
   return <section className="file-studio">
     <div className="file-studio-head"><div><b>مساحة الملفات المحلية</b><small>استعراض وتحرير نصوص وتنزيل وحساب بصمة SHA-256</small></div><label className="file-add">إضافة ملفات<input type="file" multiple onChange={addFiles} /></label></div>
-    <p className="file-privacy">الملفات تبقى داخل المتصفح على جهازك؛ لا يتم رفعها إلى الخادم. الحد 30 ملفاً، و20 MB لكل ملف.</p>
+    <p className="file-privacy">الملفات تبقى داخل المتصفح على جهازك؛ لا يتم رفعها إلى الخادم. الحد 30 ملفاً، و20 MB لكل ملف، و80 MB إجمالاً.</p>
     <div className="file-workspace">
       <aside className="file-list" aria-label="قائمة الملفات">
-        {items.length === 0 ? <p className="file-empty">لم تضف ملفات بعد.</p> : items.map(item => <button type="button" key={item.id} className={selectedId === item.id ? 'file-item selected' : 'file-item'} onClick={() => setSelectedId(item.id)}><b>{item.file.name}</b><small>{(item.file.size / 1024).toFixed(1)} KB · {item.file.type || 'نوع غير محدد'}</small></button>)}
+        {items.length === 0 ? <p className="file-empty">لم تضف ملفات بعد.</p> : items.map(item => <button type="button" key={item.id} className={selectedId === item.id ? 'file-item selected' : 'file-item'} onClick={() => selectFile(item.id)}><b>{item.file.name}</b><small>{(item.file.size / 1024).toFixed(1)} KB · {item.file.type || 'نوع غير محدد'}</small></button>)}
       </aside>
       <div className="file-detail">
         {!selected ? <p className="file-empty">اختر ملفاً لعرض تفاصيله.</p> : <>
