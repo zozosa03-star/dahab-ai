@@ -137,27 +137,35 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       }
       const existing = await readManifest(pod);
       const incoming = [...bundle.files, ...(bundle.assets || [])];
-      const incomingPaths = incoming.map(item => item?.path);
+      if (incoming.some(item => !item || !safeProjectPath(item.path))) throw new Error('تحتوي الحزمة على مسار غير آمن أو عنصر غير صالح.');
+      const incomingPaths = incoming.map(item => item.path);
       if (new Set(incomingPaths).size !== incomingPaths.length) throw new Error('الحزمة تحتوي مسارات مكررة.');
       if (new Set([...existing.map(item => item.path), ...incomingPaths]).size > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
+      let incomingTextBytes = 0;
+      const preparedFiles = bundle.files.map(item => {
+        if (typeof item.content !== 'string') throw new Error('تحتوي الحزمة على محتوى ملف نصي غير صالح.');
+        const bytes = new TextEncoder().encode(item.content).byteLength;
+        if (bytes > MAX_FILE_BYTES) throw new Error('يوجد ملف يتجاوز الحد المسموح (1 ميغابايت).');
+        incomingTextBytes += bytes;
+        return { path: item.path, content: item.content, bytes };
+      });
       const preparedAssets = (bundle.assets || []).map(asset => {
-        if (!asset || !safeProjectPath(asset.path) || typeof asset.contentBase64 !== 'string') throw new Error('يوجد أصل ثنائي بمسار أو محتوى غير صالح.');
+        if (typeof asset.contentBase64 !== 'string') throw new Error('يوجد أصل ثنائي بمحتوى غير صالح.');
         const bytes = base64ToBytes(asset.contentBase64);
         if (Number.isInteger(asset.bytes) && asset.bytes !== bytes.byteLength) throw new Error('حجم الأصل الثنائي لا يطابق البيانات.');
         return { path: asset.path, bytes };
       });
       const finalAssetBytes = existing.filter(item => item.mode === 'binary' && !incomingPaths.includes(item.path)).reduce((sum, item) => sum + (Number(item.bytes) || 0), 0) + preparedAssets.reduce((sum, item) => sum + item.bytes.byteLength, 0);
       if (finalAssetBytes > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
+      if (incomingTextBytes + preparedAssets.reduce((sum, item) => sum + item.bytes.byteLength, 0) > MAX_BUNDLE_BYTES) throw new Error('محتوى الملفات يتجاوز حد الحزمة البالغ 24 ميغابايت.');
       const byPath = new Map(existing.map(item => [item.path, item]));
-      for (const item of bundle.files) {
-        if (!item || !safeProjectPath(item.path) || typeof item.content !== 'string') throw new Error('تحتوي الحزمة على مسار أو محتوى غير صالح.');
-        if (new TextEncoder().encode(item.content).byteLength > MAX_FILE_BYTES) throw new Error('يوجد ملف يتجاوز الحد المسموح (1 ميغابايت).');
+      for (const item of preparedFiles) {
         const target = PROJECT_ROOT + '/' + item.path;
         const parent = item.path.split('/').slice(0, -1).join('/');
         if (parent) await pod.createDirectory(PROJECT_ROOT + '/' + parent, { recursive: true });
         const handle = await pod.createFile(target, 'utf-8');
         try { await handle.write(item.content); } finally { await handle.close(); }
-        byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: new TextEncoder().encode(item.content).byteLength });
+        byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: item.bytes });
       }
       for (const asset of preparedAssets) {
         const parent = asset.path.split('/').slice(0, -1).join('/');
@@ -330,7 +338,8 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
         <b>ملفات المشروع</b>
         <div className="browser-project-actions">
           <button type="button" onClick={() => importInput.current?.click()} disabled={fileBusy}>استيراد حزمة مشروع</button>
-          <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>\n          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !generatedCode.trim()}>حفظ ملفات المشروع داخل مساحة العمل</button>
+          <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>
+          <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !generatedCode.trim()}>حفظ ملفات المشروع داخل مساحة العمل</button>
           <input ref={importInput} type="file" accept=".json,.dahab-project.json,application/json" onChange={importProject} hidden />
         </div>
         <div className="browser-register-file">
