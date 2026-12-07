@@ -125,7 +125,7 @@ function VideoStudio() {
     setNotice('تم تنزيل مخطط المشاهد JSON. لم يتم إنشاء فيديو MP4.');
   }
 
-  useEffect(() => () => scenes.forEach(scene => URL.revokeObjectURL(scene.url)), []);
+  const scenesRef = useRef(scenes);\n  scenesRef.current = scenes;\n  useEffect(() => () => scenesRef.current.forEach(scene => URL.revokeObjectURL(scene.url)), []);
 
   return <section className="media-studio">
     <div className="media-status"><b>مخطط الفيديو متعدد المشاهد</b><span>تجهيز محلي قبل ربط محرك الرندر</span></div>
