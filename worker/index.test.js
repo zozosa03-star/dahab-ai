@@ -44,13 +44,13 @@ function makeDb() {
           if (sql.startsWith("UPDATE owner_operations")) {
             const item = ownerOperations.get(values[0]);
             if (item && item.status === "awaiting_approval" && item.approval_required === 1) {
-              item.status = "approved";
+              item.status = sql.includes("status = 'cancelled'") ? "cancelled" : "approved";
               return { meta: { changes: 1 } };
             }
             return { meta: { changes: 0 } };
           }
           if (sql.startsWith("INSERT INTO owner_audit_log")) {
-            const action = ["operation_approved", "cloudflare_dns_record_created"].find((name) => sql.includes("'" + name + "'")) || "operation_planned";
+            const action = ["operation_approved", "operation_cancelled", "cloudflare_dns_record_created"].find((name) => sql.includes("'" + name + "'")) || "operation_planned";
             auditLog.push({ action, values });
             return { meta: { changes: 1 } };
           }
@@ -532,6 +532,50 @@ test('owner can plan a sensitive operation and approve it without falsely execut
   }), env);
   assert.equal(approved.status, 200);
   assert.equal((await approved.json()).executed, false);
+  assert.equal(env.DB.ownerOperations.get(plan.id).status, 'approved');
+});
+
+test('owner can cancel a pending operation once; cancellation is audited and never executes', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/operations', {
+    method: 'POST', token,
+    body: { kind: 'domain_purchase', provider: 'registrar', summary: 'تجربة خطة قابلة للإلغاء' }
+  }), env);
+  const plan = await created.json();
+
+  const cancelled = await worker.fetch(request('/api/operations/' + plan.id, {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(cancelled.status, 200);
+  assert.deepEqual(await cancelled.json(), { id: plan.id, status: 'cancelled', executed: false });
+  assert.equal(env.DB.ownerOperations.get(plan.id).status, 'cancelled');
+  assert.equal(env.DB.auditLog.filter((entry) => entry.action === 'operation_cancelled').length, 1);
+
+  const repeated = await worker.fetch(request('/api/operations/' + plan.id, {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(repeated.status, 409);
+});
+
+test('operation cancellation requires owner authentication and cannot cancel approved plans', async () => {
+  const env = makeEnv();
+  const unauthorized = await worker.fetch(request('/api/operations/' + 'a'.repeat(36), {
+    method: 'DELETE'
+  }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/operations', {
+    method: 'POST', token,
+    body: { kind: 'publish_public', provider: 'hosting', summary: 'خطة نشر تجريبية' }
+  }), env);
+  const plan = await created.json();
+  await worker.fetch(request('/api/operations/' + plan.id + '/approve', { method: 'POST', token }), env);
+  const cancelled = await worker.fetch(request('/api/operations/' + plan.id, {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(cancelled.status, 409);
   assert.equal(env.DB.ownerOperations.get(plan.id).status, 'approved');
 });
 
