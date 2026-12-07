@@ -113,6 +113,7 @@ function VideoStudio() {
 
   function exportPlan() {
     if (!title.trim() || !scenes.length) { setNotice('أدخل عنواناً وأضف صورة واحدة على الأقل قبل التصدير.'); return; }
+    if (total !== Number(duration)) { setNotice(`لا يمكن تصدير المخطط بعد: مجموع مدد المشاهد ${total} ثانية، بينما المدة المستهدفة ${duration} ثانية. عدّل مدد المشاهد حتى تتطابق تماماً.`); return; }
     const plan = {
       format: 'dahab-ai-video-project',
       version: 1,
@@ -135,12 +136,12 @@ function VideoStudio() {
     <label className="media-field">المدة المستهدفة (حتى 10 دقائق)<input type="number" min="1" max="600" value={duration} onChange={e => setDuration(Math.max(1, Math.min(600, Number(e.target.value) || 1)))} /></label>
     <div className="media-upload"><label className="media-file-label">إضافة صور للمشاهد<input type="file" accept="image/*" multiple onChange={addImages} /></label><small>حتى 9 صور مرجعية · 12 MB للصورة</small></div>
     <div className="scene-list">{scenes.map((scene, index) => <article className="scene-card" key={scene.id}>
-      <img src={scene.url} alt={scene.name} /><div className="scene-fields"><b>المشهد {index + 1}</b><small>{scene.name}</small><label>المدة بالثواني<input type="number" min="1" max="120" value={scene.seconds} onChange={e => updateScene(scene.id, { seconds: Math.max(1, Math.min(120, Number(e.target.value) || 1)) })} /></label><label>النص الظاهر<input value={scene.caption || ''} maxLength="300" onChange={e => updateScene(scene.id, { caption: e.target.value })} placeholder="عنوان أو تعليق للمشهد" /></label><button type="button" className="media-remove" onClick={() => removeScene(scene.id)}>حذف المشهد</button></div>
+      <img src={scene.url} alt={scene.name} /><div className="scene-fields"><b>المشهد {index + 1}</b><small>{scene.name}</small><label>المدة بالثواني<input type="number" min="1" max={duration} value={scene.seconds} onChange={e => updateScene(scene.id, { seconds: Math.max(1, Math.min(Number(duration) || 600, Number(e.target.value) || 1)) })} /></label><label>النص الظاهر<input value={scene.caption || ''} maxLength="300" onChange={e => updateScene(scene.id, { caption: e.target.value })} placeholder="عنوان أو تعليق للمشهد" /></label><button type="button" className="media-remove" onClick={() => removeScene(scene.id)}>حذف المشهد</button></div>
     </article>)}</div>
-    <div className="media-total">إجمالي مدة المشاهد: {total} ثانية · المدة المستهدفة: {duration} ثانية</div>
+    <div className="media-total" role="status">إجمالي مدة المشاهد: {total} ثانية · المدة المستهدفة: {duration} ثانية · {total === Number(duration) ? 'المدد متطابقة وجاهزة للتصدير' : total < Number(duration) ? `ينقص ${Number(duration) - total} ثانية` : `تجاوزت الهدف بـ ${total - Number(duration)} ثانية`}</div>
     <button type="button" onClick={exportPlan} disabled={busy || scenes.length === 0}>تصدير مخطط الفيديو</button>
     {notice && <p className="media-notice" role="status">{notice}</p>}
-    <p className="media-disclaimer">هذا محرر Storyboard يحفظ ترتيب المشاهد ومددها وتعليقاتها. لا يدّعي توليد فيديو أو MP4 قبل توفير محرك فيديو فعلي وتجربة التصدير.</p>
+    <p className="media-disclaimer">يشترط تطابق مجموع مدد المشاهد مع المدة المستهدفة قبل تصدير المخطط، حتى لا تُحفظ خطة زمنية مضللة. هذا محرر Storyboard يحفظ ترتيب المشاهد ومددها وتعليقاتها. لا يدّعي توليد فيديو أو MP4 قبل توفير محرك فيديو فعلي وتجربة التصدير.</p>
   </section>;
 }
 
