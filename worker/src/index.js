@@ -904,7 +904,7 @@ export default {
         ).bind(crypto.randomUUID(), "operation_planned", id, JSON.stringify({ kind: body.kind, provider: body.provider })).run();
         return json({ id, kind: body.kind, provider: body.provider, summary: body.summary.trim(), status, approval_required: approvalRequired, executed: false }, 201, headers);
       }
-      const cancelOperationMatch = url.pathname.match(/^\\/api\\/operations\\/([0-9a-f-]{36})$/i);
+      const cancelOperationMatch = url.pathname.match(/^\/api\/operations\/([0-9a-f-]{36})$/i);
       if (cancelOperationMatch && request.method === "DELETE") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const update = await env.DB.prepare(
