@@ -147,7 +147,6 @@ function validGitHubProjectFiles(input) {
     const path = file.path.trim();
     const parts = path.split("/");
     if (!path || path.length > 240 || path.startsWith("/") || path.includes("\\") ||
-    if (!path || path.length > 240 || path.startsWith("/") || path.includes("\\") ||
         parts.some((part) => !part || part === "." || part === ".." || !/^[a-zA-Z0-9._@+-]+$/.test(part)) ||
         seen.has(path)) {
       return { error: "المشروع يحتوي مسار ملف غير آمن أو مكرراً." };
