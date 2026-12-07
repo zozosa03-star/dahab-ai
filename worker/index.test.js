@@ -992,3 +992,88 @@ test('GitHub project commit rejects unsafe paths and missing explicit confirmati
   assert.equal(unconfirmed.status, 400);
   assert.equal(calls, 0);
 });
+
+
+test('GitHub project commit uploads validated binary assets as Git blobs and links their SHAs in the tree', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const { privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  env.GITHUB_APP_ID = '12345';
+  env.GITHUB_APP_PRIVATE_KEY = privateKey;
+  const parentSha = 'a'.repeat(40);
+  const treeSha = 'b'.repeat(40);
+  const blobSha = 'c'.repeat(40);
+  const newTreeSha = 'd'.repeat(40);
+  const commitSha = 'e'.repeat(40);
+  const binaryBase64 = 'AAECAwQ=';
+  const calls = [];
+  env.GITHUB_FETCH = async (url, init = {}) => {
+    calls.push({ url, method: init.method || 'GET', body: init.body });
+    if (url.endsWith('/app/installations?per_page=100')) return Response.json([{ id: 7, permissions: { contents: 'write' } }]);
+    if (url.endsWith('/app/installations/7/access_tokens')) return Response.json({ token: 'temporary-installation-token' });
+    if (url.endsWith('/repos/acme/demo')) return Response.json({ full_name: 'acme/demo', permissions: { push: true } });
+    if (url.endsWith('/git/ref/heads/main')) return Response.json({ object: { sha: parentSha } });
+    if (url.endsWith('/git/commits/' + parentSha)) return Response.json({ tree: { sha: treeSha } });
+    if (url.endsWith('/git/blobs')) return Response.json({ sha: blobSha });
+    if (url.endsWith('/git/trees')) return Response.json({ sha: newTreeSha });
+    if (url.endsWith('/git/commits')) return Response.json({ sha: commitSha, html_url: 'https://github.com/acme/demo/commit/' + commitSha });
+    if (url.endsWith('/git/refs/heads/main')) return Response.json({ object: { sha: commitSha } });
+    throw new Error('Unexpected GitHub request: ' + url);
+  };
+
+  const response = await worker.fetch(request('/api/owner/github/installations/7/repositories/acme/demo/commits', {
+    method: 'POST', token,
+    body: {
+      branch: 'main',
+      message: 'Save Dahab AI project assets',
+      confirmation: 'COMMIT_PROJECT_FILES',
+      files: [
+        { path: 'src/main.js', content: 'export default true;' },
+        { path: 'public/logo.png', content: binaryBase64, encoding: 'base64', bytes: 4 }
+      ]
+    }
+  }), env);
+
+  assert.equal(response.status, 201);
+  const data = await response.json();
+  assert.equal(data.saved, true);
+  assert.equal(data.binaryBytes, 4);
+  const blobCall = calls.find((call) => call.url.endsWith('/git/blobs'));
+  assert.deepEqual(JSON.parse(blobCall.body), { content: binaryBase64, encoding: 'base64' });
+  const treeCall = calls.find((call) => call.url.endsWith('/git/trees'));
+  const tree = JSON.parse(treeCall.body).tree;
+  assert.deepEqual(tree, [
+    { path: 'src/main.js', mode: '100644', type: 'blob', content: 'export default true;' },
+    { path: 'public/logo.png', mode: '100644', type: 'blob', sha: blobSha }
+  ]);
+});
+
+test('GitHub project commit rejects invalid base64 and binary size mismatches before contacting GitHub', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.GITHUB_APP_ID = '12345';
+  env.GITHUB_APP_PRIVATE_KEY = 'not-used-for-invalid-input';
+  let calls = 0;
+  env.GITHUB_FETCH = async () => { calls += 1; throw new Error('should not contact GitHub'); };
+
+  for (const asset of [
+    { path: 'public/logo.png', content: '%%%bad%%%', encoding: 'base64', bytes: 4 },
+    { path: 'public/logo.png', content: 'AAECAwQ=', encoding: 'base64', bytes: 5 }
+  ]) {
+    const response = await worker.fetch(request('/api/owner/github/installations/7/repositories/acme/demo/commits', {
+      method: 'POST', token,
+      body: {
+        branch: 'main',
+        message: 'Save files',
+        confirmation: 'COMMIT_PROJECT_FILES',
+        files: [asset]
+      }
+    }), env);
+    assert.equal(response.status, 400);
+  }
+  assert.equal(calls, 0);
+});
