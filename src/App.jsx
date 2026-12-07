@@ -50,6 +50,9 @@ export default function App() {
   const [connections, setConnections] = useState([]);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [connectionsError, setConnectionsError] = useState('');
+  const [githubAppStatus, setGithubAppStatus] = useState(null);
+  const [githubAppLoading, setGithubAppLoading] = useState(false);
+  const [githubAppError, setGithubAppError] = useState('');
   const [cloudflareZones, setCloudflareZones] = useState([]);
   const [cloudflareRecords, setCloudflareRecords] = useState({});
   const [cloudflareRecordsLoading, setCloudflareRecordsLoading] = useState('');
@@ -311,6 +314,24 @@ export default function App() {
   }
 
 
+
+  async function verifyGithubApp() {
+    setGithubAppLoading(true);
+    setGithubAppError('');
+    setGithubAppStatus(null);
+    try {
+      const response = await fetch(`${API_BASE}/api/owner/github/app`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'تعذّر التحقق من GitHub App');
+      setGithubAppStatus(data);
+    } catch (error) {
+      setGithubAppError(error.message || 'تعذّر التحقق من GitHub App');
+    } finally {
+      setGithubAppLoading(false);
+    }
+  }
 
   async function loadOperations() {
     setOperationsLoading(true);
@@ -696,6 +717,14 @@ export default function App() {
               {connectionsLoading ? <p className="projects-empty">جارٍ فحص إعدادات الخادم...</p> : <div className="projects-list">{connections.map((item) => (
                 <article className="project-card" key={item.id}><div><h3>{item.name}</h3><p>{item.note}</p><small>{item.status === 'not_configured' ? 'غير مربوط' : 'إعدادات موجودة — الموصل غير مختبر'}</small></div><span className="work-state">{item.executionReady ? 'جاهز' : 'غير جاهز'}</span></article>
               ))}</div>}
+
+              <section className="project-form">
+                <h2>GitHub — التحقق من التطبيق</h2>
+                <p>يفحص هذا الزر هوية GitHub App من الخادم باستخدام مفتاحه الخاص دون إظهار المفتاح للمتصفح. نجاح الفحص لا يعني تثبيت التطبيق على حساب GitHub ولا يفعّل حفظ المشاريع بعد.</p>
+                <button type="button" onClick={verifyGithubApp} disabled={githubAppLoading}>{githubAppLoading ? 'جارٍ التحقق...' : 'التحقق من GitHub App'}</button>
+                {githubAppError && <p className="login-error" role="alert">{githubAppError}</p>}
+                {githubAppStatus && <div className="setup-status" role="status"><span className="status-dot" /><div><b>{githubAppStatus.app?.name || githubAppStatus.app?.slug || 'GitHub App'} — تم التحقق من الهوية</b><small>{githubAppStatus.note}</small><small>التثبيت على الحساب: غير متحقق · تنفيذ وحفظ المشاريع: غير مفعّل</small></div></div>}
+              </section>
 
               <section className="project-form">
                 <h2>Cloudflare — فحص الحساب</h2>
