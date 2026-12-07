@@ -376,7 +376,7 @@ test('GitHub repository branches are listed only after installation and reposito
   assert.equal(JSON.stringify(data).includes('temporary-branch-token'), false);
   assert.equal(calls.length, 4);
 
-  const invalid = await worker.fetch(request('/api/owner/github/installations/987654/repositories/../dahab-ai/branches', { token }), env);
+  const invalid = await worker.fetch(request('/api/owner/github/installations/987654/repositories/bad%20owner/dahab-ai/branches', { token }), env);
   assert.equal(invalid.status, 400);
 });
 
