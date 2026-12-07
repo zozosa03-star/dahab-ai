@@ -455,12 +455,15 @@ export default {
       }
 
       // List repositories for one installation. The installation is verified against this App before minting a short-lived token.
-      const installationReposMatch = url.pathname.match(/^\\/api\\/owner\\/github\\/installations\\/(\\d+)\\/repositories$/);
-      if (installationReposMatch && request.method === "GET") {
+      const installationReposParts = url.pathname.split("/");
+      if (installationReposParts.length === 7 && installationReposParts[1] === "api" &&
+          installationReposParts[2] === "owner" && installationReposParts[3] === "github" &&
+          installationReposParts[4] === "installations" && installationReposParts[6] === "repositories" &&
+          request.method === "GET") {
         if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY) {
           return json({ error: "لم يتم إعداد GitHub App بعد." }, 503, headers);
         }
-        const installationId = Number(installationReposMatch[1]);
+        const installationId = Number(installationReposParts[5]);
         if (!Number.isSafeInteger(installationId) || installationId <= 0) {
           return json({ error: "رقم تثبيت GitHub غير صالح." }, 400, headers);
         }
