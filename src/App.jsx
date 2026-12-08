@@ -126,10 +126,19 @@ export default function App() {
         const response = await fetch(`${API_BASE}/api/me`, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        if (!response.ok) throw new Error('expired');
+        // Only a definitive authentication rejection invalidates the saved
+        // session. A temporary network error or server outage must not log
+        // the owner out or erase a still-valid 30-day token.
+        if (response.status === 401 || response.status === 403) {
+          localStorage.removeItem('dahab_owner_session');
+          if (!cancelled) {
+            setToken('');
+            setLoginError('انتهت الجلسة. سجّل الدخول من جديد للمتابعة.');
+          }
+        }
       } catch {
-        localStorage.removeItem('dahab_owner_session');
-        if (!cancelled) setToken('');
+        // Keep the saved token during offline periods; API actions will show
+        // their own connection error and the next launch can retry validation.
       } finally {
         if (!cancelled) setChecking(false);
       }
