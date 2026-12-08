@@ -141,7 +141,8 @@ function corsHeaders(request, env) {
   const allowedOrigins = new Set([
     "https://localhost",
     // Canonical Dahab AI frontend origin; APP_ORIGIN may add other exact origins.
-    "https://dahab-ai.zozosa03.workers.dev"
+    "https://dahab-ai.pages.dev",
+    "https://b4fe6330.dahab-ai.pages.dev"
   ]);
   for (const value of String(env.APP_ORIGIN || "").split(",")) {
     const candidate = value.trim();
