@@ -30,5 +30,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build web app
         run: npm run build
+      - name: Test Android permission manifest configuration
+        run: python3 -m unittest discover -s scripts -p 'test_configure_android_permissions.py'
       - name: Test Cloudflare Worker
         run: npm run test:worker
