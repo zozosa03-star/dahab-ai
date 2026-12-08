@@ -168,6 +168,42 @@ jobs:
             ./gradlew --no-daemon assembleDebug
           fi
 
+      - name: Verify packaged APK permissions
+        if: env.BUILD_TYPE == 'debug' || env.BUILD_TYPE == 'release'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            APK="android/app/build/outputs/apk/release/app-release.apk"
+          else
+            APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          if [[ ! -f "$APK" ]]; then
+            echo "Expected APK not found: $APK"
+            exit 1
+          fi
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$AAPT" dump permissions "$APK" | tee "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"
+          for permission in \
+            android.permission.INTERNET \
+            android.permission.ACCESS_NETWORK_STATE \
+            android.permission.CAMERA \
+            android.permission.RECORD_AUDIO \
+            android.permission.POST_NOTIFICATIONS \
+            android.permission.READ_MEDIA_IMAGES \
+            android.permission.READ_MEDIA_VIDEO \
+            android.permission.READ_MEDIA_AUDIO \
+            android.permission.READ_EXTERNAL_STORAGE; do
+            if ! grep -Fq "$permission" "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
+              echo "Missing packaged permission: $permission"
+              exit 1
+            fi
+          done
+          if grep -Eq 'android.permission.(MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|READ_CONTACTS|READ_SMS|READ_CALL_LOG)' "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
+            echo "Unexpected sensitive permission found in APK."
+            exit 1
+          fi
+          echo "Packaged APK permissions verified; no broad file-management or silent-install permission."
       - name: Collect APK files
         shell: bash
         env:
@@ -176,6 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dahab-apk"
+          if [[ -f "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt" ]]; then cp "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt" "$RUNNER_TEMP/dahab-apk/"; fi
           if [[ "$FRAMEWORK" == "flutter" ]]; then
             find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
           elif [[ "$FRAMEWORK" == "capacitor" ]]; then
