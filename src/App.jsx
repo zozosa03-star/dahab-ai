@@ -384,7 +384,12 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على إجابة');
-      setChatMessages((items) => [...items, { role: 'assistant', content: data.reply }].slice(-12));
+      setChatMessages((items) => [...items, {
+        role: 'assistant',
+        content: data.reply,
+        sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
+        searched: data.searched === true
+      }].slice(-12));
     } catch (error) {
       setChatError(error.message || 'تعذّر الاتصال بالمساعد');
     } finally {
@@ -1000,6 +1005,20 @@ export default function App() {
                     <article className={message.role === 'user' ? 'chat-message user-message' : 'chat-message assistant-message'} key={index}>
                       <b>{message.role === 'user' ? 'أنت' : 'دهب AI'}</b>
                       <p>{message.content}</p>
+                      {message.role === 'assistant' && message.sources?.length > 0 && (
+                        <div className="chat-sources">
+                          <b>مصادر البحث</b>
+                          <ol>
+                            {message.sources.map((source, sourceIndex) => (
+                              <li key={source.url || sourceIndex}>
+                                <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a>
+                                {source.provider && <small>{source.provider}</small>}
+                                {source.snippet && <p>{source.snippet}</p>}
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
                     </article>
                   ))}
                 </div>
