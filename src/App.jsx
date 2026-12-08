@@ -6,15 +6,13 @@ import FileStudio from './FileStudio.jsx';
 const API_BASE = 'https://dahab-ai-api.zozosa03.workers.dev';
 
 const sections = [
-  { id: 'assistant', icon: '✦', title: 'المساعد الذكي', desc: 'اسأل، اكتب، وخطّط' },
-  { id: 'images', icon: '▧', title: 'صناعة الصور', desc: 'صور وتصاميم بالذكاء الاصطناعي' },
-  { id: 'video', icon: '▶', title: 'صناعة الفيديو', desc: 'حوّل النصوص والصور إلى فيديو' },
-  { id: 'voice', icon: '♫', title: 'الصوت', desc: 'تحويل النص إلى كلام' },
+  { id: 'assistant', icon: '✦', title: 'المساعد', desc: 'احكي معه واكتب طلبك' },
   { id: 'code', icon: '⌘', title: 'البرمجة', desc: 'أنشئ مشاريعك وطوّرها' },
-  { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'ملفاتك وأعمالك المحفوظة' },
-  { id: 'files', icon: '▧', title: 'الملفات', desc: 'استعراض وتحرير الملفات محلياً' },
-  { id: 'ads', icon: '◈', title: 'إعلاناتي الخاصة', desc: 'إنشاء وحفظ مسودات لا يراها أحد غيرك' },
-  { id: 'connections', icon: '⇄', title: 'اتصالات الحسابات', desc: 'حالة ربط خدماتك ومزودي الاستضافة' },
+  { id: 'projects', icon: '▤', title: 'مشاريعي', desc: 'مشاريعك المحفوظة' },
+  { id: 'files', icon: '▧', title: 'ملفاتي', desc: 'استعراض وتحرير الملفات' },
+  { id: 'images', icon: '▧', title: 'الصور', desc: 'استوديو الصور' },
+  { id: 'video', icon: '▶', title: 'الفيديو', desc: 'استوديو الفيديو' },
+  { id: 'voice', icon: '♫', title: 'الصوت', desc: 'الصوت والمحادثة' },
 ];
 
 export default function App() {
