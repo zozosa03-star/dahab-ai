@@ -12,6 +12,7 @@ on:
       - "package-lock.json"
       - "capacitor.config.json"
       - "vite.config.*"
+      - "scripts/configure_android_permissions.py"
   workflow_dispatch:
     inputs:
       framework:
@@ -78,6 +79,7 @@ jobs:
           npm run build
           npx cap add android
           npx cap sync android
+          python3 scripts/configure_android_permissions.py android/app/src/main/AndroidManifest.xml
 
       - name: Validate existing native project
         if: env.BUILD_FRAMEWORK != 'capacitor'
