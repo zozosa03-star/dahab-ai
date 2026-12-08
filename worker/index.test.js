@@ -876,6 +876,7 @@ test('project generation returns validated multi-file text projects without clai
     async run(model, input) {
       assert.equal(model, '@cf/google/gemma-4-26b-a4b-it');
       assert.match(input.messages[0].content, /JSON صالحاً فقط/);
+      assert.match(input.messages[0].content, /Kotlin وJetpack Compose/);
       return { response: JSON.stringify({
         summary: 'تطبيق تجريبي',
         files: [
@@ -886,7 +887,7 @@ test('project generation returns validated multi-file text projects without clai
     }
   };
   const response = await worker.fetch(request('/api/project/generate', {
-    method: 'POST', token, body: { prompt: 'أنشئ تطبيق React بسيط' }
+    method: 'POST', token, body: { prompt: 'أنشئ تطبيق Android أصلي', target: 'android' }
   }), env);
   assert.equal(response.status, 200);
   const data = await response.json();
@@ -894,6 +895,9 @@ test('project generation returns validated multi-file text projects without clai
   assert.equal(data.saved, false);
   assert.equal(data.executed, false);
   assert.equal(data.tested, false);
+  assert.equal(data.built, false);
+  assert.equal(data.deployed, false);
+  assert.equal(data.target, 'android');
   assert.deepEqual(data.files.map(file => file.path), ['package.json', 'src/main.jsx']);
 });
 
@@ -931,6 +935,10 @@ test('project generation validates owner access and prompt size', async () => {
     method: 'POST', token, body: { prompt: 'x'.repeat(4001) }
   }), env);
   assert.equal(invalid.status, 400);
+  const invalidTarget = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ مشروعاً', target: 'unknown' }
+  }), env);
+  assert.equal(invalidTarget.status, 400);
 });
 
 test('owner can enqueue and inspect a code workspace job without claiming it ran', async () => {
