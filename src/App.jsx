@@ -91,6 +91,7 @@ export default function App() {
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceSpeaking, setVoiceSpeaking] = useState(false);
   const [voiceError, setVoiceError] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const recognitionRef = useRef(null);
@@ -174,17 +175,22 @@ export default function App() {
     voiceSpeakingRef.current = false;
     setVoiceActive(false);
     setVoiceListening(false);
+    setVoiceSpeaking(false);
     window.speechSynthesis?.cancel();
     try { recognitionRef.current?.stop(); } catch {}
     recognitionRef.current = null;
   }
 
   function startVoiceListening() {
-    if (!voiceActiveRef.current || voiceBusyRef.current || voiceSpeakingRef.current) return;
+    if (!voiceActiveRef.current || voiceBusyRef.current || voiceSpeakingRef.current || recognitionRef.current) return;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) { setVoiceError('التعرف على الكلام غير مدعوم هنا. جرّب Chrome المحدّث على Android.'); return; }
+    if (!SpeechRecognition) {
+      setVoiceError('التعرف على الكلام غير مدعوم هنا. افتح دهب AI في متصفح Chrome محدّث على Android.');
+      return;
+    }
     try {
       const recognition = new SpeechRecognition();
+      let messageSubmitted = false;
       recognition.lang = 'ar-SA';
       recognition.continuous = false;
       recognition.interimResults = true;
@@ -197,19 +203,109 @@ export default function App() {
           if (event.results[i].isFinal) finalText += value; else interim += value;
         }
         setVoiceTranscript(interim || finalText);
-        if (finalText.trim()) { try { recognition.stop(); } catch {} setVoiceTranscript(''); handleVoiceMessage(finalText.trim()); }
+        if (finalText.trim() && !messageSubmitted) {
+          messageSubmitted = true;
+          setVoiceTranscript('');
+          try { recognition.stop(); } catch {}
+          handleVoiceMessage(finalText.trim());
+        }
       };
       recognition.onerror = (event) => {
-        if (event.error !== 'no-speech' && event.error !== 'aborted') setVoiceError(event.error === 'not-allowed' ? 'اسمح باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر سماع الصوت. تحقق من الميكروفون.');
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          setVoiceError('الميكروفون غير مسموح. فعّل إذن الميكروفون للتطبيق أو المتصفح.');
+          voiceActiveRef.current = false;
+          setVoiceActive(false);
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          setVoiceError('تعذّر سماع الصوت. تحقق من الميكروفون وحاول مجدداً.');
+        }
       };
       recognition.onend = () => {
         setVoiceListening(false);
-        if (voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
-          window.setTimeout(() => startVoiceListening(), 350);
+        if (recognitionRef.current === recognition) recognitionRef.current = null;
+        // Retry after a recognition cycle ends. The guard inside
+        // startVoiceListening prevents overlap with an active request or speech.
+        if (voiceActiveRef.current) {
+          window.setTimeout(() => {
+            if (voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
+              startVoiceListening();
+            }
+          }, 450);
         }
       };
       recognition.start();
-    } catch { setVoiceListening(false); setVoiceError('تعذّر تشغيل الميكروفون.'); }
+    } catch {
+      recognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceError('تعذّر تشغيل الميكروفون. أغلق أي تطبيق آخر يستخدمه ثم حاول مجدداً.');
+    }
+  }
+
+  async function speakArabicReply(text) {
+    const synth = window.speechSynthesis;
+    const Utterance = window.SpeechSynthesisUtterance;
+    if (!synth || typeof Utterance !== 'function') {
+      throw new Error('ميزة نطق الردود غير متاحة في هذا المتصفح. افتح دهب AI في Chrome على Android.');
+    }
+
+    // Android may load its installed voices asynchronously. Wait briefly for
+    // the voice list before selecting an Arabic voice.
+    let voices = synth.getVoices();
+    if (!voices.length) {
+      await new Promise((resolve) => {
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          synth.removeEventListener?.('voiceschanged', finish);
+          resolve();
+        };
+        synth.addEventListener?.('voiceschanged', finish, { once: true });
+        window.setTimeout(finish, 1600);
+      });
+      voices = synth.getVoices();
+    }
+
+    const arabicVoice = voices.find((voice) => /^ar([_-]|$)/i.test(voice.lang || '')) ||
+      voices.find((voice) => /arab/i.test(`${voice.name || ''} ${voice.lang || ''}`));
+    const utterance = new Utterance(text);
+    utterance.lang = arabicVoice?.lang || 'ar-SA';
+    utterance.rate = 0.96;
+    utterance.pitch = 1;
+    utterance.volume = 1;
+    if (arabicVoice) utterance.voice = arabicVoice;
+
+    await new Promise((resolve, reject) => {
+      let started = false;
+      let settled = false;
+      let startWatchdog;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        if (startWatchdog) window.clearTimeout(startWatchdog);
+        if (error) reject(error); else resolve();
+      };
+      utterance.onstart = () => {
+        started = true;
+        voiceSpeakingRef.current = true;
+        setVoiceSpeaking(true);
+        setVoiceError('');
+      };
+      utterance.onend = () => finish();
+      utterance.onerror = (event) => {
+        const reason = event.error === 'language-unavailable'
+          ? 'لا يوجد صوت عربي مثبت على الجهاز. فعّل اللغة العربية في إعدادات تحويل النص إلى كلام.'
+          : event.error === 'not-allowed'
+            ? 'المتصفح منع تشغيل الصوت. أعد بدء الجلسة الصوتية ثم حاول مجدداً.'
+            : 'تعذّر تشغيل الرد الصوتي على الجهاز.';
+        finish(new Error(reason));
+      };
+      startWatchdog = window.setTimeout(() => {
+        if (!started) finish(new Error('لم يبدأ تشغيل الصوت. تحقق من مستوى الصوت وخدمة تحويل النص إلى كلام في إعدادات الجهاز.'));
+      }, 7000);
+      synth.cancel();
+      synth.resume?.();
+      synth.speak(utterance);
+    });
   }
 
   async function handleVoiceMessage(text) {
@@ -221,40 +317,32 @@ export default function App() {
     voiceMessagesRef.current = next;
     setVoiceMessages(next);
     try {
-      const response = await ownerFetch(`${API_BASE}/api/chat`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ messages: next }) });
+      const response = await ownerFetch(`${API_BASE}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ messages: next })
+      });
       const data = await response.json();
       if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على رد دهب AI');
       const updatedMessages = [...voiceMessagesRef.current, { role: 'assistant', content: data.reply }].slice(-12);
       voiceMessagesRef.current = updatedMessages;
       setVoiceMessages(updatedMessages);
-      const utterance = new SpeechSynthesisUtterance(data.reply);
-      utterance.lang = 'ar-SA';
-      const arabicVoice = window.speechSynthesis.getVoices().find(voice => voice.lang?.toLowerCase().startsWith('ar'));
-      if (arabicVoice) utterance.voice = arabicVoice;
-      voiceSpeakingRef.current = true;
-      utterance.onend = () => {
-        voiceSpeakingRef.current = false;
-        if (voiceActiveRef.current) startVoiceListening();
-      };
-      utterance.onerror = () => {
-        voiceSpeakingRef.current = false;
-        if (voiceActiveRef.current) startVoiceListening();
-      };
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      if (!voiceActiveRef.current) return;
+      await speakArabicReply(data.reply);
     } catch (error) {
-      setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
-      voiceSpeakingRef.current = false;
+      if (voiceActiveRef.current) setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
     } finally {
+      voiceSpeakingRef.current = false;
+      setVoiceSpeaking(false);
       voiceBusyRef.current = false;
       setVoiceBusy(false);
-      if (voiceActiveRef.current && !voiceSpeakingRef.current) startVoiceListening();
+      if (voiceActiveRef.current) startVoiceListening();
     }
   }
 
   function toggleVoiceSession() {
     if (voiceActiveRef.current) { stopVoiceSession(); return; }
-    if (!('speechSynthesis' in window)) { setVoiceError('تحويل الردود إلى صوت غير مدعوم في هذا المتصفح.'); return; }
+    if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') { setVoiceError('تحويل الردود إلى صوت غير مدعوم في هذا المتصفح. افتح دهب AI في Chrome على Android.'); return; }
     voiceActiveRef.current = true;
     setVoiceActive(true);
     setVoiceError('');
@@ -845,6 +933,7 @@ export default function App() {
     setVoiceActive(false);
     setVoiceListening(false);
     setVoiceBusy(false);
+    setVoiceSpeaking(false);
     setVoiceTranscript('');
     setVoiceError('');
     setActive('assistant');
@@ -910,7 +999,7 @@ export default function App() {
               <section className="voice-call-card" aria-label="المحادثة الصوتية">
                 <div className="voice-call-head"><div><b>محادثة صوتية مع دهب AI</b><small>تحدث بالعربية، وسيجيبك بصوت ثم يعود للاستماع تلقائياً</small></div><span className={voiceListening ? 'voice-live-dot listening' : 'voice-live-dot'} /></div>
                 <div className="voice-orb-wrap"><div className={voiceListening ? 'voice-orb listening' : voiceBusy ? 'voice-orb speaking' : 'voice-orb'}>♫</div></div>
-                <p className="voice-state" role="status">{voiceBusy ? 'دهب AI يجهّز الرد...' : voiceListening ? 'أسمعك الآن... تحدث' : voiceActive ? 'بانتظار تشغيل الميكروفون' : 'ابدأ جلسة صوتية للحديث مع دهب AI'}</p>
+                <p className="voice-state" role="status">{voiceBusy && !voiceSpeaking ? 'دهب AI يجهّز الرد...' : voiceSpeaking ? 'دهب AI يتحدث الآن...' : voiceListening ? 'أسمعك الآن... تحدث' : voiceActive ? 'بانتظار تشغيل الميكروفون' : 'ابدأ جلسة صوتية للحديث مع دهب AI'}</p>
                 {voiceTranscript && <p className="voice-transcript">{voiceTranscript}</p>}
                 <div className="voice-controls"><button type="button" onClick={toggleVoiceSession} className={voiceActive ? 'voice-stop' : 'voice-start'}>{voiceActive ? 'إنهاء المحادثة' : 'ابدأ المحادثة الصوتية'}</button></div>
                 {voiceError && <p className="chat-error" role="alert">{voiceError}</p>}
