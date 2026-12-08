@@ -99,6 +99,7 @@ export default function App() {
   const voiceActiveRef = useRef(false);
   const voiceBusyRef = useRef(false);
   const voiceSpeakingRef = useRef(false);
+  const voiceRestartTimerRef = useRef(null);
   const current = sections.find((item) => item.id === active) ?? sections[0];
 
   async function ownerFetch(url, options = {}) {
@@ -170,6 +171,8 @@ export default function App() {
   }, [active]);
 
   function stopVoiceSession() {
+    if (voiceRestartTimerRef.current) window.clearTimeout(voiceRestartTimerRef.current);
+    voiceRestartTimerRef.current = null;
     voiceActiveRef.current = false;
     voiceBusyRef.current = false;
     voiceSpeakingRef.current = false;
@@ -179,6 +182,21 @@ export default function App() {
     window.speechSynthesis?.cancel();
     try { recognitionRef.current?.stop(); } catch {}
     recognitionRef.current = null;
+  }
+
+  function scheduleVoiceListening(delay = 500, attempt = 0) {
+    if (voiceRestartTimerRef.current) window.clearTimeout(voiceRestartTimerRef.current);
+    voiceRestartTimerRef.current = window.setTimeout(() => {
+      voiceRestartTimerRef.current = null;
+      if (!voiceActiveRef.current || voiceBusyRef.current || voiceSpeakingRef.current) return;
+      // Wait for the previous Android recognition instance to fully close.
+      if (recognitionRef.current) {
+        if (attempt < 12) scheduleVoiceListening(300, attempt + 1);
+        else setVoiceError('توقف الاستماع. اضغط إيقاف ثم تشغيل المحادثة الصوتية من جديد.');
+        return;
+      }
+      startVoiceListening();
+    }, delay);
   }
 
   function startVoiceListening() {
@@ -224,12 +242,8 @@ export default function App() {
         if (recognitionRef.current === recognition) recognitionRef.current = null;
         // Retry after a recognition cycle ends. The guard inside
         // startVoiceListening prevents overlap with an active request or speech.
-        if (voiceActiveRef.current) {
-          window.setTimeout(() => {
-            if (voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
-              startVoiceListening();
-            }
-          }, 450);
+        if (voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
+          scheduleVoiceListening(500);
         }
       };
       recognition.start();
@@ -336,7 +350,7 @@ export default function App() {
       setVoiceSpeaking(false);
       voiceBusyRef.current = false;
       setVoiceBusy(false);
-      if (voiceActiveRef.current) startVoiceListening();
+      if (voiceActiveRef.current) scheduleVoiceListening(650);
     }
   }
 
