@@ -3,7 +3,7 @@ const JSON_HEADERS = {
   "cache-control": "no-store"
 };
 
-const SESSION_SECONDS = 12 * 60 * 60;
+const SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
