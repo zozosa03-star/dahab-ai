@@ -1268,23 +1268,23 @@ test('Capacitor Android localhost origin can preflight login and receive CORS he
 });
 
 
-test('canonical Dahab AI frontend origin is allowed even when APP_ORIGIN is missing', async () => {
+test('production Dahab AI Pages origin is allowed even when APP_ORIGIN is missing', async () => {
   const env = makeEnv();
   delete env.APP_ORIGIN;
   const preflight = await worker.fetch(request('/api/login', {
     method: 'OPTIONS',
-    origin: 'https://dahab-ai.zozosa03.workers.dev'
+    origin: 'https://dahab-ai.pages.dev'
   }), env);
   assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://dahab-ai.zozosa03.workers.dev');
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://dahab-ai.pages.dev');
 
   const loginResponse = await worker.fetch(request('/api/login', {
     method: 'POST',
-    origin: 'https://dahab-ai.zozosa03.workers.dev',
+    origin: 'https://dahab-ai.pages.dev',
     body: { password: env.OWNER_PASSWORD }
   }), env);
   assert.equal(loginResponse.status, 200);
-  assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://dahab-ai.zozosa03.workers.dev');
+  assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://dahab-ai.pages.dev');
 
   const untrusted = await worker.fetch(request('/api/login', {
     method: 'OPTIONS',
