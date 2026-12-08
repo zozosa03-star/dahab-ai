@@ -13,8 +13,6 @@ const sections = [
   { id: 'images', icon: '▧', title: 'الصور', desc: 'استوديو الصور' },
   { id: 'video', icon: '▶', title: 'الفيديو', desc: 'استوديو الفيديو' },
   { id: 'voice', icon: '♫', title: 'الصوت', desc: 'الصوت والمحادثة' },
-  { id: 'connections', icon: '⌁', title: 'الاتصالات', desc: 'ربط حساباتك وخدماتك' },
-  { id: 'ads', icon: '▣', title: 'الإعلانات', desc: 'إدارة مسودات إعلاناتك الخاصة' },
 ];
 
 export default function App() {
