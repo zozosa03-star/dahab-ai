@@ -5,6 +5,13 @@ on:
     branches: [feature/ten-minute-media-lab]
     paths:
       - ".github/workflows/android-apk.yml"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "vite.config.*"
   workflow_dispatch:
     inputs:
       framework:
