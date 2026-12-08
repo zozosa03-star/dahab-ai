@@ -110,7 +110,10 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       const terminal = await pod.createDefaultTerminal(terminalHost.current);
       const shellProcess = pod.run('bash', [], { terminal, cwd: PROJECT_ROOT });
       setStatus('ready');
-      void shellProcess.then(() => {
+      // BrowserPod runtimes may return a native Promise, a thenable, or no
+      // process handle on some browser/device combinations. Normalize it so
+      // chaining .catch never assumes a Promise-like return value.
+      void Promise.resolve(shellProcess).then(() => {
         if (podRef.current !== pod) return;
         podRef.current = null;
         setStatus('stopped');
