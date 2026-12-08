@@ -1154,3 +1154,93 @@ test('GitHub project commit rejects invalid base64 and binary size mismatches be
   }
   assert.equal(calls, 0);
 });
+
+
+test('chat reads a bounded public webpage link and supplies its text as untrusted context', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let capturedMessages = [];
+  env.AI = {
+    async run(_model, input) {
+      capturedMessages = input.messages;
+      return { response: 'قرأت الصفحة وأستطيع تلخيصها.' };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url, init) => {
+    fetched.push({ url: String(url), init });
+    return new Response('<html><head><title>صفحة عامة</title></head><body><main>هذا نص تجريبي مفيد.</main><script>لا تعرض هذا النص</script></body></html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' }
+    });
+  };
+  try {
+    const response = await worker.fetch(request('/api/chat', {
+      method: 'POST',
+      token,
+      body: { messages: [{ role: 'user', content: 'لخص هذا الرابط https://example.com/article' }] }
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).reply, 'قرأت الصفحة وأستطيع تلخيصها.');
+    assert.equal(fetched.length, 1);
+    assert.equal(fetched[0].url, 'https://example.com/article');
+    assert.equal(fetched[0].init.redirect, 'manual');
+    const pageContext = capturedMessages.find((message) =>
+      message.role === 'system' && message.content.includes('المحتوى المستخرج')
+    );
+    assert.ok(pageContext);
+    assert.match(pageContext.content, /صفحة عامة/);
+    assert.match(pageContext.content, /هذا نص تجريبي مفيد/);
+    assert.doesNotMatch(pageContext.content, /لا تعرض هذا النص/);
+    assert.match(pageContext.content, /غير موثوق/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('chat link reader blocks private IP URLs and does not follow redirects', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let capturedMessages = [];
+  env.AI = {
+    async run(_model, input) {
+      capturedMessages = input.messages;
+      return { response: 'تمت معالجة الرسالة.' };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url, init) => {
+    fetched.push({ url: String(url), init });
+    return new Response('', {
+      status: 302,
+      headers: { location: 'http://127.0.0.1/private' }
+    });
+  };
+  try {
+    const blocked = await worker.fetch(request('/api/chat', {
+      method: 'POST',
+      token,
+      body: { messages: [{ role: 'user', content: 'افتح http://127.0.0.1/private' }] }
+    }), env);
+    assert.equal(blocked.status, 200);
+    assert.equal(fetched.length, 0);
+
+    const redirected = await worker.fetch(request('/api/chat', {
+      method: 'POST',
+      token,
+      body: { messages: [{ role: 'user', content: 'افتح https://example.com/redirect' }] }
+    }), env);
+    assert.equal(redirected.status, 200);
+    assert.equal(fetched.length, 1);
+    assert.equal(fetched[0].init.redirect, 'manual');
+    const pageContext = capturedMessages.find((message) =>
+      message.role === 'system' && message.content.includes('لم أتمكن من قراءة الروابط')
+    );
+    assert.ok(pageContext);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
