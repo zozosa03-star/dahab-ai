@@ -796,7 +796,9 @@ test('owner chat sends validated conversation to Workers AI and returns the answ
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     reply: 'أهلاً بك في دهب AI',
-    model: '@cf/google/gemma-4-26b-a4b-it'
+    model: '@cf/google/gemma-4-26b-a4b-it',
+    searched: false,
+    sources: []
   });
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
