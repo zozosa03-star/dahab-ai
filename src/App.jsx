@@ -34,6 +34,7 @@ export default function App() {
   const [savingProject, setSavingProject] = useState(false);
   const [projectNotice, setProjectNotice] = useState('');
   const [codePrompt, setCodePrompt] = useState('');
+  const [codeTarget, setCodeTarget] = useState('auto');
   const [codeResult, setCodeResult] = useState('');
   const [generatedFiles, setGeneratedFiles] = useState([]);
   const [codeError, setCodeError] = useState('');
@@ -414,7 +415,7 @@ export default function App() {
           'content-type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ prompt: task })
+        body: JSON.stringify({ prompt: task, target: codeTarget })
       });
       const data = await response.json();
       if (!response.ok || !Array.isArray(data.files) || !data.files.length) throw new Error(data.error || 'تعذّر توليد ملفات المشروع');
@@ -1051,7 +1052,16 @@ export default function App() {
               <form className="code-form" onSubmit={generateCode}>
                 <h2>مبرمج دهب AI</h2>
                 <p>اكتب وصف التطبيق أو اللعبة. سيحاول دهب AI إنشاء ملفات مشروع متعددة يمكنك حفظها في مساحة العمل المحلية ثم تصديرها.</p>
-                <textarea value={codePrompt} onChange={(event) => setCodePrompt(event.target.value)} maxLength={4000} rows={6} placeholder="مثال: أنشئ صفحة تسجيل دخول React بتصميم ذهبي وأسود..." aria-label="وصف مهمة البرمجة" required />
+                <label className="code-target-label" htmlFor="code-target">نوع المشروع</label>
+                <select id="code-target" className="code-target-select" value={codeTarget} onChange={(event) => setCodeTarget(event.target.value)}>
+                  <option value="auto">اكتشف النوع تلقائياً من وصفي</option>
+                  <option value="web">موقع ويب متكامل</option>
+                  <option value="fullstack">موقع + خادم + قاعدة بيانات</option>
+                  <option value="android">تطبيق Android أصلي APK</option>
+                  <option value="game">لعبة</option>
+                  <option value="api">API وخدمات خلفية</option>
+                </select>
+                <textarea value={codePrompt} onChange={(event) => setCodePrompt(event.target.value)} maxLength={4000} rows={6} placeholder="اكتب الفكرة بكلماتك، مثلاً: متجر إلكتروني عربي مع تسجيل دخول وسلة شراء..." aria-label="وصف مهمة البرمجة" required />
                 {codeError && <div className="chat-error" role="alert">{codeError}</div>}
                 <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'أنشئ ملفات المشروع ✦'}</button>
               </form>
