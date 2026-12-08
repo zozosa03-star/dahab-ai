@@ -71,8 +71,8 @@ Still not implemented or verified:
 - GitHub App installation callback/OAuth handoff and durable installation-to-owner binding across sessions.
 - Encrypted credential persistence (the current flow avoids persistence and mints a short-lived installation token per request).
 - Real GitHub App end-to-end testing against a separately installed test App and repository.
-- A guided conflict-resolution/retry interface and pagination beyond the first 100 repositories/branches. If read-back fails after a commit attempt, the owner UI now shows the commit SHA and automatically refreshes the selected repository's branch list before another save can be attempted.
-- A real GitHub App end-to-end test against a separately installed test App and repository.
+- A guided conflict-resolution/retry interface. If read-back fails after a commit attempt, the owner UI now shows the commit SHA and automatically refreshes the selected repository's branch list before another save can be attempted.
+- Pagination is implemented for installations, repositories, and branches through page-based API requests and owner UI “load more” controls. It has not yet been validated against a live installation containing more than 100 entries.
 - Automatic APK build triggering after a commit. Saving to GitHub is separate from building, publishing, or deployment.
 
 The GitHub connector used by ChatGPT to edit this repository is separate from Dahab AI's own runtime and is not treated as an in-app connection. Do not describe the integration as fully connected or production-ready until the remaining items are implemented and tested.
