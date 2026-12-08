@@ -1216,6 +1216,18 @@ export default {
         if (!body || typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 4000) {
           return json({ error: "اكتب وصف المشروع بما لا يتجاوز 4000 حرف." }, 400, headers);
         }
+        const target = typeof body.target === "string" ? body.target : "auto";
+        const targetProfiles = {
+          auto: "استنتج المنصة والبنية الأنسب من وصف المالك، ولا تفرض تقنية غير لازمة.",
+          web: "أنشئ موقع ويب قابلاً للتشغيل مع package.json وملفات المصدر وإعدادات البناء وREADME وتعليمات التشغيل. اجعل التصميم متجاوباً ويدعم العربية RTL عند ملاءمة الطلب.",
+          fullstack: "أنشئ تطبيقاً متكاملاً بواجهة وخادم API وقاعدة بيانات. أضف مخطط قاعدة البيانات وترحيلاتها والتحقق من المدخلات ومعالجة الأخطاء وملف env.example خالياً من الأسرار وREADME للتشغيل المحلي والنشر. لا تدّعِ أن الخدمات السحابية أُنشئت.",
+          android: "أنشئ تطبيق Android أصلياً باستخدام Kotlin وJetpack Compose وMaterial 3، مع Gradle وAndroidManifest.xml وملفات الموارد اللازمة. لا تستخدم WebView أو صفحة HTML كتطبيق. أضف تعليمات بناء APK وREADME. لا تضع مفاتيح توقيع أو أسراراً.",
+          game: "أنشئ لعبة قابلة للتشغيل وحدد المحرك الأنسب من الطلب. إن كانت لعبة ويب فأضف HTML/CSS/JS وملفات التشغيل، وإن كانت Android فأضف مشروع Android أصلياً. أضف README وتعليمات البناء.",
+          api: "أنشئ خدمة API قابلة للتشغيل مع مسارات واضحة والتحقق من المدخلات والأمان والاختبارات وملف env.example خالياً من الأسرار وREADME."
+        };
+        if (!Object.hasOwn(targetProfiles, target)) {
+          return json({ error: "نوع المشروع المحدد غير مدعوم." }, 400, headers);
+        }
         if (!env.AI || typeof env.AI.run !== "function") {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
         }
@@ -1224,7 +1236,7 @@ export default {
             messages: [
               {
                 role: "system",
-                content: 'أنت مهندس برمجيات داخل دهب AI. أنشئ مشروعاً متعدد الملفات وفق طلب المالك. أخرج JSON صالحاً فقط دون Markdown أو أسوار كود، بالشكل الدقيق: {"summary":"شرح عربي موجز","files":[{"path":"relative/path.ext","content":"المحتوى الكامل كنص"}]}. لا تضع ملفات ثنائية. ابدأ بمشروع صغير قابل للتشغيل، أضف ملفات الإعداد والشرح اللازمة، ولا تكتب أسراراً أو مفاتيح. المسارات نسبية ولا تستخدم .. أو مسارات مطلقة. لا تدّعِ تشغيل المشروع أو اختباره أو بناء APK. لا تنشئ وظائف ضارة أو سرقة بيانات أو تجاوز صلاحيات. اجعل كل ملف كاملاً.'
+                content: 'أنت مهندس برمجيات رئيسي داخل دهب AI. حوّل الفكرة القصيرة إلى مشروع منظم وقابل للبناء، لا إلى مقتطف كود. أخرج JSON صالحاً فقط دون Markdown أو أسوار كود، بالشكل الدقيق: {"summary":"شرح عربي موجز","files":[{"path":"relative/path.ext","content":"المحتوى الكامل كنص"}]}. ملف المشروع يجب أن يتضمن كل ملفات المصدر والإعدادات والاعتماديات والاختبارات الأساسية وREADME حسب المنصة. ابدأ بنطاق صغير متماسك، لا تضع ملفات ثنائية. ' + targetProfiles[target] + ' لا تكتب أسراراً أو مفاتيح أو بيانات اعتماد. المسارات نسبية وآمنة ولا تستخدم .. أو مسارات مطلقة. لا تدّعِ تشغيل المشروع أو اختباره أو إنشاء APK أو نشر دومين؛ هذه خطوات تحتاج أدوات بناء ونشر فعلية. لا تنشئ وظائف ضارة أو سرقة بيانات أو تجاوز صلاحيات. اجعل كل ملف كاملاً ومتوافقاً مع بقية الملفات.'
               },
               { role: "user", content: body.prompt.trim() }
             ],
@@ -1266,12 +1278,15 @@ export default {
           }
           return json({
             summary: typeof project.summary === "string" ? project.summary.slice(0, 2000) : "تم إنشاء ملفات المشروع.",
+            target,
             files,
             fileCount: files.length,
             totalBytes,
             saved: false,
             executed: false,
             tested: false,
+            built: false,
+            deployed: false,
             model: "@cf/google/gemma-4-26b-a4b-it"
           }, 200, headers);
         } catch {
