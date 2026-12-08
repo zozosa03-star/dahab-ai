@@ -1244,3 +1244,25 @@ test('chat link reader blocks private IP URLs and does not follow redirects', as
   }
 });
 
+
+
+test('Capacitor Android localhost origin can preflight login and receive CORS headers', async () => {
+  const env = makeEnv();
+  const preflight = await worker.fetch(request('/api/login', {
+    method: 'OPTIONS',
+    origin: 'https://localhost'
+  }), env);
+
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://localhost');
+  assert.match(preflight.headers.get('access-control-allow-methods') || '', /POST/);
+  assert.match(preflight.headers.get('access-control-allow-headers') || '', /content-type/i);
+
+  const loginResponse = await worker.fetch(request('/api/login', {
+    method: 'POST',
+    origin: 'https://localhost',
+    body: { password: env.OWNER_PASSWORD }
+  }), env);
+  assert.equal(loginResponse.status, 200);
+  assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://localhost');
+});
