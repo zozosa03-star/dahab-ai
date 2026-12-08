@@ -222,10 +222,14 @@ export default function App() {
       recognition.onend = () => {
         setVoiceListening(false);
         if (recognitionRef.current === recognition) recognitionRef.current = null;
-        // Restart only after silence. A recognized message is restarted after
-        // the assistant has finished speaking, avoiding a microphone/speaker race.
-        if (!messageSubmitted && voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
-          window.setTimeout(() => startVoiceListening(), 450);
+        // Retry after a recognition cycle ends. The guard inside
+        // startVoiceListening prevents overlap with an active request or speech.
+        if (voiceActiveRef.current) {
+          window.setTimeout(() => {
+            if (voiceActiveRef.current && !voiceBusyRef.current && !voiceSpeakingRef.current) {
+              startVoiceListening();
+            }
+          }, 450);
         }
       };
       recognition.start();
