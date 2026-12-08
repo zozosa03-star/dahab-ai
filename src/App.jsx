@@ -327,9 +327,10 @@ export default function App() {
       const updatedMessages = [...voiceMessagesRef.current, { role: 'assistant', content: data.reply }].slice(-12);
       voiceMessagesRef.current = updatedMessages;
       setVoiceMessages(updatedMessages);
+      if (!voiceActiveRef.current) return;
       await speakArabicReply(data.reply);
     } catch (error) {
-      setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
+      if (voiceActiveRef.current) setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
     } finally {
       voiceSpeakingRef.current = false;
       setVoiceSpeaking(false);
