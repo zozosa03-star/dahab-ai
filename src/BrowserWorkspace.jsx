@@ -109,20 +109,25 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       await ensureProjectRoot(pod);
       const terminal = await pod.createDefaultTerminal(terminalHost.current);
       const shellProcess = pod.run('bash', [], { terminal, cwd: PROJECT_ROOT });
+      if (!shellProcess || typeof shellProcess.then !== 'function') {
+        throw new Error('لم تُرجع بيئة BrowserPod جلسة تشغيل صالحة للطرفية.');
+      }
       setStatus('ready');
-      // BrowserPod runtimes may return a native Promise, a thenable, or no
-      // process handle on some browser/device combinations. Normalize it so
-      // chaining .catch never assumes a Promise-like return value.
-      void Promise.resolve(shellProcess).then(() => {
-        if (podRef.current !== pod) return;
-        podRef.current = null;
-        setStatus('stopped');
-      }).catch((cause) => {
-        if (podRef.current !== pod) return;
-        podRef.current = null;
-        setError(cause?.message || 'توقفت جلسة الطرفية بسبب خطأ.');
-        setStatus('error');
-      });
+      // Await the documented BrowserPod run() promise in an isolated task.
+      // This avoids chaining .catch onto a non-standard then() return value.
+      void (async () => {
+        try {
+          await shellProcess;
+          if (podRef.current !== pod) return;
+          podRef.current = null;
+          setStatus('stopped');
+        } catch (cause) {
+          if (podRef.current !== pod) return;
+          podRef.current = null;
+          setError(cause?.message || 'توقفت جلسة الطرفية بسبب خطأ.');
+          setStatus('error');
+        }
+      })();
     } catch (cause) {
       podRef.current = null;
       setError(cause?.message || 'تعذّر تشغيل بيئة البرمجة على هذا المتصفح.');
