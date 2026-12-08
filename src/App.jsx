@@ -18,7 +18,7 @@ const sections = [
 ];
 
 export default function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('dahab_owner_session') || '');
+  const [token, setToken] = useState(() => localStorage.getItem('dahab_owner_session') || '');
   const [checking, setChecking] = useState(true);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -105,7 +105,7 @@ export default function App() {
   async function ownerFetch(url, options = {}) {
     const response = await fetch(url, options);
     if (response.status === 401 && token) {
-      sessionStorage.removeItem('dahab_owner_session');
+      localStorage.removeItem('dahab_owner_session');
       setToken('');
       setPassword('');
       setLoginError('انتهت جلسة المالك أو لم تعد صالحة. سجّل الدخول من جديد للمتابعة.');
@@ -130,7 +130,7 @@ export default function App() {
         });
         if (!response.ok) throw new Error('expired');
       } catch {
-        sessionStorage.removeItem('dahab_owner_session');
+        localStorage.removeItem('dahab_owner_session');
         if (!cancelled) setToken('');
       } finally {
         if (!cancelled) setChecking(false);
@@ -698,7 +698,7 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok || !data.token) throw new Error(data.error || 'تعذّر تسجيل الدخول');
-      sessionStorage.setItem('dahab_owner_session', data.token);
+      localStorage.setItem('dahab_owner_session', data.token);
       setToken(data.token);
       setPassword('');
     } catch (error) {
@@ -764,7 +764,7 @@ export default function App() {
   function logout() {
     // Stop browser media APIs before clearing the owner session and private workspace state.
     stopVoiceSession();
-    sessionStorage.removeItem('dahab_owner_session');
+    localStorage.removeItem('dahab_owner_session');
     setToken('');
     setPassword('');
     setLoginError('');
@@ -844,7 +844,7 @@ export default function App() {
   }
 
   if (checking) {
-    return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ التحقق من جلسة الدخول...</p></div></div>;
+    return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ تجهيز مساحة العمل...</p></div></div>;
   }
 
   if (!token) {
@@ -854,11 +854,11 @@ export default function App() {
           <span className="brand-mark">ذ</span>
           <h1>دهب AI</h1>
           <p>مساحة العمل الخاصة بك</p>
-          <label htmlFor="owner-password">كلمة مرور المالك</label>
+          <label htmlFor="owner-password">تفعيل هذا الجهاز مرة واحدة</label>
           <input id="owner-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="أدخل كلمة المرور" required />
           {loginError && <div className="login-error" role="alert">{loginError}</div>}
           <button type="submit" disabled={!password || loggingIn}>{loggingIn ? 'جارٍ الدخول...' : 'دخول'}</button>
-          <small>الدخول مخصص لمالك المنصة فقط</small>
+          <small>سيبقى هذا الجهاز متصلاً لمدة 30 يوماً</small>
         </form>
       </div>
     );
