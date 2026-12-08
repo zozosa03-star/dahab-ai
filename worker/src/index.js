@@ -138,7 +138,11 @@ function corsHeaders(request, env) {
   // Capacitor Android serves the bundled app from https://localhost
   // (capacitor.config.json sets androidScheme to "https"). Keep the
   // deployed web origin configurable, and allow this exact native origin.
-  const allowedOrigins = new Set(["https://localhost"]);
+  const allowedOrigins = new Set([
+    "https://localhost",
+    // Canonical Dahab AI frontend origin; APP_ORIGIN may add other exact origins.
+    "https://dahab-ai.zozosa03.workers.dev"
+  ]);
   for (const value of String(env.APP_ORIGIN || "").split(",")) {
     const candidate = value.trim();
     if (!candidate) continue;
