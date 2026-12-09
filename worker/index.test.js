@@ -1028,6 +1028,49 @@ test('project generation rejects unsafe, duplicate, oversized and malformed mode
   assert.equal(malformed.status, 502);
 });
 
+test('project generation repairs malformed model JSON once before failing', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let calls = 0;
+  env.AI = {
+    async run() {
+      calls += 1;
+      if (calls === 1) return { response: '{"summary":"broken","files":[{"path":"src/main.js","content":"const x = "}' };
+      return { response: JSON.stringify({
+        summary: 'مشروع بعد إصلاح تنسيق النتيجة',
+        files: [{ path: 'src/main.js', content: 'console.log("ready");' }]
+      }) };
+    }
+  };
+  const response = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ مشروع JavaScript بسيط' }
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(calls, 2);
+  assert.equal(data.files[0].path, 'src/main.js');
+  assert.match(data.files[0].content, /console\.log/);
+});
+
+test('project generation extracts a complete JSON object from surrounding model prose', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = {
+    async run() {
+      return { response: 'النتيجة المطلوبة:\n' + JSON.stringify({
+        summary: 'مشروع يتضمن أقواساً داخل النص',
+        files: [{ path: 'README.md', content: 'استخدم {value} ثم تابع.' }]
+      }) + '\nانتهى.' };
+    }
+  };
+  const response = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ ملف توثيق' }
+  }), env);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.files[0].content, 'استخدم {value} ثم تابع.');
+});
+
 test('project generation validates owner access and prompt size', async () => {
   const env = makeEnv();
   const unauthorized = await worker.fetch(request('/api/project/generate', {
