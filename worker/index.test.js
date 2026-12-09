@@ -1510,6 +1510,13 @@ test('isolated runner can claim one job, heartbeat it, and report a terminal res
     body: { status: 'failed', summary: 'invalid id' }
   }), env);
   assert.equal(invalidId.status, 404);
+
+  // A 36-character string is not sufficient: require canonical UUID
+  // version and variant bits before accepting the route.
+  const malformedUuid = await worker.fetch(request('/internal/runner/jobs/00000000-0000-0000-0000-000000000000/heartbeat', {
+    method: 'POST', token: env.RUNNER_TOKEN, body: {}
+  }), env);
+  assert.equal(malformedUuid.status, 404);
 });
 
 
