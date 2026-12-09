@@ -5,6 +5,7 @@ import { handlePasswordAuthRequest } from "../src/password-auth.js";
 const SECRET = "test-account-session-secret-at-least-thirty-two-characters";
 function dbMock() {
   const users = [];
+  const rateLimits = new Map();
   return {
     users,
     prepare(sql) {
@@ -12,6 +13,11 @@ function dbMock() {
       const q = {
         bind(...values) { args = values; return q; },
         first: async () => {
+          if (sql.includes("INSERT INTO auth_rate_limits")) {
+            const count = (rateLimits.get(args[0]) || 0) + 1;
+            rateLimits.set(args[0], count);
+            return { attempt_count: count };
+          }
           if (sql.includes("SELECT id FROM users WHERE email")) return users.find(u => u.email === args[0]) || null;
           if (sql.includes("SELECT id, email, display_name, password_hash")) return users.find(u => u.email === args[0]) || null;
           return null;
