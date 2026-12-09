@@ -12,6 +12,43 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
+function extractJsonObject(raw) {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
+  try {
+    const direct = JSON.parse(text);
+    if (direct && typeof direct === "object" && !Array.isArray(direct)) return direct;
+  } catch { /* The model may wrap JSON in prose or emit more than one block. */ }
+
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < text.length; index += 1) {
+      const character = text[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') inString = true;
+      else if (character === "{") depth += 1;
+      else if (character === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            const parsed = JSON.parse(text.slice(start, index + 1));
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+          } catch { /* Try the next candidate object. */ }
+          break;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 async function readBoundedJson(request, maxBytes) {
   const declaredLength = request.headers.get("content-length");
   if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
@@ -1375,13 +1412,25 @@ export default {
           });
           let raw = result?.response ?? result?.choices?.[0]?.message?.content;
           if (typeof raw !== "string" || !raw.trim()) return json({ error: "لم ينتج المحرك ملفات مشروع." }, 502, headers);
-          raw = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
-          const start = raw.indexOf("{");
-          const end = raw.lastIndexOf("}");
-          if (start < 0 || end <= start) return json({ error: "صيغة ملفات المشروع التي أعادها المحرك غير صالحة. أعد المحاولة." }, 502, headers);
-          let project;
-          try { project = JSON.parse(raw.slice(start, end + 1)); } catch {
-            return json({ error: "تعذّر تحليل ملفات المشروع. أعد المحاولة." }, 502, headers);
+          let project = extractJsonObject(raw);
+          if (!project && raw.length <= 50000) {
+            // One bounded repair pass: ask the same configured model to fix only the
+            // serialization, preserving the original file contents and paths.
+            const repaired = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+              messages: [
+                {
+                  role: "system",
+                  content: 'أصلح JSON فقط. أعد كائن JSON صالحاً دون Markdown أو شرح، بالشكل {"summary":"...","files":[{"path":"...","content":"..."}]}. حافظ على محتويات الملفات كما هي قدر الإمكان، ولا تضف أسراراً أو مسارات مطلقة أو .. .'
+                },
+                { role: "user", content: "الناتج التالي غير صالح كـ JSON. أصلح تنسيقه فقط ولا تغيّر منطق الملفات:\n" + raw }
+              ],
+              chat_template_kwargs: { enable_thinking: false }
+            });
+            const repairedRaw = repaired?.response ?? repaired?.choices?.[0]?.message?.content;
+            project = extractJsonObject(repairedRaw);
+          }
+          if (!project) {
+            return json({ error: "تعذّر تجهيز ملفات المشروع بصيغة سليمة بعد محاولة إصلاح تلقائية. أعد المحاولة بوصف أقصر." }, 502, headers);
           }
           if (!project || !Array.isArray(project.files) || project.files.length < 1 || project.files.length > 100) {
             return json({ error: "يجب أن يحتوي المشروع على 1 إلى 100 ملف." }, 502, headers);
