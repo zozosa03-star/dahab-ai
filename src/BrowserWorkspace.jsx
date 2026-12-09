@@ -47,6 +47,7 @@ function downloadJson(filename, data) {
 export default function BrowserWorkspace({ generatedCode = '', generatedFiles = [], onProjectBundle }) {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
+  const bootPendingRef = useRef(false);
   const importInput = useRef(null);
   const lastAutoAttachedRef = useRef(null);
   const autoAttachPendingRef = useRef(false);
@@ -152,7 +153,10 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
   }
 
   async function startWorkspace() {
-    if (podRef.current || status === 'booting') return;
+    // Lock synchronously before the first await: React effects and rapid taps
+    // can otherwise start two BrowserPod instances while state is still idle.
+    if (podRef.current || bootPendingRef.current || status === 'booting') return;
+    bootPendingRef.current = true;
     setStatus('booting');
     setError('');
     terminalHost.current?.replaceChildren();
@@ -188,6 +192,8 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       podRef.current = null;
       setError(cause?.message || 'تعذّر تشغيل بيئة البرمجة على هذا المتصفح.');
       setStatus('error');
+    } finally {
+      bootPendingRef.current = false;
     }
   }
 
