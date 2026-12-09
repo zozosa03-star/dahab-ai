@@ -623,7 +623,7 @@ export default {
       }
 
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
-      const ownerPasswordSession = await verifySession(request, env);
+      const ownerPasswordSession = false; // Legacy owner-password sessions are revoked in the account-auth preview.
       const accountSession = await verifyAccountSession(request, env);
       const ownerSession = ownerPasswordSession || accountSession?.role === "owner";
       const accountChatSession = Boolean(accountSession) &&
