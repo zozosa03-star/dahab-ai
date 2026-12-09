@@ -11,6 +11,46 @@ function readThreads() {
     return Array.isArray(value) ? value : [];
   } catch { return []; }
 }
+function openChatDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('IndexedDB unavailable'));
+    const request = indexedDB.open('dahab_ai_chat_history', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('threads')) db.createObjectStore('threads', { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open chat storage'));
+  });
+}
+async function loadThreads() {
+  const db = await openChatDatabase();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('threads', 'readonly').objectStore('threads').getAll();
+    request.onsuccess = () => {
+      const saved = Array.isArray(request.result) ? request.result.sort((a, b) => b.updatedAt - a.updatedAt) : [];
+      if (saved.length) return resolve(saved);
+      const legacy = readThreads();
+      if (legacy.length) saveThreads(legacy).then(() => resolve(legacy)).catch(() => resolve(legacy));
+      else resolve([]);
+    };
+    request.onerror = () => reject(request.error || new Error('Could not read chat history'));
+  });
+}
+async function saveThreads(threads) {
+  const db = await openChatDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('threads', 'readwrite');
+    const store = transaction.objectStore('threads');
+    store.clear();
+    threads.forEach(thread => store.put(thread));
+    transaction.oncomplete = () => {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      resolve();
+    };
+    transaction.onerror = () => reject(transaction.error || new Error('Could not save chat history'));
+  });
+}
 function makeThread() {
   return { id: crypto.randomUUID(), title: 'محادثة جديدة', messages: [], updatedAt: Date.now() };
 }
@@ -45,8 +85,25 @@ export default function ChatExperience() {
   const active = threads.find(item => item.id === activeId) || null;
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(threads));
-  }, [threads]);
+    let mounted = true;
+    loadThreads().then(saved => {
+      if (!mounted) return;
+      setThreads(saved);
+      setActiveId(saved[0]?.id || '');
+      setStorageReady(true);
+    }).catch(() => {
+      if (!mounted) return;
+      const legacy = readThreads();
+      setThreads(legacy);
+      setActiveId(legacy[0]?.id || '');
+      setStorageReady(true);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (storageReady) saveThreads(threads).catch(() => setError('تعذّر حفظ سجل المحادثات على هذا الجهاز.'));
+  }, [threads, storageReady]);
 
   useEffect(() => {
     if (!activeId && threads.length) setActiveId(threads[0].id);
@@ -324,7 +381,7 @@ export default function ChatExperience() {
         </section> : panel === 'settings' ? <section className="dh-page"><h1>الإعدادات</h1><p>تحكم بتجربة دهب AI.</p>
           <div className="dh-setting"><div><b>اللغة</b><small>لغة الواجهة والمحادثة</small></div><strong>العربية</strong></div>
           <div className="dh-setting"><div><b>المظهر</b><small>ألوان دهب الداكنة</small></div><strong>داكن · ذهبي</strong></div>
-          <div className="dh-setting"><div><b>المحادثات</b><small>تُحفظ محلياً على هذا الجهاز دون حد عددي داخل التطبيق</small></div><strong>مفعّلة</strong></div>
+          <div className="dh-setting"><div><b>المحادثات</b><small>تُحفظ محلياً في قاعدة بيانات المتصفح، حسب المساحة المتاحة على الجهاز</small></div><strong>مفعّلة</strong></div>
           <div className="dh-setting"><div><b>الصوت</b><small>التعرف على الكلام والنطق يعتمد على دعم المتصفح</small></div><strong>متاح عند الدعم</strong></div>
         </section> : <section className="dh-page"><h1>الاشتراكات والعضويات</h1><p>الأسعار بالليرة السورية الجديدة.</p>
           <div className="dh-plan"><span>مجاني</span><h2>0 ل.س</h2><p>محادثات أساسية وتوليد صور عادي ضمن الحصة المجانية.</p><b>الخطة الحالية للتجربة</b></div>
