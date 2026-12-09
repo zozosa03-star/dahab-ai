@@ -236,11 +236,17 @@ export default function App() {
       };
       recognition.onerror = (event) => {
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          setVoiceError('الميكروفون غير مسموح. فعّل إذن الميكروفون للتطبيق أو المتصفح.');
+          setVoiceError('تم رفض إذن الميكروفون أو خدمة التعرف على الكلام. اسمح بالميكروفون ثم ابدأ الجلسة من جديد.');
           voiceActiveRef.current = false;
           setVoiceActive(false);
-        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
-          setVoiceError('تعذّر سماع الصوت. تحقق من الميكروفون وحاول مجدداً.');
+        } else if (event.error === 'audio-capture') {
+          setVoiceError('لم يتمكن المتصفح من الوصول إلى ميكروفون. تحقق من وجوده ومن إذن التطبيق.');
+        } else if (event.error === 'network') {
+          setVoiceError('خدمة التعرف على الكلام أعادت خطأ network. لم يصلنا نص صوتي؛ يمكنك متابعة المحادثة النصية.');
+        } else if (event.error === 'no-speech' || event.error === 'aborted') {
+          // These are normal end conditions; onend decides whether to listen again.
+        } else {
+          setVoiceError(`تعذر استقبال الكلام (رمز المتصفح: ${event.error || 'غير معروف'}).`);
         }
       };
       recognition.onend = () => {
@@ -350,7 +356,9 @@ export default function App() {
       if (!voiceActiveRef.current) return;
       await speakArabicReply(data.reply);
     } catch (error) {
-      if (voiceActiveRef.current) setVoiceError(error.message || 'تعذّر الاتصال بالمساعد الصوتي');
+      if (voiceActiveRef.current) {
+        setVoiceError(error.message || 'تعذّر إكمال المحادثة الصوتية. بقي نص المحادثة محفوظاً على الشاشة.');
+      }
     } finally {
       voiceSpeakingRef.current = false;
       setVoiceSpeaking(false);
@@ -362,10 +370,18 @@ export default function App() {
 
   function toggleVoiceSession() {
     if (voiceActiveRef.current) { stopVoiceSession(); return; }
-    if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') { setVoiceError('تحويل الردود إلى صوت غير مدعوم في هذا المتصفح. افتح دهب AI في Chrome على Android.'); return; }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceError('استقبال الكلام من الميكروفون غير مدعوم في هذا المتصفح. يمكنك استخدام المحادثة النصية، أو فتح دهب AI في متصفح يدعم التعرف على الكلام.');
+      return;
+    }
     voiceActiveRef.current = true;
     setVoiceActive(true);
-    setVoiceError('');
+    setVoiceError(
+      (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function')
+        ? 'الاستماع متاح، لكن نطق ردود دهب AI غير مدعوم في هذا المتصفح؛ ستظهر الردود مكتوبة.'
+        : ''
+    );
     startVoiceListening();
   }
 
