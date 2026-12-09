@@ -75,9 +75,9 @@ function titleFrom(text) {
 }
 
 export default function ChatExperience() {
-  const [token, setToken] = useState(() => localStorage.getItem('dahab_owner_session') || '');
+  const [token, setToken] = useState(() => localStorage.getItem('dahab_account_session') || '');
+  const [account, setAccount] = useState(null);
   const [guestToken, setGuestToken] = useState(() => sessionStorage.getItem('dahab_guest_session') || '');
-  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [threads, setThreads] = useState([]);
@@ -100,6 +100,34 @@ export default function ChatExperience() {
   const recognitionRef = useRef(null);
   const voiceOnRef = useRef(false);
   const active = threads.find(item => item.id === activeId) || null;
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const authToken = params.get('auth');
+    if (!authToken) return;
+    localStorage.setItem('dahab_account_session', authToken);
+    window.history.replaceState({}, '', window.location.pathname + window.location.search);
+    setToken(authToken);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!token) {
+      setAccount(null);
+      return;
+    }
+    fetch(API + '/api/me', { headers: { Authorization: 'Bearer ' + token } })
+      .then(readApiResponse)
+      .then(data => { if (mounted) setAccount(data); })
+      .catch(() => {
+        if (!mounted) return;
+        localStorage.removeItem('dahab_account_session');
+        setToken('');
+        setAccount(null);
+        setLoginError('انتهت صلاحية جلسة الحساب. سجّل الدخول من جديد.');
+      });
+    return () => { mounted = false; };
+  }, [token]);
 
   useEffect(() => {
     let mounted = true;
@@ -165,24 +193,11 @@ export default function ChatExperience() {
     });
   }
 
-  async function login(event) {
+  function login(event) {
     event.preventDefault();
     setLoggingIn(true);
     setLoginError('');
-    try {
-      const response = await fetch(API + '/api/login', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ password })
-      });
-      const data = await readApiResponse(response);
-      if (!data.token) throw new Error(data.error || 'تعذّر تسجيل الدخول');
-      localStorage.setItem('dahab_owner_session', data.token);
-      setToken(data.token);
-      setPassword('');
-    } catch (e) {
-      setLoginError(e.message || 'تعذّر الاتصال بخادم دهب AI');
-    } finally { setLoggingIn(false); }
+    window.location.assign(API + '/api/auth/google/start');
   }
 
   async function enterAsGuest() {
@@ -203,8 +218,8 @@ export default function ChatExperience() {
     const text = String(textOverride ?? draft).trim();
     if ((!text && !selectedFile) || busy) return;
     const buildTarget = /(?:اعمل|أنشئ|انشئ|صمم|ابني|جهز|بنيلي).{0,55}(?:تطبيق|apk|اندرويد|موقع|متجر|صفحة ويب)|(?:build|create).{0,35}(?:android app|website|web app)/i.test(text);
-    if (buildTarget && !token) {
-      setError('إنشاء المشاريع والملفات يحتاج حساباً مسجلاً. دخول الزائر متاح للدردشة فقط، والتسجيل العام لم يُفعّل بعد.');
+    if (buildTarget && !account?.owner) {
+      setError(token ? 'إنشاء المشاريع يحتاج صلاحيات المالك في هذه النسخة التجريبية.' : 'إنشاء المشاريع والملفات يحتاج حساباً مسجلاً. تابع كزائر للدردشة فقط.');
       return;
     }
     const chatToken = token || guestToken;
@@ -361,13 +376,12 @@ export default function ChatExperience() {
     <div className="dh-login" dir="rtl">
       <form className="dh-login-card" onSubmit={login}>
         <div className="dh-logo">ذ</div><h1>دهب AI</h1>
-        <p>نسخة تجريبية للمحادثة الذكية</p>
+        <p>مساعدك الذكي بحساب موحّد</p>
         <label>الدخول إلى دهب AI</label>
-        <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="كلمة مرور المالك" autoComplete="current-password" required />
         {loginError && <div className="dh-error">{loginError}</div>}
-        <button disabled={loggingIn || !password}>{loggingIn ? 'جارٍ الدخول…' : 'دخول المالك'}</button>
+        <button type="submit" disabled={loggingIn}>{loggingIn ? 'جارٍ التحويل إلى Google…' : 'المتابعة باستخدام Google'}</button>
         <button type="button" className="dh-guest-entry" disabled={loggingIn} onClick={enterAsGuest}>{loggingIn ? 'جارٍ التجهيز…' : 'متابعة كزائر — الدردشة فقط'}</button>
-        <small>الزائر يستطيع استخدام المحادثة فقط. إنشاء المشاريع والإعدادات وبقية الخدمات تتطلب حساباً؛ التسجيل العام قيد التجهيز.</small>
+        <small>حساب Google موثّق. يتعرّف دهب على المالك من هوية الحساب المسجّلة، وليس من الاسم المكتوب.</small>
       </form>
     </div>
   );
@@ -391,7 +405,7 @@ export default function ChatExperience() {
         <div className="dh-side-bottom">
           <button onClick={() => { if (!token) { setError('الإعدادات تتطلب حساب مستخدم مسجلاً. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('settings'); setError(''); } setSidebarOpen(false); }}>⚙ الإعدادات</button>
           <button onClick={() => { if (!token) { setError('الاشتراكات وإدارة الحساب تتطلب تسجيل الدخول. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('plans'); setError(''); } setSidebarOpen(false); }}>◇ الاشتراكات</button>
-          <div className="dh-account"><span>{token ? 'ر' : 'ز'}</span><div><b>{token ? 'حساب المالك' : 'حساب زائر'}</b><small>{token ? 'وصول المالك' : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={() => { if (token) { localStorage.removeItem('dahab_owner_session'); setToken(''); } else { sessionStorage.removeItem('dahab_guest_session'); setGuestToken(''); } }}>خروج</button></div>
+          <div className="dh-account"><span>{token ? (account?.owner ? 'ر' : 'ح') : 'ز'}</span><div><b>{token ? (account?.account?.displayName || (account?.owner ? 'المالك' : 'حساب مستخدم')) : 'حساب زائر'}</b><small>{token ? (account?.owner ? 'مالك دهب AI · وصول المالك' : account?.account?.email || 'حساب موثّق · الدردشة') : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={() => { if (token) { localStorage.removeItem('dahab_account_session'); setToken(''); setAccount(null); } else { sessionStorage.removeItem('dahab_guest_session'); setGuestToken(''); } }}>خروج</button></div>
         </div>
       </aside>
 
