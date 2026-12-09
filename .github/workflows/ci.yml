@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - feature/ten-minute-media-lab
-      - feature/conversation-execution-router
+      - feature/conversation-execution-router\n      - preview/chatgpt-style-trial
   pull_request:
     branches:
       - main
