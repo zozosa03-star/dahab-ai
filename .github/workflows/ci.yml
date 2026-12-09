@@ -6,12 +6,14 @@ on:
       - main
       - feature/ten-minute-media-lab
       - feature/conversation-execution-router
+      - feature/vpn-native-foundation
       - preview/chatgpt-style-trial
       - preview/account-owner-identity
   pull_request:
     branches:
       - main
       - preview/chatgpt-style-trial
+      - preview/account-owner-identity
 
 permissions:
   contents: read
