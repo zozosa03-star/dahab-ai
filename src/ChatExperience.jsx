@@ -41,6 +41,7 @@ export default function ChatExperience() {
   const [renameValue, setRenameValue] = useState('');
   const listRef = useRef(null);
   const recognitionRef = useRef(null);
+  const voiceOnRef = useRef(false);
   const active = threads.find(item => item.id === activeId) || null;
 
   useEffect(() => {
@@ -165,7 +166,7 @@ export default function ChatExperience() {
       setThreads(current => current.map(item => item.id !== thread.id ? item : ({
         ...item, messages: [...item.messages, assistantMessage], updatedAt: Date.now()
       })));
-      if (voiceOn) speak(answer);
+      if (voiceOnRef.current) speak(answer);
     } catch (e) {
       setError(e.message || 'تعذّر إرسال الرسالة');
     } finally { setBusy(false); }
@@ -193,7 +194,7 @@ export default function ChatExperience() {
     utterance.onstart = () => setSpeaking(true);
     utterance.onend = () => {
       setSpeaking(false);
-      if (voiceOn) window.setTimeout(startListening, 450);
+      if (voiceOnRef.current) window.setTimeout(() => startListening(true), 450);
     };
     utterance.onerror = () => { setSpeaking(false); setVoiceError('تعذّر تشغيل الرد الصوتي.'); };
     window.speechSynthesis.speak(utterance);
@@ -201,7 +202,7 @@ export default function ChatExperience() {
 
   function startListening(force = false) {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition || (!voiceOn && !force) || recognitionRef.current) return;
+    if (!SpeechRecognition || (!voiceOnRef.current && !force) || recognitionRef.current) return;
     const recognition = new SpeechRecognition();
     recognition.lang = 'ar-SA';
     recognition.interimResults = false;
@@ -217,6 +218,7 @@ export default function ChatExperience() {
     recognition.onerror = event => {
       setListening(false);
       recognitionRef.current = null;
+      voiceOnRef.current = false;
       setVoiceOn(false);
       setVoiceError(event.error === 'not-allowed' ? 'اسمح لدهب AI باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر استقبال الصوت: ' + event.error);
     };
@@ -228,6 +230,7 @@ export default function ChatExperience() {
     catch {
       recognitionRef.current = null;
       setListening(false);
+      voiceOnRef.current = false;
       setVoiceOn(false);
       setVoiceError('تعذّر تشغيل الميكروفون.');
     }
@@ -238,6 +241,7 @@ export default function ChatExperience() {
       try { recognitionRef.current?.stop(); } catch {}
       recognitionRef.current = null;
       window.speechSynthesis?.cancel();
+      voiceOnRef.current = false;
       setVoiceOn(false); setListening(false); setSpeaking(false);
       return;
     }
@@ -246,6 +250,7 @@ export default function ChatExperience() {
       setVoiceError('التعرف على الكلام غير متاح هنا. جرّب Chrome على Android مع تفعيل إذن الميكروفون.');
       return;
     }
+    voiceOnRef.current = true;
     setVoiceOn(true);
     setVoiceError('');
     window.setTimeout(() => startListening(true), 80);
