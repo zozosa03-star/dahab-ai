@@ -31,13 +31,23 @@ function makeDb() {
         },
         async first() {
           if (sql.startsWith("UPDATE generation_jobs SET status = 'running'")) {
-            const job = [...generationJobs.values()].find((item) => item.kind === "code" && item.status === "queued");
+            const job = [...generationJobs.values()].find((item) => item.kind === "code" &&
+              (item.status === "queued" || (item.status === "running" &&
+                item.runner_lease_expires_at && Date.parse(item.runner_lease_expires_at) <= Date.now() &&
+                (item.attempt_count || 0) < 3)));
             if (!job) return null;
             job.status = "running";
             job.attempt_count = (job.attempt_count || 0) + 1;
             job.runner_lease_expires_at = new Date(Date.now() + 90000).toISOString();
             job.runner_heartbeat_at = new Date().toISOString();
             return { id: job.id, prompt: job.prompt, attempt_count: job.attempt_count, runner_lease_expires_at: job.runner_lease_expires_at };
+          }
+          if (sql.startsWith("UPDATE generation_jobs SET runner_heartbeat_at")) {
+            const job = generationJobs.get(values[0]);
+            if (!job || job.status !== "running") return null;
+            job.runner_heartbeat_at = new Date().toISOString();
+            job.runner_lease_expires_at = new Date(Date.now() + 90000).toISOString();
+            return { cancel_requested_at: job.cancel_requested_at ?? null };
           }
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
           if (sql.includes("FROM owner_operations")) return ownerOperations.get(values[0]) ?? null;
@@ -75,22 +85,15 @@ function makeDb() {
           if (sql.startsWith("INSERT INTO generation_jobs")) {
             const [id, prompt] = values;
             const now = new Date().toISOString();
-            generationJobs.set(id, { id, kind: "code", status: "queued", prompt, provider: "isolated-runner", error_message: null, created_at: now, updated_at: now });
+            generationJobs.set(id, { id, kind: "code", status: "queued", prompt, provider: "isolated-runner", error_message: null, cancel_requested_at: null, attempt_count: 0, created_at: now, updated_at: now });
             return { meta: { changes: 1 } };
           }
-          if (sql.startsWith("UPDATE generation_jobs SET runner_heartbeat_at")) {
-            const job = generationJobs.get(values[0]);
-            if (job && job.status === "running") {
-              job.runner_heartbeat_at = new Date().toISOString();
-              job.runner_lease_expires_at = new Date(Date.now() + 90000).toISOString();
-              return { meta: { changes: 1 } };
-            }
-            return { meta: { changes: 0 } };
-          }
+
           if (sql.startsWith("UPDATE generation_jobs SET status = ?")) {
             const [status, summary, error, id] = values;
             const job = generationJobs.get(id);
-            if (job && job.status === "running") {
+            if (job && job.status === "running" &&
+                (!job.cancel_requested_at || status === "cancelled")) {
               job.status = status;
               job.result_summary = summary;
               job.error_message = error;
@@ -98,6 +101,28 @@ function makeDb() {
               return { meta: { changes: 1 } };
             }
             return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("UPDATE generation_jobs SET cancel_requested_at")) {
+            const job = generationJobs.get(values[0]);
+            if (job && job.kind === "code" && job.status === "running" && !job.cancel_requested_at) {
+              job.cancel_requested_at = new Date().toISOString();
+              job.updated_at = new Date().toISOString();
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("UPDATE generation_jobs SET status = 'failed'")) {
+            let changes = 0;
+            for (const job of generationJobs.values()) {
+              if (job.kind === "code" && job.status === "running" &&
+                  job.attempt_count >= 3 && Date.parse(job.runner_lease_expires_at || 0) <= Date.now()) {
+                job.status = "failed";
+                job.error_message = "Runner lease expired after maximum attempts.";
+                job.runner_lease_expires_at = null;
+                changes++;
+              }
+            }
+            return { meta: { changes } };
           }
           if (sql.startsWith("UPDATE generation_jobs")) {
             const job = generationJobs.get(values[0]);
@@ -1467,6 +1492,48 @@ test('isolated runner can claim one job, heartbeat it, and report a terminal res
   assert.equal(env.DB.generationJobs.get(job.id).status, 'succeeded');
   assert.equal(env.DB.generationJobs.get(job.id).result_summary, 'تم تشغيل مجموعة الاختبارات بنجاح.');
   assert.equal(env.DB.auditLog.at(-1).action, 'runner_job_succeeded');
+});
+
+
+test('owner can request cancellation of a running job and runner acknowledges it on heartbeat', async () => {
+  const env = makeEnv();
+  env.RUNNER_TOKEN = 'runner-secret-that-is-at-least-32-characters';
+  const ownerToken = await login(env);
+  const created = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token: ownerToken, body: { prompt: 'اختبار الإلغاء الآمن' }
+  }), env);
+  const job = await created.json();
+
+  const claimedResponse = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: env.RUNNER_TOKEN
+  }), env);
+  assert.equal(claimedResponse.status, 200);
+
+  const cancelResponse = await worker.fetch(request('/api/code/jobs/' + job.id, {
+    method: 'DELETE', token: ownerToken
+  }), env);
+  assert.equal(cancelResponse.status, 202);
+  assert.equal((await cancelResponse.json()).status, 'cancellation_requested');
+
+  const heartbeat = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/heartbeat', {
+    method: 'POST', token: env.RUNNER_TOKEN, body: {}
+  }), env);
+  assert.equal(heartbeat.status, 200);
+  assert.equal((await heartbeat.json()).cancelRequested, true);
+
+  const wrongTerminal = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'succeeded', summary: 'لا يجوز اعتبارها ناجحة بعد طلب الإلغاء.' }
+  }), env);
+  assert.equal(wrongTerminal.status, 409);
+
+  const acknowledged = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'cancelled', summary: 'توقف العامل ونظف مساحة المهمة.' }
+  }), env);
+  assert.equal(acknowledged.status, 200);
+  assert.equal(env.DB.generationJobs.get(job.id).status, 'cancelled');
+  assert.equal(env.DB.auditLog.at(-1).values[1], 'runner_job_cancelled');
 });
 
 test('runner endpoints reject weak or incorrect credentials and oversized completion data', async () => {
