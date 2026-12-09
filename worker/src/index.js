@@ -12,6 +12,38 @@ function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
+async function readBoundedJson(request, maxBytes) {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength && /^\\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
+    return { error: "too_large" };
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return { error: "invalid_json" };
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { error: "too_large" };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { error: "invalid_json" };
+  }
+}
+
 function base64UrlEncode(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -452,8 +484,10 @@ export default {
         const runnerJobMatch = url.pathname.match(/^\/internal\/runner\/jobs\/([0-9a-f-]{36})\/(heartbeat|complete)$/i);
         if (!runnerJobMatch || request.method !== "POST") return json({ error: "Not found" }, 404);
         const [, jobId, action] = runnerJobMatch;
-        let body;
-        try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
+        const parsedBody = await readBoundedJson(request, 4096);
+        if (parsedBody.error === "too_large") return json({ error: "Runner payload too large" }, 413);
+        if (parsedBody.error) return json({ error: "Invalid JSON" }, 400);
+        const body = parsedBody.value;
         if (!body || typeof body !== "object" || Array.isArray(body) ||
             new TextEncoder().encode(JSON.stringify(body)).length > 4096) {
           return json({ error: "Invalid runner payload" }, 400);
