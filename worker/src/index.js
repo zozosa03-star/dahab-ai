@@ -1,4 +1,5 @@
 import { handleGoogleAuthRequest, verifyAccountSession } from "./account-auth.js";
+import { handlePasswordAuthRequest } from "./password-auth.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -526,6 +527,8 @@ export default {
       const headers = corsHeaders(request, env);
       const accountAuthResponse = await handleGoogleAuthRequest(request, env);
       if (accountAuthResponse) return accountAuthResponse;
+      const passwordAuthResponse = await handlePasswordAuthRequest(request, env);
+      if (passwordAuthResponse) return passwordAuthResponse;
   
       if (request.method === "OPTIONS") {
         if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
