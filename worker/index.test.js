@@ -44,7 +44,8 @@ function makeDb() {
           }
           if (sql.startsWith("UPDATE generation_jobs SET runner_heartbeat_at")) {
             const job = generationJobs.get(values[0]);
-            if (!job || job.status !== "running") return null;
+            if (!job || job.status !== "running" ||
+                Date.parse(job.runner_lease_expires_at || 0) <= Date.now()) return null;
             job.runner_heartbeat_at = new Date().toISOString();
             job.runner_lease_expires_at = new Date(Date.now() + 90000).toISOString();
             return { cancel_requested_at: job.cancel_requested_at ?? null };
@@ -93,6 +94,7 @@ function makeDb() {
             const [status, summary, error, id] = values;
             const job = generationJobs.get(id);
             if (job && job.status === "running" &&
+                Date.parse(job.runner_lease_expires_at || 0) > Date.now() &&
                 (!job.cancel_requested_at || status === "cancelled")) {
               job.status = status;
               job.result_summary = summary;
@@ -1519,6 +1521,56 @@ test('isolated runner can claim one job, heartbeat it, and report a terminal res
   assert.equal(malformedUuid.status, 404);
 });
 
+
+test('runner cannot revive or complete an expired lease; retries stop after three claims', async () => {
+  const env = makeEnv();
+  env.RUNNER_TOKEN = 'runner-secret-that-is-at-least-32-characters';
+  const ownerToken = await login(env);
+  const created = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token: ownerToken, body: { prompt: 'اختبار انتهاء مهلة العامل' }
+  }), env);
+  const job = await created.json();
+
+  const claim = async () => worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: env.RUNNER_TOKEN
+  }), env);
+  const expireLease = () => {
+    env.DB.generationJobs.get(job.id).runner_lease_expires_at =
+      new Date(Date.now() - 1000).toISOString();
+  };
+
+  const first = await claim();
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).job.attempt_count, 1);
+  expireLease();
+
+  const staleHeartbeat = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/heartbeat', {
+    method: 'POST', token: env.RUNNER_TOKEN, body: {}
+  }), env);
+  assert.equal(staleHeartbeat.status, 409);
+
+  const staleCompletion = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'succeeded', summary: 'نتيجة من عامل انتهت مهلته' }
+  }), env);
+  assert.equal(staleCompletion.status, 409);
+  assert.equal(env.DB.generationJobs.get(job.id).status, 'running');
+
+  const second = await claim();
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).job.attempt_count, 2);
+  expireLease();
+
+  const third = await claim();
+  assert.equal(third.status, 200);
+  assert.equal((await third.json()).job.attempt_count, 3);
+  expireLease();
+
+  const exhausted = await claim();
+  assert.equal(exhausted.status, 204);
+  assert.equal(env.DB.generationJobs.get(job.id).status, 'failed');
+  assert.equal(env.DB.generationJobs.get(job.id).runner_lease_expires_at, null);
+});
 
 test('owner can request cancellation of a running job and runner acknowledges it on heartbeat', async () => {
   const env = makeEnv();
