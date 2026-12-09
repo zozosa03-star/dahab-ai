@@ -69,6 +69,15 @@ function makeDb() {
             generationJobs.set(id, { id, kind: "code", status: "queued", prompt, provider: "isolated-runner", error_message: null, created_at: now, updated_at: now });
             return { meta: { changes: 1 } };
           }
+          if (sql.startsWith("UPDATE generation_jobs")) {
+            const job = generationJobs.get(values[0]);
+            if (job && job.kind === "code" && job.status === "queued") {
+              job.status = "cancelled";
+              job.updated_at = new Date().toISOString();
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
           if (sql.startsWith('INSERT INTO projects')) {
             const [id, title, description] = values;
             const now = new Date().toISOString();
@@ -979,6 +988,45 @@ test('owner can enqueue and inspect a code workspace job without claiming it ran
   const inspected = await worker.fetch(request('/api/code/jobs/' + job.id, { token }), env);
   assert.equal(inspected.status, 200);
   assert.equal((await inspected.json()).job.status, 'queued');
+});
+
+test('owner can cancel only queued code jobs and cannot cancel missing or started jobs', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const created = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token, body: { prompt: 'أنشئ لعبة بسيطة' }
+  }), env);
+  const job = await created.json();
+
+  const unauthorized = await worker.fetch(request('/api/code/jobs/' + job.id, {
+    method: 'DELETE'
+  }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const cancelled = await worker.fetch(request('/api/code/jobs/' + job.id, {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(cancelled.status, 200);
+  assert.equal((await cancelled.json()).status, 'cancelled');
+
+  const inspected = await worker.fetch(request('/api/code/jobs/' + job.id, { token }), env);
+  assert.equal((await inspected.json()).job.status, 'cancelled');
+
+  const missing = await worker.fetch(request('/api/code/jobs/00000000-0000-4000-8000-000000000000', {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(missing.status, 404);
+
+  const second = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token, body: { prompt: 'مهمة ثانية' }
+  }), env);
+  const secondJob = await second.json();
+  env.DB.generationJobs.get(secondJob.id).status = 'running';
+  const conflict = await worker.fetch(request('/api/code/jobs/' + secondJob.id, {
+    method: 'DELETE', token
+  }), env);
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).status, 'running');
 });
 
 test('code workspace jobs reject invalid requests and require owner authentication', async () => {
