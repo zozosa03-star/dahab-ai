@@ -903,6 +903,7 @@ test('project generation returns validated multi-file text projects without clai
       assert.equal(model, '@cf/google/gemma-4-26b-a4b-it');
       assert.match(input.messages[0].content, /JSON صالحاً فقط/);
       assert.match(input.messages[0].content, /Kotlin وJetpack Compose/);
+      assert.match(input.messages.at(-1).content, /يدعم العربية ويعمل دون اتصال/);
       return { response: JSON.stringify({
         summary: 'تطبيق تجريبي',
         files: [
@@ -916,7 +917,7 @@ test('project generation returns validated multi-file text projects without clai
     }
   };
   const response = await worker.fetch(request('/api/project/generate', {
-    method: 'POST', token, body: { prompt: 'أنشئ تطبيق Android أصلي', target: 'android' }
+    method: 'POST', token, body: { prompt: 'أنشئ تطبيق Android أصلي', target: 'android', specification: 'يدعم العربية ويعمل دون اتصال' }
   }), env);
   assert.equal(response.status, 200);
   const data = await response.json();
