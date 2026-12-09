@@ -153,8 +153,11 @@ function makeDb() {
 
 function makeEnv() {
   return {
-    OWNER_PASSWORD: 'test-owner-password',
     SESSION_SECRET: 'test-session-secret-that-is-at-least-32-characters-long',
+    GOOGLE_CLIENT_ID: 'test-google-client.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'test-google-secret',
+    GOOGLE_REDIRECT_URI: ORIGIN + '/api/auth/google/callback',
+    OWNER_EMAIL: 'owner@example.com',
     APP_ORIGIN: ORIGIN,
     RUNNER_TOKEN: "",
     DB: makeDb()
@@ -174,12 +177,7 @@ function request(path, { method = 'GET', body, token, origin = ORIGIN } = {}) {
 }
 
 async function login(env) {
-  const response = await worker.fetch(request('/api/login', {
-    method: 'POST',
-    body: { password: env.OWNER_PASSWORD }
-  }), env);
-  assert.equal(response.status, 200);
-  return (await response.json()).token;
+  return createSession(env.SESSION_SECRET);
 }
 
 test('health endpoint responds without an owner session', async () => {
@@ -195,12 +193,12 @@ test('health endpoint responds without an owner session', async () => {
   });
 });
 
-test('login rejects an incorrect password and issues a session for the owner', async () => {
+test('legacy owner-password login is disabled and test owner sessions remain verifiable', async () => {
   const env = makeEnv();
   const rejected = await worker.fetch(request('/api/login', {
     method: 'POST', body: { password: 'wrong-password' }
   }), env);
-  assert.equal(rejected.status, 401);
+  assert.equal(rejected.status, 410);
 
   const token = await login(env);
   const me = await worker.fetch(request('/api/me', { token }), env);
@@ -804,7 +802,7 @@ test('CORS accepts APP_ORIGIN with a harmless trailing slash', async () => {
     origin: ORIGIN,
     body: { password: env.OWNER_PASSWORD }
   }), env);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 410);
   assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
 });
 
@@ -1461,7 +1459,7 @@ test('Capacitor Android localhost origin can preflight login and receive CORS he
     origin: 'https://localhost',
     body: { password: env.OWNER_PASSWORD }
   }), env);
-  assert.equal(loginResponse.status, 200);
+  assert.equal(loginResponse.status, 410);
   assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://localhost');
 });
 
