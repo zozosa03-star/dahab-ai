@@ -154,7 +154,7 @@ export async function handleGoogleAuthRequest(request, env) {
           !["accounts.google.com", "https://accounts.google.com"].includes(info.iss) ||
           expiresAt <= Math.floor(Date.now() / 1000) ||
           info.nonce !== statePayload.nonce ||
-          info.email_verified !== "true" ||
+          !(info.email_verified === true || info.email_verified === "true") ||
           typeof info.sub !== "string" || !info.sub ||
           !cleanEmail(info.email)) {
         return fail("لم تنجح عملية التحقق من حساب Google.", 401);
