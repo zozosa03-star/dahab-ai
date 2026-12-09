@@ -880,8 +880,11 @@ test('project generation returns validated multi-file text projects without clai
       return { response: JSON.stringify({
         summary: 'تطبيق تجريبي',
         files: [
-          { path: 'package.json', content: '{"scripts":{"start":"vite"}}' },
-          { path: 'src/main.jsx', content: 'console.log("hello");' }
+          { path: 'settings.gradle.kts', content: 'rootProject.name = "Demo"' },
+          { path: 'build.gradle.kts', content: 'plugins {}' },
+          { path: 'app/build.gradle.kts', content: 'plugins { id("com.android.application") }' },
+          { path: 'app/src/main/AndroidManifest.xml', content: '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application /></manifest>' },
+          { path: 'app/src/main/java/com/example/demo/MainActivity.kt', content: 'package com.example.demo\nclass MainActivity' }
         ]
       }) };
     }
@@ -898,7 +901,23 @@ test('project generation returns validated multi-file text projects without clai
   assert.equal(data.built, false);
   assert.equal(data.deployed, false);
   assert.equal(data.target, 'android');
-  assert.deepEqual(data.files.map(file => file.path), ['package.json', 'src/main.jsx']);
+  assert.deepEqual(data.files.map(file => file.path), [
+    'settings.gradle.kts',
+    'build.gradle.kts',
+    'app/build.gradle.kts',
+    'app/src/main/AndroidManifest.xml',
+    'app/src/main/java/com/example/demo/MainActivity.kt'
+  ]);
+
+  env.AI = { async run() { return { response: JSON.stringify({
+    summary: 'ملفات غير كافية لتطبيق Android',
+    files: [{ path: 'index.html', content: '<main>demo</main>' }]
+  }) }; } };
+  const incomplete = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ تطبيق Android أصلي', target: 'android' }
+  }), env);
+  assert.equal(incomplete.status, 502);
+  assert.match((await incomplete.json()).error, /هيكل Android أصلياً كاملاً/);
 });
 
 test('project generation rejects unsafe, duplicate, oversized and malformed model output', async () => {
