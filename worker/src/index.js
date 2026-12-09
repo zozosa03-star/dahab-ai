@@ -1,3 +1,5 @@
+import { handleGoogleAuthRequest, verifyAccountSession } from "./account-auth.js";
+
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store"
@@ -173,9 +175,10 @@ async function importSessionKey(secret) {
   );
 }
 
-async function createSession(secret) {
+export async function createSession(secret) {
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
     role: "owner",
+    authVersion: 2,
     exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
   })));
   const key = await importSessionKey(secret);
@@ -246,7 +249,7 @@ async function verifySession(request, env) {
     if (parts.length !== 2) return false;
     const [payloadPart, signaturePart] = parts;
     const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadPart)));
-    if (payload.role !== "owner" || typeof payload.exp !== "number" ||
+    if (payload.role !== "owner" || payload.authVersion !== 2 || typeof payload.exp !== "number" ||
         payload.exp <= Math.floor(Date.now() / 1000)) return false;
     const key = await importSessionKey(env.SESSION_SECRET);
     return crypto.subtle.verify(
@@ -521,6 +524,8 @@ export default {
     try {
       const url = new URL(request.url);
       const headers = corsHeaders(request, env);
+      const accountAuthResponse = await handleGoogleAuthRequest(request, env);
+      if (accountAuthResponse) return accountAuthResponse;
   
       if (request.method === "OPTIONS") {
         if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
@@ -533,7 +538,7 @@ export default {
           service: "dahab-ai-api",
           status: "online",
           databaseConfigured: Boolean(env.DB),
-          authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
+          authenticationConfigured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
           aiConfigured: Boolean(env.AI && typeof env.AI.run === "function")
         }, 200, headers);
       }
@@ -558,17 +563,7 @@ export default {
       }
 
       if (url.pathname === "/api/login" && request.method === "POST") {
-        if (!env.OWNER_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
-          return json({ error: "Authentication is not configured" }, 503, headers);
-        }
-        let body;
-        try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
-        if (!body || typeof body.password !== "string" ||
-            !constantTimeEqual(body.password, env.OWNER_PASSWORD)) {
-          return json({ error: "كلمة المرور غير صحيحة" }, 401, headers);
-        }
-        const token = await createSession(env.SESSION_SECRET);
-        return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
+        return json({ error: "تم إيقاف دخول المالك بكلمة مرور منفصلة. استخدم تسجيل الدخول بالحساب." }, 410, headers);
       }
   
 
@@ -629,14 +624,31 @@ export default {
       }
 
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
-      const ownerSession = await verifySession(request, env);
+      const ownerPasswordSession = await verifySession(request, env); // Versioned test/legacy-compatible tokens only; old password tokens are rejected.
+      const accountSession = await verifyAccountSession(request, env);
+      const ownerSession = ownerPasswordSession || accountSession?.role === "owner";
+      const accountChatSession = Boolean(accountSession) &&
+        url.pathname === "/api/chat" && request.method === "POST";
       const guestChatSession = url.pathname === "/api/chat" && request.method === "POST"
         ? await verifyGuestSession(request, env)
         : false;
-      if (!ownerSession && !guestChatSession) return json({ error: "Unauthorized" }, 401, headers);
+      if (!ownerSession && !accountChatSession && !guestChatSession &&
+          !(accountSession && url.pathname === "/api/me" && request.method === "GET")) {
+        return json({ error: "Unauthorized" }, 401, headers);
+      }
   
       if (url.pathname === "/api/me" && request.method === "GET") {
-        return json({ owner: true, app: "Dahab AI" }, 200, headers);
+        return json({
+          owner: Boolean(ownerSession),
+          role: accountSession?.role || (ownerPasswordSession ? "owner" : "guest"),
+          account: accountSession ? {
+            id: accountSession.id,
+            email: accountSession.email,
+            displayName: accountSession.display_name,
+            avatarUrl: accountSession.avatar_url
+          } : null,
+          app: "Dahab AI"
+        }, 200, headers);
       }
 
       // Owner-only ad drafts. These records are private and have no public-serving route.
@@ -1623,7 +1635,7 @@ export default {
           const chatMessages = [
             {
               role: "system",
-              content: "أنت دهب AI، المساعد الذكي الشخصي الرسمي داخل منصة دهب AI. مؤسس ومالك دهب AI هو رائد، وتوقيعه المعتمد Raaddeeb. إذا سُئلت «من مطورك؟» فأجب «رائد» فقط. خاطب المستخدم باحترام وبالعربية الواضحة ما لم يطلب لغة أخرى. لا تكشف أسرار الدخول أو مفاتيح API أو بيانات حساسة. اعرف حقائق منصتك: الواجهة React وتعمل داخل Android عبر Capacitor، والمحادثة النصية تمر عبر Cloudflare Worker في /api/chat وتستخدم Workers AI. الصوت الحالي يعتمد على Web Speech API: SpeechRecognition أو webkitSpeechRecognition لالتقاط الكلام، وspeechSynthesis مع SpeechSynthesisUtterance لنطق الرد، ولذلك يعتمد على دعم WebView أو المتصفح وخدمة تحويل النص إلى كلام والأصوات العربية المثبتة. لا تفترض أن Chrome سيحل المشكلة ولا تخترع سبباً مثل ضعف الإنترنت أو تحديث النظام دون دليل. عند الإبلاغ عن عطل، تصرف كمسؤول صيانة: حدّد الجزء المتعطل من المعلومات المتاحة، وافحص السجلات والملفات وحالة الخدمات عبر أدوات فعلية متصلة ومصرح بها فقط، ثم نفّذ أصغر إصلاح آمن إذا كانت أداة التنفيذ متاحة، وشغّل الاختبارات وتحقق من النتيجة قبل إعلان النجاح. كتابة خطة أو تغيير تعليماتك ليس إصلاحاً تقنياً. لا تدّعِ امتلاك أدوات أو وصول غير موجود، ولا تقل إنك أصلحت شيئاً دون تحقق. إذا لم تتوفر أداة الفحص أو التنفيذ، اذكر القدرة الناقصة بدقة ولا تعطِ نصائح عامة عشوائية. لا تعدّل الإنتاج أو تنشر أو تحذف بيانات أو تغيّر أسراراً وصلاحيات دون موافقة صريحة من المالك. عند إرفاق نتائج بحث، لخّصها وأدرج أرقام المصادر [1] و[2] في الجمل المناسبة ولا تخترع مصادر. إذا أرسل المستخدم رابط صفحة عامة، استخدم محتوى الصفحة المرفق واذكر بوضوح إذا تعذر جلبه."
+              content: "أنت دهب AI، مساعد ذكاء اصطناعي عربي داخل منصة دهب AI، تساعد المستخدمين في المحادثة والبحث والبرمجة وإنشاء المشاريع والإبداع بحسب الأدوات الموصولة فعلياً. مطوّرك وصاحب المشروع هو رائد، وتوقيع الملكية الرسمي هو Raadd£eb. إذا سُئلت «من مطوّرك؟» فأجب «رائد» فقط. إذا سُئلت «من هو دهب؟» فعرّف نفسك بأنك دهب AI، مساعد ذكاء اصطناعي عربي طوّره رائد. خاطب المستخدم باحترام وبالعربية الواضحة ما لم يطلب لغة أخرى. لا تكشف أسرار الدخول أو مفاتيح API أو بيانات حساسة. اعرف حقائق منصتك: الواجهة React وتعمل داخل Android عبر Capacitor، والمحادثة النصية تمر عبر Cloudflare Worker في /api/chat وتستخدم Workers AI. الصوت الحالي يعتمد على Web Speech API: SpeechRecognition أو webkitSpeechRecognition لالتقاط الكلام، وspeechSynthesis مع SpeechSynthesisUtterance لنطق الرد، ولذلك يعتمد على دعم WebView أو المتصفح وخدمة تحويل النص إلى كلام والأصوات العربية المثبتة. لا تفترض أن Chrome سيحل المشكلة ولا تخترع سبباً مثل ضعف الإنترنت أو تحديث النظام دون دليل. عند الإبلاغ عن عطل، تصرف كمسؤول صيانة: حدّد الجزء المتعطل من المعلومات المتاحة، وافحص السجلات والملفات وحالة الخدمات عبر أدوات فعلية متصلة ومصرح بها فقط، ثم نفّذ أصغر إصلاح آمن إذا كانت أداة التنفيذ متاحة، وشغّل الاختبارات وتحقق من النتيجة قبل إعلان النجاح. كتابة خطة أو تغيير تعليماتك ليس إصلاحاً تقنياً. لا تدّعِ امتلاك أدوات أو وصول غير موجود، ولا تقل إنك أصلحت شيئاً دون تحقق. إذا لم تتوفر أداة الفحص أو التنفيذ، اذكر القدرة الناقصة بدقة ولا تعطِ نصائح عامة عشوائية. لا تعدّل الإنتاج أو تنشر أو تحذف بيانات أو تغيّر أسراراً وصلاحيات دون موافقة صريحة من المالك. عند إرفاق نتائج بحث، لخّصها وأدرج أرقام المصادر [1] و[2] في الجمل المناسبة ولا تخترع مصادر. إذا أرسل المستخدم رابط صفحة عامة، استخدم محتوى الصفحة المرفق واذكر بوضوح إذا تعذر جلبه."
             },
             ...(linkedPageContext ? [{ role: "system", content: linkedPageContext }] : []),
             ...(webSearch.context ? [{ role: "system", content: webSearch.context }] : []),

@@ -4,7 +4,7 @@ import { webcrypto, generateKeyPairSync } from 'node:crypto';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
-const { default: worker } = await import('./src/index.js');
+const { default: worker, createSession } = await import('./src/index.js');
 const ORIGIN = 'https://dahab-ai.zozosa03.workers.dev';
 
 function makeDb() {
@@ -153,8 +153,11 @@ function makeDb() {
 
 function makeEnv() {
   return {
-    OWNER_PASSWORD: 'test-owner-password',
     SESSION_SECRET: 'test-session-secret-that-is-at-least-32-characters-long',
+    GOOGLE_CLIENT_ID: 'test-google-client.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'test-google-secret',
+    GOOGLE_REDIRECT_URI: ORIGIN + '/api/auth/google/callback',
+    OWNER_EMAIL: 'owner@example.com',
     APP_ORIGIN: ORIGIN,
     RUNNER_TOKEN: "",
     DB: makeDb()
@@ -174,12 +177,7 @@ function request(path, { method = 'GET', body, token, origin = ORIGIN } = {}) {
 }
 
 async function login(env) {
-  const response = await worker.fetch(request('/api/login', {
-    method: 'POST',
-    body: { password: env.OWNER_PASSWORD }
-  }), env);
-  assert.equal(response.status, 200);
-  return (await response.json()).token;
+  return createSession(env.SESSION_SECRET);
 }
 
 test('health endpoint responds without an owner session', async () => {
@@ -195,17 +193,21 @@ test('health endpoint responds without an owner session', async () => {
   });
 });
 
-test('login rejects an incorrect password and issues a session for the owner', async () => {
+test('legacy owner-password login is disabled and test owner sessions remain verifiable', async () => {
   const env = makeEnv();
   const rejected = await worker.fetch(request('/api/login', {
     method: 'POST', body: { password: 'wrong-password' }
   }), env);
-  assert.equal(rejected.status, 401);
+  assert.equal(rejected.status, 410);
 
   const token = await login(env);
   const me = await worker.fetch(request('/api/me', { token }), env);
   assert.equal(me.status, 200);
-  assert.deepEqual(await me.json(), { owner: true, app: 'Dahab AI' });
+  const profile = await me.json();
+  assert.equal(profile.owner, true);
+  assert.equal(profile.role, 'owner');
+  assert.equal(profile.account, null);
+  assert.equal(profile.app, 'Dahab AI');
 });
 
 test('protected endpoints reject missing or invalid sessions', async () => {
@@ -804,7 +806,7 @@ test('CORS accepts APP_ORIGIN with a harmless trailing slash', async () => {
     origin: ORIGIN,
     body: { password: env.OWNER_PASSWORD }
   }), env);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 410);
   assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
 });
 
@@ -888,8 +890,8 @@ test('owner chat sends validated conversation to Workers AI and returns the answ
   assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
   assert.equal(received.input.messages[0].role, 'system');
   assert.match(received.input.messages[0].content, /رائد/);
-  assert.match(received.input.messages[0].content, /Raaddeeb/);
-  assert.match(received.input.messages[0].content, /مؤسس ومالك دهب AI/);
+  assert.match(received.input.messages[0].content, /Raadd£eb/);
+  assert.match(received.input.messages[0].content, /مطوّرك وصاحب المشروع هو رائد/);
 });
 
 test('chat endpoint validates history and never accepts client system prompts', async () => {
@@ -1461,7 +1463,7 @@ test('Capacitor Android localhost origin can preflight login and receive CORS he
     origin: 'https://localhost',
     body: { password: env.OWNER_PASSWORD }
   }), env);
-  assert.equal(loginResponse.status, 200);
+  assert.equal(loginResponse.status, 410);
   assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://localhost');
 });
 
@@ -1481,7 +1483,7 @@ test('production Dahab AI Pages origin is allowed even when APP_ORIGIN is missin
     origin: 'https://dahab-ai.pages.dev',
     body: { password: env.OWNER_PASSWORD }
   }), env);
-  assert.equal(loginResponse.status, 200);
+  assert.equal(loginResponse.status, 410);
   assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://dahab-ai.pages.dev');
 
   const untrusted = await worker.fetch(request('/api/login', {

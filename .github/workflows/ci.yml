@@ -7,6 +7,7 @@ on:
       - feature/ten-minute-media-lab
       - feature/conversation-execution-router
       - preview/chatgpt-style-trial
+      - preview/account-owner-identity
   pull_request:
     branches:
       - main

@@ -10,7 +10,8 @@ database_id = "833a964c-c38b-48f9-bdfc-b60e9017f153"
 migrations_dir = "migrations"
 
 # Configure in Cloudflare Worker secrets:
-# OWNER_PASSWORD, SESSION_SECRET, CLOUDFLARE_API_TOKEN
+# SESSION_SECRET, GOOGLE_CLIENT_SECRET, OWNER_EMAIL, CLOUDFLARE_API_TOKEN
+# Configure variables: GOOGLE_CLIENT_ID and GOOGLE_REDIRECT_URI (exact OAuth callback URL)
 # Variables: APP_ORIGIN (exact HTTPS frontend origin), CLOUDFLARE_ACCOUNT_ID (32-character account ID)
 # CLOUDFLARE_API_TOKEN should be scoped to Zone:Read, Zone:Zone:Read, DNS:Read, and DNS:Edit for owner-approved DNS record creation. DNS:Edit is required only when using the add-record control.
 # Never put tokens in vars, D1, source files, or the browser.
