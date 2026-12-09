@@ -418,6 +418,29 @@ export default function App() {
     startVoiceListening();
   }
 
+  function detectBuildTarget(text) {
+    const value = String(text || '').toLowerCase();
+    if (/(?:حوّل|حول|تحويل).{0,35}(?:موقع|صفحة|ويب).{0,25}(?:apk|تطبيق|اندرويد|android)|(?:apk|تطبيق اندرويد).{0,25}(?:الموقع|موقعك|صفحة الويب)/i.test(value)) {
+      return null;
+    }
+    if (/(?:اعمل|أنشئ|انشئ|صمم|صمّم|ابني|ابنِ|بنيلي|سوي|جهز|جهّز).{0,55}(?:موقع|متجر|صفحة ويب|website|web app)|(?:موقع|متجر|صفحة ويب|website).{0,35}(?:احترافي|الكتروني|إلكتروني|متكامل|لي|خاص)/i.test(value)) return 'web';
+    if (/(?:اعمل|أنشئ|انشئ|صمم|صمّم|ابني|ابنِ|جهز|جهّز).{0,55}(?:تطبيق|apk|اندرويد|android)|(?:تطبيق|apk|android app).{0,35}(?:لي|خاص|احترافي|متكامل)/i.test(value)) return 'android';
+    return null;
+  }
+
+  function downloadChatProjectFile(file) {
+    if (!file || typeof file.path !== 'string' || typeof file.content !== 'string') return;
+    const blob = new Blob([file.content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = file.path.split('/').pop() || 'project-file.txt';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
   async function sendMessage(event) {
     event.preventDefault();
     const content = prompt.trim();
@@ -429,15 +452,41 @@ export default function App() {
     setChatError('');
     setSendingMessage(true);
     try {
-      const data = await requestChatReply(nextMessages);
-      setChatMessages((items) => [...items, {
-        role: 'assistant',
-        content: data.reply,
-        sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
-        searched: data.searched === true
-      }].slice(-12));
+      const target = detectBuildTarget(content);
+      if (target) {
+        const response = await ownerFetch(`${API_BASE}/api/project/generate`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ prompt: content, target, specification: codeSpec.trim() })
+        });
+        let result;
+        try { result = await response.json(); }
+        catch { throw new Error(`تعذّر قراءة نتيجة إنشاء المشروع (HTTP ${response.status}).`); }
+        if (!response.ok || !Array.isArray(result.files) || !result.files.length) {
+          throw new Error(result.error || 'لم يتم إنشاء ملفات المشروع.');
+        }
+        setGeneratedFiles(result.files);
+        setCodeResult(`${result.summary || 'تم إنشاء ملفات المشروع'}\\n\\n${result.files.map((file) => `===== ${file.path} =====\\n${file.content}`).join('\\n\\n')}`);
+        if (typeof result.summary === 'string' && result.summary.trim()) setCodeSpec(result.summary.trim());
+        setChatMessages((items) => [...items, {
+          role: 'assistant',
+          content: `تم توليد ملفات مشروع ${target === 'web' ? 'الموقع' : 'تطبيق Android'} بنجاح. الناتج الحالي ملفات مصدر قابلة للتنزيل؛ لم يتم تشغيلها أو نشرها أو بناء APK بعد. عدد الملفات: ${result.files.length}.`,
+          projectFiles: result.files.map((file) => ({ path: file.path, content: file.content }))
+        }].slice(-12));
+      } else {
+        const data = await requestChatReply(nextMessages);
+        setChatMessages((items) => [...items, {
+          role: 'assistant',
+          content: data.reply,
+          sources: Array.isArray(data.sources) ? data.sources.slice(0, 10) : [],
+          searched: data.searched === true
+        }].slice(-12));
+      }
     } catch (error) {
-      setChatError(error.message || 'تعذّر الاتصال بالمساعد');
+      setChatError(error.message || 'تعذّر تنفيذ الطلب');
     } finally {
       setSendingMessage(false);
     }
@@ -1052,6 +1101,17 @@ export default function App() {
                     <article className={message.role === 'user' ? 'chat-message user-message' : 'chat-message assistant-message'} key={index}>
                       <b>{message.role === 'user' ? 'أنت' : 'دهب AI'}</b>
                       <p>{message.content}</p>
+                      {message.role === 'assistant' && message.projectFiles?.length > 0 && (
+                        <div className="chat-project-files">
+                          <b>ملفات المشروع الجاهزة للتنزيل</b>
+                          {message.projectFiles.map((file) => (
+                            <div className="chat-project-file" key={file.path}>
+                              <span>{file.path}</span>
+                              <button type="button" onClick={() => downloadChatProjectFile(file)}>تنزيل الملف</button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {message.role === 'assistant' && message.sources?.length > 0 && (
                         <div className="chat-sources">
                           <b>مصادر البحث</b>
