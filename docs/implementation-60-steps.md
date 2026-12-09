@@ -8,7 +8,7 @@ This ledger tracks implementation evidence on the preview branch only. A step is
 - [x] 03. Provide automatic platform selection.
 - [x] 04. Provide explicit web, full-stack, Android, game, and API targets.
 - [x] 05. Bound prompt size and reject unsupported targets.
-- [ ] 06. Convert a short brief into a persistent, editable requirements specification.
+- [x] 06. Convert a short brief into an editable requirements specification, retain it locally across reloads, and include owner edits in subsequent generation requests (verified by Worker tests and frontend build).
 
 ## 2. Project generation
 - [x] 07. Generate structured multi-file project output.
