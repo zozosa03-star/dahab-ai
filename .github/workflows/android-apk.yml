@@ -169,41 +169,49 @@ jobs:
           fi
 
       - name: Verify packaged APK permissions
-        if: env.BUILD_TYPE == 'debug' || env.BUILD_TYPE == 'release'
         shell: bash
+        env:
+          FRAMEWORK: ${{ env.BUILD_FRAMEWORK }}
+          PROJECT_PATH: ${{ steps.project.outputs.path }}
         run: |
           set -euo pipefail
-          if [[ "$BUILD_TYPE" == "release" ]]; then
-            APK="android/app/build/outputs/apk/release/app-release.apk"
+          if [[ "$FRAMEWORK" == "capacitor" ]]; then
+            APK_ROOT="android/app/build/outputs/apk"
+          elif [[ "$FRAMEWORK" == "flutter" ]]; then
+            APK_ROOT="$PROJECT_PATH/build/app/outputs/flutter-apk"
           else
-            APK="android/app/build/outputs/apk/debug/app-debug.apk"
+            APK_ROOT="$PROJECT_PATH"
           fi
-          if [[ ! -f "$APK" ]]; then
-            echo "Expected APK not found: $APK"
+          mapfile -t APKS < <(find "$APK_ROOT" -type f -name '*.apk' | sort)
+          if [[ ${#APKS[@]} -eq 0 ]]; then
+            echo "No APK found for permission verification under $APK_ROOT"
             exit 1
           fi
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          "$AAPT" dump permissions "$APK" | tee "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"
-          for permission in \
-            android.permission.INTERNET \
-            android.permission.ACCESS_NETWORK_STATE \
-            android.permission.CAMERA \
-            android.permission.RECORD_AUDIO \
-            android.permission.POST_NOTIFICATIONS \
-            android.permission.READ_MEDIA_IMAGES \
-            android.permission.READ_MEDIA_VIDEO \
-            android.permission.READ_MEDIA_AUDIO \
-            android.permission.READ_EXTERNAL_STORAGE; do
-            if ! grep -Fq "$permission" "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
-              echo "Missing packaged permission: $permission"
+          for APK in "${APKS[@]}"; do
+            echo "Checking packaged permissions: $APK"
+            "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"
+            for permission in \
+              android.permission.INTERNET \
+              android.permission.ACCESS_NETWORK_STATE \
+              android.permission.CAMERA \
+              android.permission.RECORD_AUDIO \
+              android.permission.POST_NOTIFICATIONS \
+              android.permission.READ_MEDIA_IMAGES \
+              android.permission.READ_MEDIA_VIDEO \
+              android.permission.READ_MEDIA_AUDIO \
+              android.permission.READ_EXTERNAL_STORAGE; do
+              if ! grep -Fq "$permission" "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
+                echo "Missing packaged permission in $APK: $permission"
+                exit 1
+              fi
+            done
+            if grep -Eq 'android.permission.(MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|READ_CONTACTS|READ_SMS|READ_CALL_LOG)' "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
+              echo "Unexpected sensitive permission found in APK: $APK"
               exit 1
             fi
           done
-          if grep -Eq 'android.permission.(MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|READ_CONTACTS|READ_SMS|READ_CALL_LOG)' "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
-            echo "Unexpected sensitive permission found in APK."
-            exit 1
-          fi
-          echo "Packaged APK permissions verified; no broad file-management or silent-install permission."
+          echo "All packaged APK permissions verified.";
       - name: Collect APK files
         shell: bash
         env:
@@ -226,6 +234,48 @@ jobs:
           fi
           (cd "$RUNNER_TEMP/dahab-apk" && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh "$RUNNER_TEMP/dahab-apk"
+
+      - name: Sign and verify release APK
+        if: env.BUILD_TYPE == 'release'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for variable in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!variable:-}" ]]; then
+              echo "Release signing is blocked: configure the four Android signing secrets in GitHub Actions."
+              exit 1
+            fi
+          done
+          KEYSTORE="$RUNNER_TEMP/dahab-ai-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          if [[ ! -s "$KEYSTORE" ]]; then
+            echo "The configured Android keystore is empty or invalid."
+            exit 1
+          fi
+          shopt -s nullglob
+          APKS=("$RUNNER_TEMP"/dahab-apk/*.apk)
+          if [[ ${#APKS[@]} -eq 0 ]]; then
+            echo "No APK artifact is available for signing."
+            exit 1
+          fi
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          for APK in "${APKS[@]}"; do
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$APK.signed" "$APK"
+            "$APKSIGNER" verify --verbose --print-certs "$APK.signed"
+            mv "$APK.signed" "$APK"
+          done
+          rm -f "$KEYSTORE"
+          (cd "$RUNNER_TEMP/dahab-apk" && sha256sum *.apk > SHA256SUMS.txt)
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
