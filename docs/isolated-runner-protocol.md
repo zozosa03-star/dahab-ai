@@ -10,7 +10,10 @@ This document defines the minimum contract for connecting a real isolated build 
 - `GET /api/code/jobs` and `GET /api/code/jobs/:id` expose job metadata to the owner.
 - The legacy `POST /api/code` calls Workers AI to generate text and explicitly returns `executed: false`.
 - `RUNNER_URL` and `RUNNER_TOKEN` are currently only used as configuration-presence indicators. They do not prove that a runner exists or can execute jobs.
-- The Worker now implements runner-only `claim`, `heartbeat`, and `complete` endpoints with a separate `RUNNER_TOKEN`, a 90-second lease, bounded payloads, and an audit event on terminal completion. These endpoints are not evidence that an external runner process has been provisioned or connected.
+- The Worker implements runner-only `claim`, `heartbeat`, and `complete` endpoints with a separate `RUNNER_TOKEN`, a 90-second lease, bounded payloads, and an audit event on terminal completion.
+- Expired jobs can be reclaimed, but are marked failed after three attempts to prevent infinite retry loops.
+- The owner can cancel a queued job immediately or request cooperative cancellation of a running job. The next runner heartbeat returns `cancelRequested: true`; the runner must stop the process, clean its temporary workspace, and acknowledge with terminal status `cancelled`. A success callback after a cancellation request is rejected.
+- These endpoints are not evidence that an external runner process has been provisioned or connected.
 
 ## Required runner lifecycle
 
@@ -42,8 +45,8 @@ This document defines the minimum contract for connecting a real isolated build 
 These internal endpoints are implemented in the development branch; they become live only after the Worker code and migration `0004_runner_lifecycle.sql` are deployed:
 
 - `POST /internal/runner/claim`: runner-authenticated atomic claim; returns one job or `204` when empty.
-- `POST /internal/runner/jobs/:id/heartbeat`: runner-authenticated lease extension for a currently running job.
-- `POST /internal/runner/jobs/:id/complete`: runner-authenticated terminal update with `succeeded|failed`, bounded summary, and validated artifact identifiers.
+- `POST /internal/runner/jobs/:id/heartbeat`: runner-authenticated lease extension for a currently running job; response includes `cancelRequested`.
+- `POST /internal/runner/jobs/:id/complete`: runner-authenticated terminal update with `succeeded|failed|cancelled` and bounded summary. A cancellation request can only finish as `cancelled`; a late success is rejected.
 - Owner APIs remain under `/api/code/jobs`; they must never expose runner credentials or internal network addresses.
 
 ## Free-first deployment gate
