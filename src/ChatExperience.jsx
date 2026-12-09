@@ -123,7 +123,7 @@ export default function ChatExperience() {
     let content = text;
     if (selectedFile) {
       const fileText = await selectedFile.text().catch(() => '');
-      content += (content ? '\n\n' : '') + 'محتوى الملف ' + selectedFile.name + ':\n' + fileText.slice(0, 12000);
+      content += (content ? '\n\n' : '') + 'محتوى الملف ' + selectedFile.name + ':\n' + fileText.slice(0, 3500);
     }
     if (!content.trim()) return;
     const userMessage = { role: 'user', content };
@@ -165,7 +165,7 @@ export default function ChatExperience() {
       setThreads(current => current.map(item => item.id !== thread.id ? item : ({
         ...item, messages: [...item.messages, assistantMessage], updatedAt: Date.now()
       })));
-      if (voiceOn && !recognitionRef.current) speak(answer);
+      if (voiceOn) speak(answer);
     } catch (e) {
       setError(e.message || 'تعذّر إرسال الرسالة');
     } finally { setBusy(false); }
@@ -191,9 +191,46 @@ export default function ChatExperience() {
     utterance.lang = 'ar-SA';
     utterance.rate = 0.96;
     utterance.onstart = () => setSpeaking(true);
-    utterance.onend = () => setSpeaking(false);
+    utterance.onend = () => {
+      setSpeaking(false);
+      if (voiceOn) window.setTimeout(startListening, 450);
+    };
     utterance.onerror = () => { setSpeaking(false); setVoiceError('تعذّر تشغيل الرد الصوتي.'); };
     window.speechSynthesis.speak(utterance);
+  }
+
+  function startListening() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition || !voiceOn || busy || recognitionRef.current) return;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'ar-SA';
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognitionRef.current = recognition;
+    recognition.onstart = () => setListening(true);
+    recognition.onresult = event => {
+      const spoken = event.results?.[0]?.[0]?.transcript || '';
+      setListening(false);
+      recognitionRef.current = null;
+      if (spoken) send(spoken);
+    };
+    recognition.onerror = event => {
+      setListening(false);
+      recognitionRef.current = null;
+      setVoiceOn(false);
+      setVoiceError(event.error === 'not-allowed' ? 'اسمح لدهب AI باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر استقبال الصوت: ' + event.error);
+    };
+    recognition.onend = () => {
+      setListening(false);
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+    };
+    try { recognition.start(); setListening(true); }
+    catch {
+      recognitionRef.current = null;
+      setListening(false);
+      setVoiceOn(false);
+      setVoiceError('تعذّر تشغيل الميكروفون.');
+    }
   }
 
   function toggleVoice() {
@@ -209,26 +246,9 @@ export default function ChatExperience() {
       setVoiceError('التعرف على الكلام غير متاح هنا. جرّب Chrome على Android مع تفعيل إذن الميكروفون.');
       return;
     }
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'ar-SA';
-    recognition.interimResults = false;
-    recognition.continuous = false;
-    recognitionRef.current = recognition;
-    setVoiceOn(true); setVoiceError('');
-    recognition.onstart = () => setListening(true);
-    recognition.onresult = event => {
-      const spoken = event.results?.[0]?.[0]?.transcript || '';
-      setListening(false);
-      recognitionRef.current = null;
-      if (spoken) send(spoken);
-    };
-    recognition.onerror = event => {
-      setListening(false); setVoiceOn(false); recognitionRef.current = null;
-      setVoiceError(event.error === 'not-allowed' ? 'اسمح لدهب AI باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر استقبال الصوت: ' + event.error);
-    };
-    recognition.onend = () => setListening(false);
-    try { recognition.start(); setListening(true); }
-    catch { setVoiceOn(false); setVoiceError('تعذّر تشغيل الميكروفون.'); }
+    setVoiceOn(true);
+    setVoiceError('');
+    window.setTimeout(startListening, 80);
   }
 
   const filtered = useMemo(() => threads.filter(thread => thread.title.toLowerCase().includes(search.toLowerCase())), [threads, search]);
