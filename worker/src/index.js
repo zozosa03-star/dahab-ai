@@ -1327,10 +1327,6 @@ export default {
       }
 
       if (url.pathname === "/api/chat" && request.method === "POST") {
-        if (!env.AI || typeof env.AI.run !== "function") {
-          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
-        }
-
         let body;
         try { body = await request.json(); } catch {
           return json({ error: "صيغة الطلب غير صالحة." }, 400, headers);
@@ -1358,8 +1354,20 @@ export default {
           return json({ error: "حجم المحادثة كبير أو أن آخر رسالة ليست من المستخدم." }, 400, headers);
         }
 
+        const lastUserMessage = messages[messages.length - 1].content;
+        if (/(?:مين|من)\\s+(?:(?:هو|هي)\\s+)?(?:مطورك|مطوّرك|اللي\\s+طورك|صنعك|عملك|برمجك)|(?:مين|من)\\s+(?:قام\\s+)?(?:بتطويرك|ببرمجتك)/i.test(lastUserMessage)) {
+          return json({
+            reply: "رائد",
+            model: "identity-rule",
+            searched: false,
+            sources: []
+          }, 200, headers);
+        }
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
+        }
+
         try {
-          const lastUserMessage = messages[messages.length - 1].content;
           const linkedPageContext = await collectLinkedPageContext(lastUserMessage);
           const webSearch = await collectWebSearchContext(lastUserMessage, env);
           const chatMessages = [
