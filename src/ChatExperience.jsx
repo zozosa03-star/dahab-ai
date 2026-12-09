@@ -54,6 +54,21 @@ async function saveThreads(threads) {
 function makeThread() {
   return { id: crypto.randomUUID(), title: 'محادثة جديدة', messages: [], updatedAt: Date.now() };
 }
+async function readApiResponse(response) {
+  const raw = await response.text();
+  if (!raw.trim()) {
+    throw new Error(`الخادم أعاد استجابة فارغة (HTTP ${response.status}). تحقق من مسار API وربط Cloudflare.`);
+  }
+  let data;
+  try { data = JSON.parse(raw); }
+  catch {
+    const preview = raw.replace(/\s+/g, ' ').slice(0, 180);
+    throw new Error(`استجابة الخادم ليست JSON صالحاً (HTTP ${response.status}): ${preview || 'محتوى غير معروف'}`);
+  }
+  if (!response.ok) throw new Error(data?.error || `فشل الطلب (HTTP ${response.status})`);
+  return data;
+}
+
 function titleFrom(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   return clean.length > 34 ? clean.slice(0, 34) + '…' : clean || 'محادثة جديدة';
@@ -159,8 +174,8 @@ export default function ChatExperience() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ password })
       });
-      const data = await response.json();
-      if (!response.ok || !data.token) throw new Error(data.error || 'تعذّر تسجيل الدخول');
+      const data = await readApiResponse(response);
+      if (!data.token) throw new Error(data.error || 'تعذّر تسجيل الدخول');
       localStorage.setItem('dahab_owner_session', data.token);
       setToken(data.token);
       setPassword('');
@@ -206,8 +221,8 @@ export default function ChatExperience() {
           headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token },
           body: JSON.stringify({ prompt: text, target, specification: '' })
         });
-        const data = await response.json();
-        if (!response.ok || !Array.isArray(data.files) || !data.files.length) throw new Error(data.error || 'تعذّر توليد ملفات المشروع');
+        const data = await readApiResponse(response);
+        if (!Array.isArray(data.files) || !data.files.length) throw new Error(data.error || 'تعذّر توليد ملفات المشروع');
         answer = (data.summary || 'تم توليد ملفات المصدر.') + '\n\nتم إنشاء ' + data.files.length + ' ملفاً. هذه ملفات مصدر؛ لم يتم تشغيلها أو اختبارها أو بناء APK بعد.';
         attachments = data.files;
       } else {
@@ -216,8 +231,8 @@ export default function ChatExperience() {
           headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token },
           body: JSON.stringify({ messages: next.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) })
         });
-        const data = await response.json();
-        if (!response.ok || !data.reply) throw new Error(data.error || 'لم يصل رد صالح من محرك الذكاء الاصطناعي');
+        const data = await readApiResponse(response);
+        if (!data.reply) throw new Error(data.error || 'لم يصل رد صالح من محرك الذكاء الاصطناعي');
         answer = data.reply;
       }
       const assistantMessage = { role: 'assistant', content: answer, files: attachments };
