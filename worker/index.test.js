@@ -30,6 +30,15 @@ function makeDb() {
           return { results: [...projects.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) };
         },
         async first() {
+          if (sql.startsWith("UPDATE generation_jobs SET status = 'running'")) {
+            const job = [...generationJobs.values()].find((item) => item.kind === "code" && item.status === "queued");
+            if (!job) return null;
+            job.status = "running";
+            job.attempt_count = (job.attempt_count || 0) + 1;
+            job.runner_lease_expires_at = new Date(Date.now() + 90000).toISOString();
+            job.runner_heartbeat_at = new Date().toISOString();
+            return { id: job.id, prompt: job.prompt, attempt_count: job.attempt_count, runner_lease_expires_at: job.runner_lease_expires_at };
+          }
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
           if (sql.includes("FROM owner_operations")) return ownerOperations.get(values[0]) ?? null;
           return null;
@@ -50,7 +59,7 @@ function makeDb() {
             return { meta: { changes: 0 } };
           }
           if (sql.startsWith("INSERT INTO owner_audit_log")) {
-            const action = ["operation_approved", "operation_cancelled", "cloudflare_dns_record_created"].find((name) => sql.includes("'" + name + "'")) || "operation_planned";
+            const action = ["operation_approved", "operation_cancelled", "cloudflare_dns_record_created"].find((name) => sql.includes("'" + name + "'")) || values[1] || "operation_planned";
             auditLog.push({ action, values });
             return { meta: { changes: 1 } };
           }
@@ -68,6 +77,27 @@ function makeDb() {
             const now = new Date().toISOString();
             generationJobs.set(id, { id, kind: "code", status: "queued", prompt, provider: "isolated-runner", error_message: null, created_at: now, updated_at: now });
             return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("UPDATE generation_jobs SET runner_heartbeat_at")) {
+            const job = generationJobs.get(values[0]);
+            if (job && job.status === "running") {
+              job.runner_heartbeat_at = new Date().toISOString();
+              job.runner_lease_expires_at = new Date(Date.now() + 90000).toISOString();
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("UPDATE generation_jobs SET status = ?")) {
+            const [status, summary, error, id] = values;
+            const job = generationJobs.get(id);
+            if (job && job.status === "running") {
+              job.status = status;
+              job.result_summary = summary;
+              job.error_message = error;
+              job.runner_lease_expires_at = null;
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
           }
           if (sql.startsWith("UPDATE generation_jobs")) {
             const job = generationJobs.get(values[0]);
@@ -99,6 +129,7 @@ function makeEnv() {
     OWNER_PASSWORD: 'test-owner-password',
     SESSION_SECRET: 'test-session-secret-that-is-at-least-32-characters-long',
     APP_ORIGIN: ORIGIN,
+    RUNNER_TOKEN: "",
     DB: makeDb()
   };
 }
@@ -1387,4 +1418,76 @@ test('production Dahab AI Pages origin is allowed even when APP_ORIGIN is missin
     origin: 'https://not-dahab.example'
   }), env);
   assert.equal(untrusted.status, 403);
+});
+
+
+test('isolated runner can claim one job, heartbeat it, and report a terminal result', async () => {
+  const env = makeEnv();
+  env.RUNNER_TOKEN = 'runner-secret-that-is-at-least-32-characters';
+  const ownerToken = await login(env);
+  const created = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token: ownerToken, body: { prompt: 'أصلح اختبار المحادثة النصية' }
+  }), env);
+  const job = await created.json();
+
+  const unauthorized = await worker.fetch(request('/internal/runner/claim', { method: 'POST' }), env);
+  assert.equal(unauthorized.status, 401);
+
+  const claim = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: env.RUNNER_TOKEN
+  }), env);
+  assert.equal(claim.status, 200);
+  const claimed = await claim.json();
+  assert.equal(claimed.job.id, job.id);
+  assert.equal(claimed.job.prompt, 'أصلح اختبار المحادثة النصية');
+  assert.equal(claimed.executionProfile, 'restricted-code-checks-v1');
+
+  const duplicateClaim = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: env.RUNNER_TOKEN
+  }), env);
+  assert.equal(duplicateClaim.status, 204);
+
+  const heartbeat = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/heartbeat', {
+    method: 'POST', token: env.RUNNER_TOKEN, body: {}
+  }), env);
+  assert.equal(heartbeat.status, 200);
+  assert.equal((await heartbeat.json()).status, 'running');
+
+  const invalidCompletion = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN, body: { status: 'published', summary: 'bad' }
+  }), env);
+  assert.equal(invalidCompletion.status, 400);
+
+  const completed = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'succeeded', summary: 'تم تشغيل مجموعة الاختبارات بنجاح.' }
+  }), env);
+  assert.equal(completed.status, 200);
+  assert.equal((await completed.json()).verified, false);
+  assert.equal(env.DB.generationJobs.get(job.id).status, 'succeeded');
+  assert.equal(env.DB.generationJobs.get(job.id).result_summary, 'تم تشغيل مجموعة الاختبارات بنجاح.');
+  assert.equal(env.DB.auditLog.at(-1).action, 'runner_job_succeeded');
+});
+
+test('runner endpoints reject weak or incorrect credentials and oversized completion data', async () => {
+  const env = makeEnv();
+  env.RUNNER_TOKEN = 'runner-secret-that-is-at-least-32-characters';
+  const wrong = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: 'wrong-token'
+  }), env);
+  assert.equal(wrong.status, 401);
+  const ownerToken = await login(env);
+  const created = await worker.fetch(request('/api/code/jobs', {
+    method: 'POST', token: ownerToken, body: { prompt: 'مهمة اختبار' }
+  }), env);
+  const job = await created.json();
+  const claim = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: env.RUNNER_TOKEN
+  }), env);
+  assert.equal(claim.status, 200);
+  const oversized = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'failed', summary: 'x'.repeat(5000) }
+  }), env);
+  assert.equal(oversized.status, 400);
 });
