@@ -173,19 +173,26 @@ export async function handleGoogleAuthRequest(request, env) {
         const emailOwner = await env.DB.prepare(
           "SELECT id, google_sub, role FROM users WHERE email = ? LIMIT 1"
         ).bind(cleanEmail(info.email)).first();
-        if (emailOwner && emailOwner.google_sub !== info.sub) {
+        if (emailOwner && emailOwner.google_sub && emailOwner.google_sub !== info.sub) {
           return fail("هذا البريد مرتبط مسبقاً بهوية Google أخرى. تواصل مع الدعم.", 409);
         }
         const currentOwner = await env.DB.prepare("SELECT id FROM users WHERE role = 'owner' LIMIT 1").first();
         const isFirstOwner = !currentOwner && env.OWNER_EMAIL &&
           cleanEmail(info.email) === cleanEmail(env.OWNER_EMAIL);
-        const id = crypto.randomUUID();
-        const role = isFirstOwner ? "owner" : "user";
-        await env.DB.prepare(
-          "INSERT INTO users (id, google_sub, email, display_name, avatar_url, role, email_verified) VALUES (?, ?, ?, ?, ?, ?, 1)"
-        ).bind(id, info.sub, cleanEmail(info.email), String(info.name || "").slice(0, 120),
-          typeof info.picture === "string" ? info.picture.slice(0, 2048) : null, role).run();
-        user = { id, google_sub: info.sub, email: cleanEmail(info.email), role, email_verified: 1 };
+        const role = isFirstOwner ? "owner" : (emailOwner?.role || "user");
+        if (emailOwner) {
+          await env.DB.prepare(
+            "UPDATE users SET google_sub = ?, display_name = ?, avatar_url = ?, role = ?, email_verified = 1, last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+          ).bind(info.sub, String(info.name || "").slice(0, 120),
+            typeof info.picture === "string" ? info.picture.slice(0, 2048) : null, role, emailOwner.id).run();
+        } else {
+          const id = crypto.randomUUID();
+          await env.DB.prepare(
+            "INSERT INTO users (id, google_sub, email, display_name, avatar_url, role, email_verified) VALUES (?, ?, ?, ?, ?, ?, 1)"
+          ).bind(id, info.sub, cleanEmail(info.email), String(info.name || "").slice(0, 120),
+            typeof info.picture === "string" ? info.picture.slice(0, 2048) : null, role).run();
+          user = { id, google_sub: info.sub, email: cleanEmail(info.email), role, email_verified: 1 };
+        }
       }
 
       const refreshed = await env.DB.prepare(
