@@ -34,6 +34,7 @@ export default function App() {
   const [savingProject, setSavingProject] = useState(false);
   const [projectNotice, setProjectNotice] = useState('');
   const [codePrompt, setCodePrompt] = useState('');
+  const [codeSpec, setCodeSpec] = useState(() => localStorage.getItem('dahab_project_spec_v1') || '');
   const [codeTarget, setCodeTarget] = useState('auto');
   const [codeResult, setCodeResult] = useState('');
   const [generatedFiles, setGeneratedFiles] = useState([]);
@@ -149,6 +150,10 @@ export default function App() {
     checkSession();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem('dahab_project_spec_v1', codeSpec);
+  }, [codeSpec]);
 
   useEffect(() => {
     if (active !== 'projects' || !token) return;
@@ -415,11 +420,12 @@ export default function App() {
           'content-type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ prompt: task, target: codeTarget })
+        body: JSON.stringify({ prompt: task, target: codeTarget, specification: codeSpec.trim() })
       });
       const data = await response.json();
       if (!response.ok || !Array.isArray(data.files) || !data.files.length) throw new Error(data.error || 'تعذّر توليد ملفات المشروع');
       setGeneratedFiles(data.files);
+      if (typeof data.summary === 'string' && data.summary.trim()) setCodeSpec(data.summary.trim());
       setCodeResult(`${data.summary || 'تم إنشاء المشروع'}\n\n${data.files.map((file) => `===== ${file.path} =====\n${file.content}`).join('\n\n')}`);
       setCodeActivity((items) => [...items.map((item) => item.state === 'running' ? { ...item, state: 'done' } : item), { id: 3, text: 'وصلت نتيجة التوليد إلى شاشة العمل', state: 'done', time: new Date().toLocaleTimeString('ar') }]);
     } catch (error) {
@@ -1062,6 +1068,9 @@ export default function App() {
                   <option value="api">API وخدمات خلفية</option>
                 </select>
                 <textarea value={codePrompt} onChange={(event) => setCodePrompt(event.target.value)} maxLength={4000} rows={6} placeholder="اكتب الفكرة بكلماتك، مثلاً: متجر إلكتروني عربي مع تسجيل دخول وسلة شراء..." aria-label="وصف مهمة البرمجة" required />
+                <label className="code-target-label" htmlFor="code-spec">مواصفات المشروع المحفوظة والقابلة للتعديل</label>
+                <textarea id="code-spec" value={codeSpec} onChange={(event) => setCodeSpec(event.target.value)} maxLength={8000} rows={4} placeholder="ستظهر هنا خلاصة المتطلبات بعد أول توليد. يمكنك تعديلها وستُحفظ تلقائياً على هذا الجهاز." aria-label="مواصفات المشروع" />
+                <small className="voice-note">تُحفظ المواصفات تلقائياً على هذا الجهاز، وتُستخدم في طلب التوليد التالي.</small>
                 {codeError && <div className="chat-error" role="alert">{codeError}</div>}
                 <button type="submit" disabled={!codePrompt.trim() || generatingCode}>{generatingCode ? 'جارٍ كتابة الكود...' : 'أنشئ ملفات المشروع ✦'}</button>
               </form>
