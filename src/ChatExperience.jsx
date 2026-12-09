@@ -79,6 +79,10 @@ export default function ChatExperience() {
   const [account, setAccount] = useState(null);
   const [guestToken, setGuestToken] = useState(() => sessionStorage.getItem('dahab_guest_session') || '');
   const [loginError, setLoginError] = useState('');
+  const [authMode, setAuthMode] = useState('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authDisplayName, setAuthDisplayName] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [threads, setThreads] = useState([]);
   const [activeId, setActiveId] = useState('');
@@ -193,11 +197,30 @@ export default function ChatExperience() {
     });
   }
 
-  function login(event) {
-    event.preventDefault();
+  function login() {
     setLoggingIn(true);
     setLoginError('');
     window.location.assign(API + '/api/auth/google/start');
+  }
+
+  async function submitEmailAuth(event) {
+    event.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const response = await fetch(API + (authMode === 'register' ? '/api/auth/register' : '/api/auth/login'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: authEmail, password: authPassword, displayName: authDisplayName })
+      });
+      const data = await readApiResponse(response);
+      if (!data.token) throw new Error(data.error || 'لم يتم إنشاء جلسة الحساب.');
+      localStorage.setItem('dahab_account_session', data.token);
+      setToken(data.token);
+      setAuthPassword('');
+    } catch (e) {
+      setLoginError(e.message || 'تعذّر تسجيل الحساب.');
+    } finally { setLoggingIn(false); }
   }
 
   async function enterAsGuest() {
@@ -374,15 +397,22 @@ export default function ChatExperience() {
 
   if (!token && !guestToken) return (
     <div className="dh-login" dir="rtl">
-      <form className="dh-login-card" onSubmit={login}>
+      <div className="dh-login-card">
         <div className="dh-logo">ذ</div><h1>دهب AI</h1>
-        <p>مساعدك الذكي بحساب موحّد</p>
-        <label>الدخول إلى دهب AI</label>
-        {loginError && <div className="dh-error">{loginError}</div>}
-        <button type="submit" disabled={loggingIn}>{loggingIn ? 'جارٍ التحويل إلى Google…' : 'المتابعة باستخدام Google'}</button>
+        <p>أنشئ حسابك وابدأ رحلتك مع دهب</p>
+        <button type="button" disabled={loggingIn} onClick={login}>{loggingIn ? 'جارٍ التحويل إلى Google…' : 'المتابعة باستخدام Google'}</button>
+        <div className="dh-auth-divider">أو بالبريد الإلكتروني</div>
+        <form onSubmit={submitEmailAuth}>
+          {authMode === 'register' && <input aria-label="الاسم" autoComplete="name" value={authDisplayName} onChange={e => setAuthDisplayName(e.target.value)} placeholder="اسمك (اختياري)" maxLength={80} />}
+          <input aria-label="البريد الإلكتروني" type="email" autoComplete="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" />
+          <input aria-label="كلمة المرور" type="password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} required minLength={10} maxLength={128} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="كلمة المرور (10 محارف على الأقل)" />
+          {loginError && <div className="dh-error">{loginError}</div>}
+          <button type="submit" disabled={loggingIn}>{loggingIn ? 'جارٍ المعالجة…' : authMode === 'register' ? 'إنشاء حساب' : 'تسجيل الدخول'}</button>
+        </form>
+        <button type="button" className="dh-auth-switch" disabled={loggingIn} onClick={() => { setAuthMode(mode => mode === 'register' ? 'login' : 'register'); setLoginError(''); }}>{authMode === 'register' ? 'لديك حساب؟ تسجيل الدخول' : 'ليس لديك حساب؟ إنشاء حساب جديد'}</button>
         <button type="button" className="dh-guest-entry" disabled={loggingIn} onClick={enterAsGuest}>{loggingIn ? 'جارٍ التجهيز…' : 'متابعة كزائر — الدردشة فقط'}</button>
-        <small>حساب Google موثّق. يتعرّف دهب على المالك من هوية الحساب المسجّلة، وليس من الاسم المكتوب.</small>
-      </form>
+        <small>حسابات Google أو البريد وكلمة المرور فقط. صلاحيات المالك لا تُمنح إلا بعد التحقق من هوية المالك.</small>
+      </div>
     </div>
   );
 
