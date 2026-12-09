@@ -76,9 +76,9 @@ export async function verifyAccountSession(request, env) {
   if (!payload || payload.kind !== "account" || typeof payload.sub !== "string") return null;
   try {
     const user = await env.DB.prepare(
-      "SELECT id, google_sub, email, display_name, avatar_url, role, email_verified FROM users WHERE id = ? LIMIT 1"
+      "SELECT id, google_sub, email, display_name, avatar_url, role, email_verified, CASE WHEN password_hash IS NOT NULL THEN 1 ELSE 0 END AS password_auth FROM users WHERE id = ? LIMIT 1"
     ).bind(payload.sub).first();
-    if (!user || user.email_verified !== 1) return null;
+    if (!user || (user.email_verified !== 1 && user.password_auth !== 1)) return null;
     return user;
   } catch {
     return null;
