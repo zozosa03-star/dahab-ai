@@ -786,6 +786,23 @@ test('chat endpoint returns a clear setup response when Workers AI is not bound'
   assert.match((await response.json()).error, /غير مربوط/);
 });
 
+test('developer identity question gets an immediate exact reply without waiting for the AI model', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  const response = await worker.fetch(request('/api/chat', {
+    method: 'POST',
+    token,
+    body: { messages: [{ role: 'user', content: 'مين هو مطورك؟' }] }
+  }), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    reply: 'رائد',
+    model: 'identity-rule',
+    searched: false,
+    sources: []
+  });
+});
+
 test('owner chat sends validated conversation to Workers AI and returns the answer', async () => {
   const env = makeEnv();
   const token = await login(env);
