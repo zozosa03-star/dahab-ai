@@ -203,7 +203,11 @@ test('legacy owner-password login is disabled and test owner sessions remain ver
   const token = await login(env);
   const me = await worker.fetch(request('/api/me', { token }), env);
   assert.equal(me.status, 200);
-  assert.deepEqual(await me.json(), { owner: true, app: 'Dahab AI' });
+  const profile = await me.json();
+  assert.equal(profile.owner, true);
+  assert.equal(profile.role, 'owner');
+  assert.equal(profile.account, null);
+  assert.equal(profile.app, 'Dahab AI');
 });
 
 test('protected endpoints reject missing or invalid sessions', async () => {
