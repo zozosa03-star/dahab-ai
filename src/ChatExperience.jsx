@@ -201,7 +201,7 @@ export default function ChatExperience() {
 
   function startListening(force = false) {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition || (!voiceOn && !force) || busy || recognitionRef.current) return;
+    if (!SpeechRecognition || (!voiceOn && !force) || recognitionRef.current) return;
     const recognition = new SpeechRecognition();
     recognition.lang = 'ar-SA';
     recognition.interimResults = false;
