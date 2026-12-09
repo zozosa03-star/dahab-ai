@@ -19,8 +19,8 @@ This ledger tracks implementation evidence on the preview branch only. A step is
 - [x] 12. Enforce per-file, file-count, and total-output limits.
 
 ## 3. Project workspace
-- [ ] 13. Provide a stable project tree and workspace lifecycle.
-- [ ] 14. Provide a reliable editor with save and dirty-state handling.
+- [x] 13. Provide a persistent BrowserPod project file tree backed by the validated manifest and restored when the local workspace starts.
+- [x] 14. Provide a text-file editor with a 1 MB limit, explicit save, dirty-state warning before switching files, and manifest byte updates.
 - [x] 15. Import and export Dahab project bundles.
 - [x] 16. Validate bundle paths, counts, and content before import.
 - [x] 17. Support bounded binary assets in project bundles.
