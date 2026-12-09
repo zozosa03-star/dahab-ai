@@ -261,7 +261,13 @@ export default function ChatExperience() {
       })));
       if (voiceOnRef.current) speak(answer);
     } catch (e) {
-      setError(e.message || 'تعذّر إرسال الرسالة');
+      if (!token && /HTTP 401/.test(e.message || '')) {
+        sessionStorage.removeItem('dahab_guest_session');
+        setGuestToken('');
+        setError('انتهت جلسة الزائر. ابدأ جلسة جديدة للمتابعة.');
+      } else {
+        setError(e.message || 'تعذّر إرسال الرسالة');
+      }
     } finally { setBusy(false); }
   }
 
