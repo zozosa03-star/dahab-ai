@@ -17,7 +17,7 @@ function extractJsonObject(raw) {
   const text = raw.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "");
   try {
     const direct = JSON.parse(text);
-    if (direct && typeof direct === "object" && !Array.isArray(direct)) return direct;
+    if (direct && typeof direct === "object" && !Array.isArray(direct) && Array.isArray(direct.files)) return direct;
   } catch { /* The model may wrap JSON in prose or emit more than one block. */ }
 
   for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
@@ -39,7 +39,7 @@ function extractJsonObject(raw) {
         if (depth === 0) {
           try {
             const parsed = JSON.parse(text.slice(start, index + 1));
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && Array.isArray(parsed.files)) return parsed;
           } catch { /* Try the next candidate object. */ }
           break;
         }
