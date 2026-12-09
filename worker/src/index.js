@@ -439,8 +439,11 @@ export default {
         if (!env.DB) return json({ error: "Runner database is unavailable" }, 503);
 
         if (url.pathname === "/internal/runner/claim" && request.method === "POST") {
+          await env.DB.prepare(
+            "UPDATE generation_jobs SET status = 'failed', error_message = 'Runner lease expired after maximum attempts.', runner_lease_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE kind = 'code' AND status = 'running' AND runner_lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND COALESCE(attempt_count, 0) >= 3"
+          ).run();
           const claimed = await env.DB.prepare(
-            "UPDATE generation_jobs SET status = 'running', runner_lease_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+90 seconds'), runner_heartbeat_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), attempt_count = COALESCE(attempt_count, 0) + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = (SELECT id FROM generation_jobs WHERE kind = 'code' AND (status = 'queued' OR (status = 'running' AND runner_lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) ORDER BY created_at ASC LIMIT 1) RETURNING id, prompt, attempt_count, runner_lease_expires_at"
+            "UPDATE generation_jobs SET status = 'running', runner_lease_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+90 seconds'), runner_heartbeat_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), attempt_count = COALESCE(attempt_count, 0) + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = (SELECT id FROM generation_jobs WHERE kind = 'code' AND (status = 'queued' OR (status = 'running' AND runner_lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND COALESCE(attempt_count, 0) < 3)) ORDER BY created_at ASC LIMIT 1) RETURNING id, prompt, attempt_count, runner_lease_expires_at"
           ).first();
           if (!claimed) return new Response(null, { status: 204 });
           return json({ job: claimed, executionProfile: "restricted-code-checks-v1" }, 200);
@@ -458,27 +461,27 @@ export default {
 
         if (action === "heartbeat") {
           const updated = await env.DB.prepare(
-            "UPDATE generation_jobs SET runner_heartbeat_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), runner_lease_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+90 seconds'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'running' AND runner_lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-          ).bind(jobId).run();
-          return (updated.meta?.changes ?? 0) === 1
-            ? json({ id: jobId, status: "running", leaseSeconds: 90 }, 200)
+            "UPDATE generation_jobs SET runner_heartbeat_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), runner_lease_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+90 seconds'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'running' AND runner_lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') RETURNING cancel_requested_at"
+          ).bind(jobId).first();
+          return updated
+            ? json({ id: jobId, status: "running", leaseSeconds: 90, cancelRequested: Boolean(updated.cancel_requested_at) }, 200)
             : json({ error: "Job is missing, expired, or not running" }, 409);
         }
 
-        if (!["succeeded", "failed"].includes(body.status) ||
+        if (!["succeeded", "failed", "cancelled"].includes(body.status) ||
             typeof body.summary !== "string" || body.summary.length > 2000 ||
             (body.error !== undefined && (typeof body.error !== "string" || body.error.length > 1000))) {
           return json({ error: "Invalid completion payload" }, 400);
         }
         const terminal = await env.DB.prepare(
-          "UPDATE generation_jobs SET status = ?, result_summary = ?, error_message = ?, runner_lease_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'running' AND runner_lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-        ).bind(body.status, body.summary.trim(), body.status === "failed" ? (body.error || body.summary).slice(0, 1000) : null, jobId).run();
+          "UPDATE generation_jobs SET status = ?, result_summary = ?, error_message = ?, runner_lease_expires_at = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'running' AND runner_lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND (cancel_requested_at IS NULL OR ? = 'cancelled')"
+        ).bind(body.status, body.summary.trim(), body.status === "failed" ? (body.error || body.summary).slice(0, 1000) : null, jobId, body.status).run();
         if ((terminal.meta?.changes ?? 0) !== 1) {
           return json({ error: "Job is missing, expired, or not running" }, 409);
         }
         await env.DB.prepare(
           "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, ?, 'generation_job', ?, ?)"
-        ).bind(crypto.randomUUID(), body.status === "succeeded" ? "runner_job_succeeded" : "runner_job_failed", jobId,
+        ).bind(crypto.randomUUID(), body.status === "succeeded" ? "runner_job_succeeded" : body.status === "cancelled" ? "runner_job_cancelled" : "runner_job_failed", jobId,
           JSON.stringify({ summary: body.summary.trim().slice(0, 500) })).run();
         return json({ id: jobId, status: body.status, verified: false,
           note: "Runner reported completion; test evidence must be verified separately." }, 200);
@@ -1220,7 +1223,7 @@ export default {
       if (url.pathname === "/api/code/jobs" && request.method === "GET") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const result = await env.DB.prepare(
-          "SELECT id, kind, status, provider, error_message, result_summary, attempt_count, runner_lease_expires_at, created_at, updated_at FROM generation_jobs WHERE kind = 'code' ORDER BY created_at DESC LIMIT 30"
+          "SELECT id, kind, status, provider, error_message, result_summary, attempt_count, runner_lease_expires_at, cancel_requested_at, created_at, updated_at FROM generation_jobs WHERE kind = 'code' ORDER BY created_at DESC LIMIT 30"
         ).all();
         return json({ jobs: result.results ?? [], runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false }, 200, headers);
       }
@@ -1228,22 +1231,38 @@ export default {
       const codeJobMatch = url.pathname.match(/^\/api\/code\/jobs\/([0-9a-f-]{36})$/i);
       if (codeJobMatch && request.method === "DELETE") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
-        const cancelled = await env.DB.prepare(
+        const queued = await env.DB.prepare(
           "UPDATE generation_jobs SET status = 'cancelled', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'queued'"
         ).bind(codeJobMatch[1]).run();
-        if ((cancelled.meta?.changes ?? 0) === 1) {
+        if ((queued.meta?.changes ?? 0) === 1) {
+          await env.DB.prepare(
+            "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, 'runner_job_cancelled_before_start', 'generation_job', ?, '{}')"
+          ).bind(crypto.randomUUID(), codeJobMatch[1]).run();
           return json({ id: codeJobMatch[1], status: "cancelled", executed: false }, 200, headers);
         }
+        const requested = await env.DB.prepare(
+          "UPDATE generation_jobs SET cancel_requested_at = COALESCE(cancel_requested_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'running' AND cancel_requested_at IS NULL"
+        ).bind(codeJobMatch[1]).run();
+        if ((requested.meta?.changes ?? 0) === 1) {
+          await env.DB.prepare(
+            "INSERT INTO owner_audit_log (id, action, resource_type, resource_id, details) VALUES (?, 'runner_job_cancel_requested', 'generation_job', ?, '{}')"
+          ).bind(crypto.randomUUID(), codeJobMatch[1]).run();
+          return json({ id: codeJobMatch[1], status: "cancellation_requested", executed: false,
+            note: "وصل طلب الإلغاء إلى العامل عند فحص heartbeat التالي." }, 202, headers);
+        }
         const existing = await env.DB.prepare(
-          "SELECT id, status FROM generation_jobs WHERE id = ? AND kind = 'code'"
+          "SELECT id, status, cancel_requested_at FROM generation_jobs WHERE id = ? AND kind = 'code'"
         ).bind(codeJobMatch[1]).first();
         if (!existing) return json({ error: "المهمة غير موجودة." }, 404, headers);
-        return json({ error: "لا يمكن إلغاء المهمة بعد بدء تنفيذها أو بعد انتهائها.", status: existing.status }, 409, headers);
+        if (existing.status === "running" && existing.cancel_requested_at) {
+          return json({ id: codeJobMatch[1], status: "cancellation_requested", executed: false }, 202, headers);
+        }
+        return json({ error: "لا يمكن إلغاء المهمة بحالتها الحالية.", status: existing.status }, 409, headers);
       }
       if (codeJobMatch && request.method === "GET") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const job = await env.DB.prepare(
-          "SELECT id, kind, status, provider, error_message, result_summary, attempt_count, runner_lease_expires_at, created_at, updated_at FROM generation_jobs WHERE id = ? AND kind = 'code'"
+          "SELECT id, kind, status, provider, error_message, result_summary, attempt_count, runner_lease_expires_at, cancel_requested_at, created_at, updated_at FROM generation_jobs WHERE id = ? AND kind = 'code'"
         ).bind(codeJobMatch[1]).first();
         if (!job) return json({ error: "المهمة غير موجودة." }, 404, headers);
         return json({ job, runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false }, 200, headers);
