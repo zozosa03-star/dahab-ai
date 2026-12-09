@@ -64,8 +64,9 @@ export default function ChatExperience() {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
-  const [threads, setThreads] = useState(readThreads);
-  const [activeId, setActiveId] = useState(() => readThreads()[0]?.id || '');
+  const [threads, setThreads] = useState([]);
+  const [activeId, setActiveId] = useState('');
+  const [storageReady, setStorageReady] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
