@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - main
+      - preview/chatgpt-style-trial
 
 permissions:
   contents: read
