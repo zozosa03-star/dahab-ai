@@ -1276,6 +1276,24 @@ export default {
             seen.add(path);
             files.push({ path, content: file.content });
           }
+          if (target === "android") {
+            const paths = new Set(files.map((file) => file.path.toLowerCase()));
+            const hasAny = (...candidates) => candidates.some((candidate) => paths.has(candidate));
+            const hasKotlinSource = files.some((file) =>
+              /^app\/src\/main\/.+\.kt$/i.test(file.path)
+            );
+            const androidProjectReady =
+              hasAny("settings.gradle", "settings.gradle.kts") &&
+              hasAny("build.gradle", "build.gradle.kts") &&
+              hasAny("app/build.gradle", "app/build.gradle.kts") &&
+              paths.has("app/src/main/androidmanifest.xml") &&
+              hasKotlinSource;
+            if (!androidProjectReady) {
+              return json({
+                error: "المشروع الناتج لا يحتوي هيكل Android أصلياً كاملاً. أعد التوليد مع Gradle وManifest وملف Kotlin داخل app/src/main."
+              }, 502, headers);
+            }
+          }
           return json({
             summary: typeof project.summary === "string" ? project.summary.slice(0, 2000) : "تم إنشاء ملفات المشروع.",
             target,
