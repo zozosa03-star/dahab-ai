@@ -10,7 +10,7 @@ This document defines the minimum contract for connecting a real isolated build 
 - `GET /api/code/jobs` and `GET /api/code/jobs/:id` expose job metadata to the owner.
 - The legacy `POST /api/code` calls Workers AI to generate text and explicitly returns `executed: false`.
 - `RUNNER_URL` and `RUNNER_TOKEN` are currently only used as configuration-presence indicators. They do not prove that a runner exists or can execute jobs.
-- There is no claim/heartbeat/result callback route connected to an external runner yet.
+- The Worker now implements runner-only `claim`, `heartbeat`, and `complete` endpoints with a separate `RUNNER_TOKEN`, a 90-second lease, bounded payloads, and an audit event on terminal completion. These endpoints are not evidence that an external runner process has been provisioned or connected.
 
 ## Required runner lifecycle
 
@@ -39,7 +39,7 @@ This document defines the minimum contract for connecting a real isolated build 
 
 ## API shape to implement
 
-These are proposed internal endpoints and are not live yet:
+These internal endpoints are implemented in the development branch; they become live only after the Worker code and migration `0004_runner_lifecycle.sql` are deployed:
 
 - `POST /internal/runner/claim`: runner-authenticated atomic claim; returns one job or `204` when empty.
 - `POST /internal/runner/jobs/:id/heartbeat`: runner-authenticated lease extension for a currently running job.
@@ -52,9 +52,9 @@ Do not deploy a runner on a paid VM or enable a paid build service without the o
 
 ## Release checklist
 
-- [ ] Implement and test atomic claim, lease, heartbeat, timeout recovery, and terminal callback.
-- [ ] Add runner-only secret configuration without exposing it in the browser or logs.
-- [ ] Build a disposable sandbox image with no production credentials.
+- [x] Implement and unit-test authenticated claim, lease, heartbeat, and terminal callback. [ ] Verify atomic claim and lease recovery against a real D1 database.
+- [ ] Add runner-only `RUNNER_TOKEN` secret to Cloudflare without exposing it in the browser or logs.
+- [ ] Provision a real runner in a disposable sandbox with no production credentials.
 - [ ] Add adversarial tests for replay, duplicate claims, oversized payloads, invalid artifact IDs, and unauthorized callbacks.
 - [ ] Verify artifacts by content hash and MIME/size limits.
 - [ ] Test a complete sample build and retrieve its artifact from the owner's Android browser.
