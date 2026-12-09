@@ -890,7 +890,7 @@ test('owner chat sends validated conversation to Workers AI and returns the answ
   assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
   assert.equal(received.input.messages[0].role, 'system');
   assert.match(received.input.messages[0].content, /رائد/);
-  assert.match(received.input.messages[0].content, /Raaddeeb/);
+  assert.match(received.input.messages[0].content, /Raadd£eb/);
   assert.match(received.input.messages[0].content, /مؤسس ومالك دهب AI/);
 });
 
