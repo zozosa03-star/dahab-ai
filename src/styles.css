@@ -195,3 +195,12 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .file-binary-note,.file-notice{padding:12px;border-radius:9px;background:rgba(212,175,55,.09);line-height:1.6}
 .file-notice{margin:0;color:#e8cf83}
 @media(max-width:700px){.file-studio{padding:13px}.file-workspace{grid-template-columns:1fr}.file-list{max-height:220px}.file-detail-title{align-items:flex-start}}
+
+
+.chat-project-files{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #383020}
+.chat-project-files>b{font-size:10px;color:#e0bf78}
+.chat-project-file{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 9px;border:1px solid #393326;border-radius:8px;background:#100f0d}
+.chat-project-file span{min-width:0;overflow-wrap:anywhere;color:#c9c0af;font-size:9px;direction:ltr;text-align:left}
+.chat-project-file button{flex-shrink:0;border:1px solid #8a6c38;border-radius:7px;background:#2a2113;color:#efd59a;padding:6px 9px;font:inherit;font-size:9px;cursor:pointer}
+.chat-project-file button:hover{background:#3a2c17}
+@media(max-width:520px){.chat-project-file{align-items:flex-start;flex-direction:column}.chat-project-file button{width:100%}}
