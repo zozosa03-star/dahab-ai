@@ -1588,5 +1588,17 @@ test('runner endpoints reject weak or incorrect credentials and oversized comple
     method: 'POST', token: env.RUNNER_TOKEN,
     body: { status: 'failed', summary: 'x'.repeat(5000) }
   }), env);
-  assert.equal(oversized.status, 400);
+  assert.equal(oversized.status, 413);
+
+  const oversizedWhitespace = await worker.fetch(new Request(
+    'https://api.example.test/internal/runner/jobs/' + job.id + '/complete',
+    { method: 'POST', headers: { authorization: 'Bearer ' + env.RUNNER_TOKEN, 'content-type': 'application/json' }, body: ' '.repeat(5000) }
+  ), env);
+  assert.equal(oversizedWhitespace.status, 413);
+
+  const malformed = await worker.fetch(new Request(
+    'https://api.example.test/internal/runner/jobs/' + job.id + '/complete',
+    { method: 'POST', headers: { authorization: 'Bearer ' + env.RUNNER_TOKEN, 'content-type': 'application/json' }, body: '{' }
+  ), env);
+  assert.equal(malformed.status, 400);
 });
