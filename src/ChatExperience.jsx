@@ -199,9 +199,9 @@ export default function ChatExperience() {
     window.speechSynthesis.speak(utterance);
   }
 
-  function startListening() {
+  function startListening(force = false) {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition || !voiceOn || busy || recognitionRef.current) return;
+    if (!SpeechRecognition || (!voiceOn && !force) || busy || recognitionRef.current) return;
     const recognition = new SpeechRecognition();
     recognition.lang = 'ar-SA';
     recognition.interimResults = false;
@@ -248,7 +248,7 @@ export default function ChatExperience() {
     }
     setVoiceOn(true);
     setVoiceError('');
-    window.setTimeout(startListening, 80);
+    window.setTimeout(() => startListening(true), 80);
   }
 
   const filtered = useMemo(() => threads.filter(thread => thread.title.toLowerCase().includes(search.toLowerCase())), [threads, search]);
