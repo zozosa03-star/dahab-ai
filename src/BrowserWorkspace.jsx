@@ -49,6 +49,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
   const podRef = useRef(null);
   const importInput = useRef(null);
   const lastAutoAttachedRef = useRef(null);
+  const autoAttachPendingRef = useRef(false);
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
   const [fileBusy, setFileBusy] = useState(false);
@@ -419,8 +420,9 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
 
   useEffect(() => {
     if (status !== 'ready' || !Array.isArray(generatedFiles) || generatedFiles.length < 1) return;
-    if (lastAutoAttachedRef.current === generatedFiles) return;
-    void attachGeneratedCode();
+    if (lastAutoAttachedRef.current === generatedFiles || autoAttachPendingRef.current) return;
+    autoAttachPendingRef.current = true;
+    void attachGeneratedCode().finally(() => { autoAttachPendingRef.current = false; });
   }, [generatedFiles, status]);
 
   return (
