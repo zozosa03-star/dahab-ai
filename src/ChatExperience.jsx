@@ -76,6 +76,7 @@ function titleFrom(text) {
 
 export default function ChatExperience() {
   const [token, setToken] = useState(() => localStorage.getItem('dahab_owner_session') || '');
+  const [guestToken, setGuestToken] = useState(() => sessionStorage.getItem('dahab_guest_session') || '');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
@@ -184,10 +185,30 @@ export default function ChatExperience() {
     } finally { setLoggingIn(false); }
   }
 
+  async function enterAsGuest() {
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const response = await fetch(API + '/api/guest/session', { method: 'POST' });
+      const data = await readApiResponse(response);
+      if (!data.token) throw new Error(data.error || 'تعذّر بدء جلسة الزائر');
+      sessionStorage.setItem('dahab_guest_session', data.token);
+      setGuestToken(data.token);
+    } catch (e) {
+      setLoginError(e.message || 'تعذّر بدء جلسة الزائر');
+    } finally { setLoggingIn(false); }
+  }
+
   async function send(textOverride) {
     const text = String(textOverride ?? draft).trim();
     if ((!text && !selectedFile) || busy) return;
-    if (!token) { setError('انتهت الجلسة. سجّل الدخول من جديد.'); return; }
+    const buildTarget = /(?:اعمل|أنشئ|انشئ|صمم|ابني|جهز|بنيلي).{0,55}(?:تطبيق|apk|اندرويد|موقع|متجر|صفحة ويب)|(?:build|create).{0,35}(?:android app|website|web app)/i.test(text);
+    if (buildTarget && !token) {
+      setError('إنشاء المشاريع والملفات يحتاج حساباً مسجلاً. دخول الزائر متاح للدردشة فقط، والتسجيل العام لم يُفعّل بعد.');
+      return;
+    }
+    const chatToken = token || guestToken;
+    if (!chatToken) { setError('ابدأ كزائر أو سجّل دخول المالك أولاً.'); return; }
     let thread = active;
     if (!thread) {
       thread = makeThread();
@@ -211,14 +232,13 @@ export default function ChatExperience() {
     setBusy(true);
     setError('');
     try {
-      const buildTarget = /(?:اعمل|أنشئ|انشئ|صمم|ابني|جهز|بنيلي).{0,55}(?:تطبيق|apk|اندرويد|موقع|متجر|صفحة ويب)|(?:build|create).{0,35}(?:android app|website|web app)/i.test(text);
       let answer;
       let attachments = [];
       if (buildTarget) {
         const target = /(?:تطبيق|apk|اندرويد|android app)/i.test(text) ? 'android' : 'web';
         const response = await fetch(API + '/api/project/generate', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token },
+          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken },
           body: JSON.stringify({ prompt: text, target, specification: '' })
         });
         const data = await readApiResponse(response);
@@ -228,7 +248,7 @@ export default function ChatExperience() {
       } else {
         const response = await fetch(API + '/api/chat', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token },
+          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken },
           body: JSON.stringify({ messages: next.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) })
         });
         const data = await readApiResponse(response);
@@ -331,16 +351,17 @@ export default function ChatExperience() {
 
   const filtered = useMemo(() => threads.filter(thread => thread.title.toLowerCase().includes(search.toLowerCase())), [threads, search]);
 
-  if (!token) return (
+  if (!token && !guestToken) return (
     <div className="dh-login" dir="rtl">
       <form className="dh-login-card" onSubmit={login}>
         <div className="dh-logo">ذ</div><h1>دهب AI</h1>
         <p>نسخة تجريبية للمحادثة الذكية</p>
-        <label>دخول المالك للتجربة</label>
+        <label>الدخول إلى دهب AI</label>
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="كلمة مرور المالك" autoComplete="current-password" required />
         {loginError && <div className="dh-error">{loginError}</div>}
-        <button disabled={loggingIn || !password}>{loggingIn ? 'جارٍ الدخول…' : 'دخول إلى الشات'}</button>
-        <small>هذه النسخة التجريبية تستخدم جلسة المالك الحالية. تسجيل المستخدمين العام وGoogle لم يُفعّلا بعد.</small>
+        <button disabled={loggingIn || !password}>{loggingIn ? 'جارٍ الدخول…' : 'دخول المالك'}</button>
+        <button type="button" className="dh-guest-entry" disabled={loggingIn} onClick={enterAsGuest}>{loggingIn ? 'جارٍ التجهيز…' : 'متابعة كزائر — الدردشة فقط'}</button>
+        <small>الزائر يستطيع استخدام المحادثة فقط. إنشاء المشاريع والإعدادات وبقية الخدمات تتطلب حساباً؛ التسجيل العام قيد التجهيز.</small>
       </form>
     </div>
   );
@@ -362,9 +383,9 @@ export default function ChatExperience() {
           {!filtered.length && <p className="dh-muted">لا توجد محادثات مطابقة.</p>}
         </div>
         <div className="dh-side-bottom">
-          <button onClick={() => {setPanel('settings');setSidebarOpen(false);}}>⚙ الإعدادات</button>
-          <button onClick={() => {setPanel('plans');setSidebarOpen(false);}}>◇ الاشتراكات</button>
-          <div className="dh-account"><span>ر</span><div><b>حساب المالك</b><small>وصول مجاني كامل</small></div><button onClick={() => {localStorage.removeItem('dahab_owner_session');setToken('');}}>خروج</button></div>
+          <button onClick={() => { if (!token) { setError('الإعدادات تتطلب حساب مستخدم مسجلاً. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('settings'); setError(''); } setSidebarOpen(false); }}>⚙ الإعدادات</button>
+          <button onClick={() => { if (!token) { setError('الاشتراكات وإدارة الحساب تتطلب تسجيل الدخول. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('plans'); setError(''); } setSidebarOpen(false); }}>◇ الاشتراكات</button>
+          <div className="dh-account"><span>{token ? 'ر' : 'ز'}</span><div><b>{token ? 'حساب المالك' : 'حساب زائر'}</b><small>{token ? 'وصول المالك' : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={() => { if (token) { localStorage.removeItem('dahab_owner_session'); setToken(''); } else { sessionStorage.removeItem('dahab_guest_session'); setGuestToken(''); } }}>خروج</button></div>
         </div>
       </aside>
 
