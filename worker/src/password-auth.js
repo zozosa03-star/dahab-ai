@@ -27,6 +27,41 @@ async function signSession(secret, userId) {
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
   return payload + "." + encode(signature);
 }
+const RATE_WINDOW_MINUTES = 15;
+const RATE_LIMIT = 10;
+
+async function digestKey(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return encode(new Uint8Array(bytes));
+}
+
+async function consumeRateLimit(env, request, email) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const keys = await Promise.all([
+    digestKey("ip:" + ip),
+    digestKey("email:" + email)
+  ]);
+  for (const key of keys) {
+    const row = await env.DB.prepare(
+      `INSERT INTO auth_rate_limits (key_hash, attempt_count, window_started_at)
+       VALUES (?, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+       ON CONFLICT(key_hash) DO UPDATE SET
+         attempt_count = CASE
+           WHEN window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RATE_WINDOW_MINUTES} minutes') THEN 1
+           ELSE attempt_count + 1
+         END,
+         window_started_at = CASE
+           WHEN window_started_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${RATE_WINDOW_MINUTES} minutes')
+             THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+           ELSE window_started_at
+         END
+       RETURNING attempt_count`
+    ).bind(key).first();
+    if (!row || Number(row.attempt_count) > RATE_LIMIT) return false;
+  }
+  return true;
+}
+
 function validEnvironment(env) {
   return Boolean(env.DB && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32);
 }
