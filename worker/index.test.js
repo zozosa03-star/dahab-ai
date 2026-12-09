@@ -1483,7 +1483,7 @@ test('production Dahab AI Pages origin is allowed even when APP_ORIGIN is missin
     origin: 'https://dahab-ai.pages.dev',
     body: { password: env.OWNER_PASSWORD }
   }), env);
-  assert.equal(loginResponse.status, 200);
+  assert.equal(loginResponse.status, 410);
   assert.equal(loginResponse.headers.get('access-control-allow-origin'), 'https://dahab-ai.pages.dev');
 
   const untrusted = await worker.fetch(request('/api/login', {
