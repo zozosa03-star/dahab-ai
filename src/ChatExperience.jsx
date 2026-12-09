@@ -65,7 +65,7 @@ async function readApiResponse(response) {
     const preview = raw.replace(/\s+/g, ' ').slice(0, 180);
     throw new Error(`استجابة الخادم ليست JSON صالحاً (HTTP ${response.status}): ${preview || 'محتوى غير معروف'}`);
   }
-  if (!response.ok) throw new Error(data?.error || `فشل الطلب (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(`${data?.error || 'فشل الطلب'} (HTTP ${response.status})`);
   return data;
 }
 
