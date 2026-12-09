@@ -423,7 +423,7 @@ export default function App() {
     if (/(?:حوّل|حول|تحويل).{0,35}(?:موقع|صفحة|ويب).{0,25}(?:apk|تطبيق|اندرويد|android)|(?:apk|تطبيق اندرويد).{0,25}(?:الموقع|موقعك|صفحة الويب)/i.test(value)) {
       return null;
     }
-    if (/(?:اعمل|أنشئ|انشئ|صمم|صمّم|ابني|ابنِ|بنيلي|سوي|جهز|جهّز).{0,55}(?:موقع|متجر|صفحة ويب|website|web app)|(?:موقع|متجر|صفحة ويب|website).{0,35}(?:احترافي|الكتروني|إلكتروني|متكامل|لي|خاص)/i.test(value)) return 'web';
+    if (/(?:اعمل|أنشئ|انشئ|صمم|صمّم|ابني|ابنِ|بنيلي|سوي|عملي|اعملي|بدي|جهز|جهّز).{0,55}(?:موقع|متجر|صفحة ويب|website|web app)|(?:موقع|متجر|صفحة ويب|website).{0,35}(?:احترافي|الكتروني|إلكتروني|متكامل|لي|خاص)/i.test(value)) return 'web';
     if (/(?:اعمل|أنشئ|انشئ|صمم|صمّم|ابني|ابنِ|جهز|جهّز).{0,55}(?:تطبيق|apk|اندرويد|android)|(?:تطبيق|apk|android app).{0,35}(?:لي|خاص|احترافي|متكامل)/i.test(value)) return 'android';
     return null;
   }
@@ -469,7 +469,7 @@ export default function App() {
           throw new Error(result.error || 'لم يتم إنشاء ملفات المشروع.');
         }
         setGeneratedFiles(result.files);
-        setCodeResult(`${result.summary || 'تم إنشاء ملفات المشروع'}\\n\\n${result.files.map((file) => `===== ${file.path} =====\\n${file.content}`).join('\\n\\n')}`);
+        setCodeResult(`${result.summary || 'تم إنشاء ملفات المشروع'}\n\n${result.files.map((file) => `===== ${file.path} =====\n${file.content}`).join('\n\n')}`);
         if (typeof result.summary === 'string' && result.summary.trim()) setCodeSpec(result.summary.trim());
         setChatMessages((items) => [...items, {
           role: 'assistant',
