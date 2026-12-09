@@ -390,7 +390,7 @@ export default function ChatExperience() {
     <div className="dh-app" dir="rtl">
       {sidebarOpen && <button className="dh-backdrop" aria-label="إغلاق القائمة" onClick={() => setSidebarOpen(false)} />}
       <aside className={'dh-sidebar ' + (sidebarOpen ? 'open' : '')}>
-        <div className="dh-brand"><div className="dh-logo">ذ</div><div><b>دهب AI</b><small>مساعدك الذكي</small></div></div>
+        <div className="dh-brand"><div className="dh-logo">ذ</div><div><b>دهب AI</b><small>مساعدك الذكي · ملكية Raadd£eb</small></div></div>
         <button className="dh-new" onClick={newChat}>＋ محادثة جديدة</button>
         <div className="dh-search"><span>⌕</span><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث في محادثاتك" /></div>
         <div className="dh-history-title">محادثاتك <small>{threads.length}</small></div>
