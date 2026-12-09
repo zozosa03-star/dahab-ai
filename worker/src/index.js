@@ -481,7 +481,7 @@ export default {
           return json({ job: claimed, executionProfile: "restricted-code-checks-v1" }, 200);
         }
 
-        const runnerJobMatch = url.pathname.match(/^\/internal\/runner\/jobs\/([0-9a-f-]{36})\/(heartbeat|complete)$/i);
+        const runnerJobMatch = url.pathname.match(/^\/internal\/runner\/jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(heartbeat|complete)$/i);
         if (!runnerJobMatch || request.method !== "POST") return json({ error: "Not found" }, 404);
         const [, jobId, action] = runnerJobMatch;
         const parsedBody = await readBoundedJson(request, 4096);
