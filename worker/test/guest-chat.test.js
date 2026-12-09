@@ -92,3 +92,16 @@ test("guest session endpoint fails closed without D1 quota storage", async () =>
   }), { SESSION_SECRET: SECRET });
   assert.equal(response.status, 503);
 });
+
+test("guest entry stays disabled until the quota migration exists", async () => {
+  const DB = {
+    prepare() {
+      return { first: async () => { throw new Error("no such table: guest_usage"); } };
+    }
+  };
+  const response = await worker.fetch(new Request("https://worker.test/api/guest/session", {
+    method: "POST"
+  }), { SESSION_SECRET: SECRET, DB });
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /ترحيل guest chat/);
+});
