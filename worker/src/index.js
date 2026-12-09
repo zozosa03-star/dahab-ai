@@ -1,3 +1,5 @@
+import { handleGoogleAuthRequest, verifyAccountSession } from "./account-auth.js";
+
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store"
@@ -521,6 +523,8 @@ export default {
     try {
       const url = new URL(request.url);
       const headers = corsHeaders(request, env);
+      const accountAuthResponse = await handleGoogleAuthRequest(request, env);
+      if (accountAuthResponse) return accountAuthResponse;
   
       if (request.method === "OPTIONS") {
         if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
@@ -533,7 +537,7 @@ export default {
           service: "dahab-ai-api",
           status: "online",
           databaseConfigured: Boolean(env.DB),
-          authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
+          authenticationConfigured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
           aiConfigured: Boolean(env.AI && typeof env.AI.run === "function")
         }, 200, headers);
       }
@@ -558,17 +562,7 @@ export default {
       }
 
       if (url.pathname === "/api/login" && request.method === "POST") {
-        if (!env.OWNER_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
-          return json({ error: "Authentication is not configured" }, 503, headers);
-        }
-        let body;
-        try { body = await request.json(); } catch { return json({ error: "Invalid JSON body" }, 400, headers); }
-        if (!body || typeof body.password !== "string" ||
-            !constantTimeEqual(body.password, env.OWNER_PASSWORD)) {
-          return json({ error: "كلمة المرور غير صحيحة" }, 401, headers);
-        }
-        const token = await createSession(env.SESSION_SECRET);
-        return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
+        return json({ error: "تم إيقاف دخول المالك بكلمة مرور منفصلة. استخدم تسجيل الدخول بالحساب." }, 410, headers);
       }
   
 
@@ -629,14 +623,31 @@ export default {
       }
 
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
-      const ownerSession = await verifySession(request, env);
+      const ownerPasswordSession = await verifySession(request, env);
+      const accountSession = await verifyAccountSession(request, env);
+      const ownerSession = ownerPasswordSession || accountSession?.role === "owner";
+      const accountChatSession = Boolean(accountSession) &&
+        url.pathname === "/api/chat" && request.method === "POST";
       const guestChatSession = url.pathname === "/api/chat" && request.method === "POST"
         ? await verifyGuestSession(request, env)
         : false;
-      if (!ownerSession && !guestChatSession) return json({ error: "Unauthorized" }, 401, headers);
+      if (!ownerSession && !accountChatSession && !guestChatSession &&
+          !(accountSession && url.pathname === "/api/me" && request.method === "GET")) {
+        return json({ error: "Unauthorized" }, 401, headers);
+      }
   
       if (url.pathname === "/api/me" && request.method === "GET") {
-        return json({ owner: true, app: "Dahab AI" }, 200, headers);
+        return json({
+          owner: Boolean(ownerSession),
+          role: accountSession?.role || (ownerPasswordSession ? "owner" : "guest"),
+          account: accountSession ? {
+            id: accountSession.id,
+            email: accountSession.email,
+            displayName: accountSession.display_name,
+            avatarUrl: accountSession.avatar_url
+          } : null,
+          app: "Dahab AI"
+        }, 200, headers);
       }
 
       // Owner-only ad drafts. These records are private and have no public-serving route.
