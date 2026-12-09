@@ -1493,6 +1493,23 @@ test('isolated runner can claim one job, heartbeat it, and report a terminal res
   assert.equal(env.DB.generationJobs.get(job.id).status, 'succeeded');
   assert.equal(env.DB.generationJobs.get(job.id).result_summary, 'تم تشغيل مجموعة الاختبارات بنجاح.');
   assert.equal(env.DB.auditLog.at(-1).action, 'runner_job_succeeded');
+
+  // Terminal callbacks are single-use: replaying a completion must not rewrite
+  // the result or append a second audit event.
+  const auditCount = env.DB.auditLog.length;
+  const replay = await worker.fetch(request('/internal/runner/jobs/' + job.id + '/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'failed', summary: 'محاولة إعادة نتيجة المهمة بعد اكتمالها.' }
+  }), env);
+  assert.equal(replay.status, 409);
+  assert.equal(env.DB.generationJobs.get(job.id).status, 'succeeded');
+  assert.equal(env.DB.auditLog.length, auditCount);
+
+  const invalidId = await worker.fetch(request('/internal/runner/jobs/not-a-uuid/complete', {
+    method: 'POST', token: env.RUNNER_TOKEN,
+    body: { status: 'failed', summary: 'invalid id' }
+  }), env);
+  assert.equal(invalidId.status, 404);
 });
 
 
@@ -1544,7 +1561,21 @@ test('runner endpoints reject weak or incorrect credentials and oversized comple
     method: 'POST', token: 'wrong-token'
   }), env);
   assert.equal(wrong.status, 401);
+
+  // An owner session is deliberately not interchangeable with runner auth.
   const ownerToken = await login(env);
+  const ownerAsRunner = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: ownerToken
+  }), env);
+  assert.equal(ownerAsRunner.status, 401);
+
+  const weakEnv = makeEnv();
+  weakEnv.RUNNER_TOKEN = 'short';
+  const weakToken = await worker.fetch(request('/internal/runner/claim', {
+    method: 'POST', token: 'short'
+  }), weakEnv);
+  assert.equal(weakToken.status, 401);
+
   const created = await worker.fetch(request('/api/code/jobs', {
     method: 'POST', token: ownerToken, body: { prompt: 'مهمة اختبار' }
   }), env);
