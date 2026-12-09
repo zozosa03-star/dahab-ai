@@ -1064,7 +1064,7 @@ test('owner can enqueue and inspect a code workspace job without claiming it ran
   assert.equal((await inspected.json()).job.status, 'queued');
 });
 
-test('owner can cancel only queued code jobs and cannot cancel missing or started jobs', async () => {
+test('owner can cancel queued jobs immediately and request cooperative cancellation after start', async () => {
   const env = makeEnv();
   const token = await login(env);
   const created = await worker.fetch(request('/api/code/jobs', {
@@ -1099,8 +1099,9 @@ test('owner can cancel only queued code jobs and cannot cancel missing or starte
   const conflict = await worker.fetch(request('/api/code/jobs/' + secondJob.id, {
     method: 'DELETE', token
   }), env);
-  assert.equal(conflict.status, 409);
-  assert.equal((await conflict.json()).status, 'running');
+  assert.equal(conflict.status, 202);
+  assert.equal((await conflict.json()).status, 'cancellation_requested');
+  assert.ok(env.DB.generationJobs.get(secondJob.id).cancel_requested_at);
 });
 
 test('code workspace jobs reject invalid requests and require owner authentication', async () => {
