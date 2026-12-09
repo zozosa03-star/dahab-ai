@@ -175,9 +175,10 @@ async function importSessionKey(secret) {
   );
 }
 
-async function createSession(secret) {
+export async function createSession(secret) {
   const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
     role: "owner",
+    authVersion: 2,
     exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
   })));
   const key = await importSessionKey(secret);
@@ -248,7 +249,7 @@ async function verifySession(request, env) {
     if (parts.length !== 2) return false;
     const [payloadPart, signaturePart] = parts;
     const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadPart)));
-    if (payload.role !== "owner" || typeof payload.exp !== "number" ||
+    if (payload.role !== "owner" || payload.authVersion !== 2 || typeof payload.exp !== "number" ||
         payload.exp <= Math.floor(Date.now() / 1000)) return false;
     const key = await importSessionKey(env.SESSION_SECRET);
     return crypto.subtle.verify(
