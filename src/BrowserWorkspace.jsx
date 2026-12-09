@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 const PROJECT_ROOT = '/home/user/dahab-project';
 const MANIFEST_PATH = '/home/user/.dahab-project-manifest.json';
@@ -48,6 +48,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
   const terminalHost = useRef(null);
   const podRef = useRef(null);
   const importInput = useRef(null);
+  const lastAutoAttachedRef = useRef(null);
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
   const [fileBusy, setFileBusy] = useState(false);
@@ -358,7 +359,8 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       for (const item of prepared) byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: item.bytes });
       await writeManifest(pod, [...byPath.values()]);
       setWorkspaceFiles(await readManifest(pod));
-      setFileNotice('تم حفظ ' + prepared.length + ' ملفاً داخل مساحة المشروع المحلية وأصبحت ضمن حزمة التصدير.');
+      lastAutoAttachedRef.current = generatedFiles;
+      setFileNotice('تم فتح وحفظ ' + prepared.length + ' ملفاً مولّداً تلقائياً داخل مساحة المشروع المحلية وأصبحت قابلة للتحرير والتصدير.');
     } catch (cause) {
       setFileNotice(cause?.message || 'تعذّر حفظ ملفات المشروع داخل مساحة العمل.');
     } finally { setFileBusy(false); }
@@ -414,6 +416,12 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       setFileNotice(cause?.message || 'تعذّر تصدير المشروع.');
     } finally { setFileBusy(false); }
   }
+
+  useEffect(() => {
+    if (status !== 'ready' || !Array.isArray(generatedFiles) || generatedFiles.length < 1) return;
+    if (lastAutoAttachedRef.current === generatedFiles) return;
+    void attachGeneratedCode();
+  }, [generatedFiles, status]);
 
   return (
     <section className="browser-workspace" aria-label="بيئة برمجة محلية">
