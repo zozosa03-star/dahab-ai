@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/ten-minute-media-lab
+      - feature/conversation-execution-router
   pull_request:
     branches:
       - main
