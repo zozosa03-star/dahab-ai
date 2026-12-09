@@ -542,6 +542,11 @@ export default {
         if (!env.DB || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
           return json({ error: "دخول الزائر غير مهيأ على الخادم بعد." }, 503, headers);
         }
+        try {
+          await env.DB.prepare("SELECT request_count FROM guest_usage LIMIT 1").first();
+        } catch {
+          return json({ error: "قاعدة بيانات الزائر لم تُجهّز بعد. يلزم تطبيق ترحيل guest chat على قاعدة دهب AI." }, 503, headers);
+        }
         const token = await createGuestSession(env.SESSION_SECRET);
         return json({
           token,
