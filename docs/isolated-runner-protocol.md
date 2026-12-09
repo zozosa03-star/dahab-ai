@@ -32,7 +32,7 @@ This document defines the minimum contract for connecting a real isolated build 
 - Use a separate high-entropy `RUNNER_TOKEN`; never reuse `SESSION_SECRET`, Cloudflare tokens, or GitHub credentials.
 - Compare secrets in constant time and reject missing configuration.
 - Runner endpoints must not use browser CORS and must not accept owner bearer tokens as runner authentication.
-- Rate-limit claims and callbacks; enforce request body limits and strict schemas.
+- Rate-limit claims and callbacks; enforce request body limits and strict schemas. Read runner JSON bodies with a streaming 4 KiB cap before parsing; return 413 for oversized requests.
 - Do not let the runner choose arbitrary callback URLs, container images, shell flags, host mounts, or environment variables.
 - Block cloud metadata endpoints, loopback, private networks, and access to the Worker control plane from build sandboxes.
 - No network egress by default. Any package download access must use a narrow allowlist and explicit build profile.
