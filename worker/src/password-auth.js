@@ -86,6 +86,9 @@ export async function handlePasswordAuthRequest(request, env) {
   }
 
   try {
+    if (!(await consumeRateLimit(env, request, email))) {
+      return json({ error: "محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً." }, 429);
+    }
     if (register) {
       const displayName = String(body.displayName || "").trim().slice(0, 80);
       const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(email).first();
