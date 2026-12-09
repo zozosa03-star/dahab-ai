@@ -76,7 +76,7 @@ export async function verifyAccountSession(request, env) {
   if (!payload || payload.kind !== "account" || typeof payload.sub !== "string") return null;
   try {
     const user = await env.DB.prepare(
-      "SELECT id, google_sub, email, display_name, avatar_url, role, email_verified FROM users WHERE google_sub = ? LIMIT 1"
+      "SELECT id, google_sub, email, display_name, avatar_url, role, email_verified FROM users WHERE id = ? LIMIT 1"
     ).bind(payload.sub).first();
     if (!user || user.email_verified !== 1) return null;
     return user;
@@ -193,7 +193,7 @@ export async function handleGoogleAuthRequest(request, env) {
       ).bind(info.sub).first();
       if (!refreshed || refreshed.email_verified !== 1) return fail("تعذّر إنشاء جلسة الحساب.", 500);
       const session = await signPayload(env.SESSION_SECRET, {
-        kind: "account", sub: refreshed.google_sub,
+        kind: "account", sub: refreshed.id,
         exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
       });
       const origin = new URL(env.GOOGLE_REDIRECT_URI).origin;
