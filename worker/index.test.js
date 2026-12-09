@@ -4,7 +4,7 @@ import { webcrypto, generateKeyPairSync } from 'node:crypto';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
-const { default: worker } = await import('./src/index.js');
+const { default: worker, createSession } = await import('./src/index.js');
 const ORIGIN = 'https://dahab-ai.zozosa03.workers.dev';
 
 function makeDb() {
