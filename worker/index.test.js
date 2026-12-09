@@ -969,7 +969,8 @@ test('owner can enqueue and inspect a code workspace job without claiming it ran
   assert.equal(created.status, 202);
   const job = await created.json();
   assert.equal(job.status, 'queued');
-  assert.equal(job.executionConfigured, false);
+  assert.equal(job.runnerCredentialsConfigured, false);
+  assert.equal(job.executionAvailable, false);
 
   const listed = await worker.fetch(request('/api/code/jobs', { token }), env);
   assert.equal(listed.status, 200);
