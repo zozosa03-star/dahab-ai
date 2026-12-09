@@ -13,6 +13,7 @@ function accountDb() {
       const statement = {
         bind(...values) { args = values; return statement; },
         first: async () => {
+          if (sql.includes("WHERE id = ?")) return user?.id === args[0] ? { ...user, password_auth: 0 } : null;
           if (sql.includes("WHERE google_sub = ?")) return user?.google_sub === args[0] ? { ...user } : null;
           if (sql.includes("WHERE email = ?")) return user?.email === args[0] ? { id: user.id, google_sub: user.google_sub, role: user.role } : null;
           if (sql.includes("WHERE role = 'owner'")) return user?.role === "owner" ? { id: user.id } : null;
