@@ -1166,7 +1166,7 @@ export default {
         return json({ jobs: result.results ?? [], runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false }, 200, headers);
       }
 
-      const codeJobMatch = url.pathname.match(/^\\/api\\/code\\/jobs\\/([0-9a-f-]{36})$/i);
+      const codeJobMatch = url.pathname.match(/^\/api\/code\/jobs\/([0-9a-f-]{36})$/i);
       if (codeJobMatch && request.method === "DELETE") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const cancelled = await env.DB.prepare(
