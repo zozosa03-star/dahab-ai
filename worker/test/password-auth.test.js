@@ -73,3 +73,18 @@ test("duplicate email and incorrect password are rejected", async () => {
   const wrong = await request("/api/auth/login", { email: "person@example.com", password: "wrong-password-123" }, env);
   assert.equal(wrong.status, 401);
 });
+
+test("email authentication is throttled after repeated attempts", async () => {
+  const DB = dbMock();
+  const env = { DB, SESSION_SECRET: SECRET };
+  for (let i = 0; i < 10; i++) {
+    const response = await request("/api/auth/login", {
+      email: "guess@example.com", password: "wrong-password-123"
+    }, env);
+    assert.equal(response.status, 401);
+  }
+  const blocked = await request("/api/auth/login", {
+    email: "guess@example.com", password: "wrong-password-123"
+  }, env);
+  assert.equal(blocked.status, 429);
+});
