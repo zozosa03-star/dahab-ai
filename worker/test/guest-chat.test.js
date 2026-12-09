@@ -10,14 +10,12 @@ function database(quotaRow = { request_count: 1 }) {
     statements,
     prepare(sql) {
       statements.push(sql);
-      return {
-        bind() {
-          return {
-            first: async () => quotaRow,
-            run: async () => ({ meta: { changes: 1 } })
-          };
-        }
+      const statement = {
+        first: async () => quotaRow,
+        run: async () => ({ meta: { changes: 1 } }),
+        bind() { return statement; }
       };
+      return statement;
     }
   };
 }
