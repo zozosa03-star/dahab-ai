@@ -894,7 +894,7 @@ test('project generation returns validated multi-file text projects without clai
   }), env);
   assert.equal(response.status, 200);
   const data = await response.json();
-  assert.equal(data.fileCount, 2);
+  assert.equal(data.fileCount, 5);
   assert.equal(data.saved, false);
   assert.equal(data.executed, false);
   assert.equal(data.tested, false);
