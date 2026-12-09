@@ -119,6 +119,45 @@ export default function App() {
     return response;
   }
 
+  async function requestChatReply(messages) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await ownerFetch(`${API_BASE}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ messages }),
+        signal: controller.signal
+      });
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error(`خادم دهب AI أعاد استجابة غير مفهومة (HTTP ${response.status}).`);
+      }
+      if (!response.ok) {
+        throw new Error(data.error || `تعذّر تنفيذ المحادثة (HTTP ${response.status}).`);
+      }
+      if (typeof data.reply !== 'string' || !data.reply.trim()) {
+        throw new Error('وصل الطلب إلى الخادم، لكنه لم يُرجع نص إجابة صالحاً.');
+      }
+      return data;
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new Error('تأخر رد دهب AI أكثر من 90 ثانية؛ أوقفنا الانتظار بدلاً من إبقاء المحادثة معلّقة.');
+      }
+      if (error instanceof TypeError) {
+        throw new Error('تعذّر الوصول إلى خادم دهب AI. فشل الاتصال قبل وصول رد من واجهة المحادثة.');
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function checkSession() {
@@ -343,13 +382,7 @@ export default function App() {
     voiceMessagesRef.current = next;
     setVoiceMessages(next);
     try {
-      const response = await ownerFetch(`${API_BASE}/api/chat`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messages: next })
-      });
-      const data = await response.json();
-      if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على رد دهب AI');
+      const data = await requestChatReply(next);
       const updatedMessages = [...voiceMessagesRef.current, { role: 'assistant', content: data.reply }].slice(-12);
       voiceMessagesRef.current = updatedMessages;
       setVoiceMessages(updatedMessages);
@@ -396,16 +429,7 @@ export default function App() {
     setChatError('');
     setSendingMessage(true);
     try {
-      const response = await ownerFetch(`${API_BASE}/api/chat`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ messages: nextMessages })
-      });
-      const data = await response.json();
-      if (!response.ok || !data.reply) throw new Error(data.error || 'تعذّر الحصول على إجابة');
+      const data = await requestChatReply(nextMessages);
       setChatMessages((items) => [...items, {
         role: 'assistant',
         content: data.reply,
