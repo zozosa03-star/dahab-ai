@@ -1166,7 +1166,21 @@ export default {
         return json({ jobs: result.results ?? [], runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false }, 200, headers);
       }
 
-      const codeJobMatch = url.pathname.match(/^\/api\/code\/jobs\/([0-9a-f-]{36})$/i);
+      const codeJobMatch = url.pathname.match(/^\\/api\\/code\\/jobs\\/([0-9a-f-]{36})$/i);
+      if (codeJobMatch && request.method === "DELETE") {
+        if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
+        const cancelled = await env.DB.prepare(
+          "UPDATE generation_jobs SET status = 'cancelled', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND kind = 'code' AND status = 'queued'"
+        ).bind(codeJobMatch[1]).run();
+        if ((cancelled.meta?.changes ?? 0) === 1) {
+          return json({ id: codeJobMatch[1], status: "cancelled", executed: false }, 200, headers);
+        }
+        const existing = await env.DB.prepare(
+          "SELECT id, status FROM generation_jobs WHERE id = ? AND kind = 'code'"
+        ).bind(codeJobMatch[1]).first();
+        if (!existing) return json({ error: "المهمة غير موجودة." }, 404, headers);
+        return json({ error: "لا يمكن إلغاء المهمة بعد بدء تنفيذها أو بعد انتهائها.", status: existing.status }, 409, headers);
+      }
       if (codeJobMatch && request.method === "GET") {
         if (!env.DB) return json({ error: "قاعدة البيانات غير مفعّلة بعد." }, 503, headers);
         const job = await env.DB.prepare(
