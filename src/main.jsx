@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.jsx';
+import ChatExperience from './ChatExperience.jsx';
 import './styles.css';
 
 class AppErrorBoundary extends React.Component {
@@ -23,12 +23,11 @@ class AppErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="login-screen">
-          <div className="login-card" role="alert">
-            <span className="brand-mark">ذ</span>
+        <div className="dh-login" dir="rtl">
+          <div className="dh-login-card" role="alert">
+            <div className="dh-logo">ذ</div>
             <h1>دهب AI</h1>
-            <p>حدث خطأ أثناء تشغيل التطبيق.</p>
-            <small>تفاصيل الخطأ لمساعدتنا في إصلاحه:</small>
+            <p>حدث خطأ أثناء تشغيل النسخة التجريبية.</p>
             <pre dir="ltr" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'left', color: '#ffb9a8', fontSize: '11px', marginTop: '12px' }}>{this.state.errorMessage}</pre>
             <small>أعد تحميل الصفحة بعد وصول التحديث.</small>
           </div>
@@ -45,7 +44,7 @@ if (rootElement) {
   createRoot(rootElement).render(
     <React.StrictMode>
       <AppErrorBoundary>
-        <App />
+        <ChatExperience />
       </AppErrorBoundary>
     </React.StrictMode>
   );

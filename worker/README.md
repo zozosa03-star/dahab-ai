@@ -6,8 +6,9 @@ Private API for Dahab AI. This Worker and its D1 database are independent from D
 
 - `GET /api/health` is public and returns only service status.
 - `POST /api/login` accepts `{ "password": "..." }` and returns a signed owner session.
-- Protected routes require `Authorization: Bearer <session>`.
-- Sessions are HMAC-SHA256 signed and expire after 12 hours.
+- `POST /api/guest/session` returns a two-hour, chat-only guest session. Guest chat is limited to 20 messages per IP per UTC day; only a one-way hash of the IP is stored.
+- Guest sessions can call only `POST /api/chat`; all project, owner, integration, and account routes remain owner-protected.
+- Owner sessions are HMAC-SHA256 signed and expire after 30 days.
 - The Worker requires the secrets `OWNER_PASSWORD` and `SESSION_SECRET` (at least 32 characters), plus the plain variable `APP_ORIGIN` set to the exact HTTPS origin of the Dahab AI frontend.
 - Never put passwords, session secrets, provider keys, or Cloudflare tokens in Git or frontend code.
 
@@ -22,7 +23,7 @@ npm install
 npm run db:migrate:remote
 ```
 
-The initial migration is `migrations/0001_initial_schema.sql`. It creates the projects, generation_jobs, and stored_assets tables and their indexes. Do not run it against any Dahab Play database.
+The initial migration is `migrations/0001_initial.sql`. The guest quota migration is `migrations/0002_guest_chat_quota.sql`. Both create project/job/asset and guest usage storage. Apply the guest quota migration to the dedicated Dahab AI D1 database before enabling guest chat; never apply it to a Dahab Play database.
 
 ## API
 

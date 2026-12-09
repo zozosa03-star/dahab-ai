@@ -185,6 +185,57 @@ async function createSession(secret) {
   return `${payload}.${base64UrlEncode(signature)}`;
 }
 
+async function createGuestSession(secret) {
+  const payload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({
+    role: "guest",
+    sub: crypto.randomUUID(),
+    exp: Math.floor(Date.now() / 1000) + 2 * 60 * 60
+  })));
+  const key = await importSessionKey(secret);
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(payload)
+  ));
+  return `${payload}.${base64UrlEncode(signature)}`;
+}
+
+async function verifyGuestSession(request, env) {
+  const authorization = request.headers.get("authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (!token || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return false;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 2) return false;
+    const [payloadPart, signaturePart] = parts;
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadPart)));
+    if (payload.role !== "guest" || typeof payload.sub !== "string" ||
+        typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return false;
+    const key = await importSessionKey(env.SESSION_SECRET);
+    return crypto.subtle.verify("HMAC", key, base64UrlDecode(signaturePart),
+      new TextEncoder().encode(payloadPart));
+  } catch {
+    return false;
+  }
+}
+
+async function consumeGuestQuota(request, env) {
+  if (!env.DB) return { error: "guest_storage_unavailable" };
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const digest = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(env.SESSION_SECRET + ":" + ip)
+  ));
+  const ipHash = base64UrlEncode(digest);
+  const usage = await env.DB.prepare(
+    "INSERT INTO guest_usage (ip_hash, usage_date, request_count) VALUES (?, date('now'), 1) " +
+    "ON CONFLICT(ip_hash, usage_date) DO UPDATE SET request_count = request_count + 1 " +
+    "WHERE request_count < 20 RETURNING request_count"
+  ).bind(ipHash).first();
+  if (!usage) return { error: "guest_daily_limit" };
+  if (usage.request_count === 1) {
+    await env.DB.prepare("DELETE FROM guest_usage WHERE usage_date < date('now', '-7 days')").run();
+  }
+  return { remaining: Math.max(0, 20 - usage.request_count) };
+}
+
 async function verifySession(request, env) {
   const authorization = request.headers.get("authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -487,6 +538,25 @@ export default {
         }, 200, headers);
       }
   
+      if (url.pathname === "/api/guest/session" && request.method === "POST") {
+        if (!env.DB || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
+          return json({ error: "دخول الزائر غير مهيأ على الخادم بعد." }, 503, headers);
+        }
+        try {
+          await env.DB.prepare("SELECT request_count FROM guest_usage LIMIT 1").first();
+        } catch {
+          return json({ error: "قاعدة بيانات الزائر لم تُجهّز بعد. يلزم تطبيق ترحيل guest chat على قاعدة دهب AI." }, 503, headers);
+        }
+        const token = await createGuestSession(env.SESSION_SECRET);
+        return json({
+          token,
+          role: "guest",
+          expiresIn: 2 * 60 * 60,
+          dailyMessageLimit: 20,
+          capabilities: ["chat"]
+        }, 201, headers);
+      }
+
       if (url.pathname === "/api/login" && request.method === "POST") {
         if (!env.OWNER_PASSWORD || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) {
           return json({ error: "Authentication is not configured" }, 503, headers);
@@ -559,7 +629,11 @@ export default {
       }
 
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
-      if (!(await verifySession(request, env))) return json({ error: "Unauthorized" }, 401, headers);
+      const ownerSession = await verifySession(request, env);
+      const guestChatSession = url.pathname === "/api/chat" && request.method === "POST"
+        ? await verifyGuestSession(request, env)
+        : false;
+      if (!ownerSession && !guestChatSession) return json({ error: "Unauthorized" }, 401, headers);
   
       if (url.pathname === "/api/me" && request.method === "GET") {
         return json({ owner: true, app: "Dahab AI" }, 200, headers);
@@ -1518,6 +1592,16 @@ export default {
         }
         if (totalLength > 12000 || messages[messages.length - 1].role !== "user") {
           return json({ error: "حجم المحادثة كبير أو أن آخر رسالة ليست من المستخدم." }, 400, headers);
+        }
+
+        if (!ownerSession) {
+          const quota = await consumeGuestQuota(request, env);
+          if (quota.error === "guest_storage_unavailable") {
+            return json({ error: "خدمة الزائر غير جاهزة لأن قاعدة البيانات غير متاحة." }, 503, headers);
+          }
+          if (quota.error === "guest_daily_limit") {
+            return json({ error: "وصلت إلى حد الزائر اليومي (20 رسالة). سجّل الدخول للمتابعة." }, 429, headers);
+          }
         }
 
         const lastUserMessage = messages[messages.length - 1].content;

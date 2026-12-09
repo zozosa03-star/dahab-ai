@@ -1,0 +1,437 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import './chat-experience.css';
+
+// Same-origin proxy keeps preview chat requests inside the Pages deployment.
+const API = '';
+const STORAGE_KEY = 'dahab_ai_trial_conversations_v1';
+
+function readThreads() {
+  try {
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch { return []; }
+}
+function openChatDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('IndexedDB unavailable'));
+    const request = indexedDB.open('dahab_ai_chat_history', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('threads')) db.createObjectStore('threads', { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open chat storage'));
+  });
+}
+async function loadThreads() {
+  const db = await openChatDatabase();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('threads', 'readonly').objectStore('threads').getAll();
+    request.onsuccess = () => {
+      const saved = Array.isArray(request.result) ? request.result.sort((a, b) => b.updatedAt - a.updatedAt) : [];
+      if (saved.length) return resolve(saved);
+      const legacy = readThreads();
+      if (legacy.length) saveThreads(legacy).then(() => resolve(legacy)).catch(() => resolve(legacy));
+      else resolve([]);
+    };
+    request.onerror = () => reject(request.error || new Error('Could not read chat history'));
+  });
+}
+async function saveThreads(threads) {
+  const db = await openChatDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('threads', 'readwrite');
+    const store = transaction.objectStore('threads');
+    store.clear();
+    threads.forEach(thread => store.put(thread));
+    transaction.oncomplete = () => {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      resolve();
+    };
+    transaction.onerror = () => reject(transaction.error || new Error('Could not save chat history'));
+  });
+}
+function makeThread() {
+  return { id: crypto.randomUUID(), title: 'محادثة جديدة', messages: [], updatedAt: Date.now() };
+}
+async function readApiResponse(response) {
+  const raw = await response.text();
+  if (!raw.trim()) {
+    throw new Error(`الخادم أعاد استجابة فارغة (HTTP ${response.status}). تحقق من مسار API وربط Cloudflare.`);
+  }
+  let data;
+  try { data = JSON.parse(raw); }
+  catch {
+    const preview = raw.replace(/\s+/g, ' ').slice(0, 180);
+    throw new Error(`استجابة الخادم ليست JSON صالحاً (HTTP ${response.status}): ${preview || 'محتوى غير معروف'}`);
+  }
+  if (!response.ok) throw new Error(`${data?.error || 'فشل الطلب'} (HTTP ${response.status})`);
+  return data;
+}
+
+function titleFrom(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  return clean.length > 34 ? clean.slice(0, 34) + '…' : clean || 'محادثة جديدة';
+}
+
+export default function ChatExperience() {
+  const [token, setToken] = useState(() => localStorage.getItem('dahab_owner_session') || '');
+  const [guestToken, setGuestToken] = useState(() => sessionStorage.getItem('dahab_guest_session') || '');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [threads, setThreads] = useState([]);
+  const [activeId, setActiveId] = useState('');
+  const [storageReady, setStorageReady] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [panel, setPanel] = useState('chat');
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [renamingId, setRenamingId] = useState('');
+  const [renameValue, setRenameValue] = useState('');
+  const listRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const voiceOnRef = useRef(false);
+  const active = threads.find(item => item.id === activeId) || null;
+
+  useEffect(() => {
+    let mounted = true;
+    loadThreads().then(saved => {
+      if (!mounted) return;
+      setThreads(saved);
+      setActiveId(saved[0]?.id || '');
+      setStorageReady(true);
+    }).catch(() => {
+      if (!mounted) return;
+      const legacy = readThreads();
+      setThreads(legacy);
+      setActiveId(legacy[0]?.id || '');
+      setStorageReady(true);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (storageReady) saveThreads(threads).catch(() => setError('تعذّر حفظ سجل المحادثات على هذا الجهاز.'));
+  }, [threads, storageReady]);
+
+  useEffect(() => {
+    if (!activeId && threads.length) setActiveId(threads[0].id);
+  }, [activeId, threads]);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
+  }, [active?.messages?.length, busy]);
+
+  function updateActive(messages, firstPrompt) {
+    setThreads(current => current.map(thread => thread.id !== activeId ? thread : ({
+      ...thread,
+      title: thread.messages.length ? thread.title : titleFrom(firstPrompt),
+      messages,
+      updatedAt: Date.now()
+    })));
+  }
+
+  function newChat() {
+    const thread = makeThread();
+    setThreads(current => [thread, ...current]);
+    setActiveId(thread.id);
+    setPanel('chat');
+    setDraft('');
+    setError('');
+    setSidebarOpen(false);
+  }
+
+  function chooseThread(id) {
+    setActiveId(id);
+    setPanel('chat');
+    setSidebarOpen(false);
+    setError('');
+  }
+
+  function deleteThread(id) {
+    if (!window.confirm('حذف هذه المحادثة من هذا الجهاز؟')) return;
+    setThreads(current => {
+      const next = current.filter(thread => thread.id !== id);
+      if (id === activeId) setActiveId(next[0]?.id || '');
+      return next;
+    });
+  }
+
+  async function login(event) {
+    event.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const response = await fetch(API + '/api/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = await readApiResponse(response);
+      if (!data.token) throw new Error(data.error || 'تعذّر تسجيل الدخول');
+      localStorage.setItem('dahab_owner_session', data.token);
+      setToken(data.token);
+      setPassword('');
+    } catch (e) {
+      setLoginError(e.message || 'تعذّر الاتصال بخادم دهب AI');
+    } finally { setLoggingIn(false); }
+  }
+
+  async function enterAsGuest() {
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const response = await fetch(API + '/api/guest/session', { method: 'POST' });
+      const data = await readApiResponse(response);
+      if (!data.token) throw new Error(data.error || 'تعذّر بدء جلسة الزائر');
+      sessionStorage.setItem('dahab_guest_session', data.token);
+      setGuestToken(data.token);
+    } catch (e) {
+      setLoginError(e.message || 'تعذّر بدء جلسة الزائر');
+    } finally { setLoggingIn(false); }
+  }
+
+  async function send(textOverride) {
+    const text = String(textOverride ?? draft).trim();
+    if ((!text && !selectedFile) || busy) return;
+    const buildTarget = /(?:اعمل|أنشئ|انشئ|صمم|ابني|جهز|بنيلي).{0,55}(?:تطبيق|apk|اندرويد|موقع|متجر|صفحة ويب)|(?:build|create).{0,35}(?:android app|website|web app)/i.test(text);
+    if (buildTarget && !token) {
+      setError('إنشاء المشاريع والملفات يحتاج حساباً مسجلاً. دخول الزائر متاح للدردشة فقط، والتسجيل العام لم يُفعّل بعد.');
+      return;
+    }
+    const chatToken = token || guestToken;
+    if (!chatToken) { setError('ابدأ كزائر أو سجّل دخول المالك أولاً.'); return; }
+    let thread = active;
+    if (!thread) {
+      thread = makeThread();
+      setThreads(current => [thread, ...current]);
+      setActiveId(thread.id);
+    }
+    let content = text;
+    if (selectedFile) {
+      const fileText = await selectedFile.text().catch(() => '');
+      content += (content ? '\n\n' : '') + 'محتوى الملف ' + selectedFile.name + ':\n' + fileText.slice(0, 3500);
+    }
+    if (!content.trim()) return;
+    const userMessage = { role: 'user', content };
+    const next = [...thread.messages, userMessage];
+    setThreads(current => current.map(item => item.id !== thread.id ? item : ({
+      ...item, title: item.messages.length ? item.title : titleFrom(text || selectedFile?.name),
+      messages: next, updatedAt: Date.now()
+    })));
+    setDraft('');
+    setSelectedFile(null);
+    setBusy(true);
+    setError('');
+    try {
+      let answer;
+      let attachments = [];
+      if (buildTarget) {
+        const target = /(?:تطبيق|apk|اندرويد|android app)/i.test(text) ? 'android' : 'web';
+        const response = await fetch(API + '/api/project/generate', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken },
+          body: JSON.stringify({ prompt: text, target, specification: '' })
+        });
+        const data = await readApiResponse(response);
+        if (!Array.isArray(data.files) || !data.files.length) throw new Error(data.error || 'تعذّر توليد ملفات المشروع');
+        answer = (data.summary || 'تم توليد ملفات المصدر.') + '\n\nتم إنشاء ' + data.files.length + ' ملفاً. هذه ملفات مصدر؛ لم يتم تشغيلها أو اختبارها أو بناء APK بعد.';
+        attachments = data.files;
+      } else {
+        const response = await fetch(API + '/api/chat', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken },
+          body: JSON.stringify({ messages: next.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) })
+        });
+        const data = await readApiResponse(response);
+        if (!data.reply) throw new Error(data.error || 'لم يصل رد صالح من محرك الذكاء الاصطناعي');
+        answer = data.reply;
+      }
+      const assistantMessage = { role: 'assistant', content: answer, files: attachments };
+      setThreads(current => current.map(item => item.id !== thread.id ? item : ({
+        ...item, messages: [...item.messages, assistantMessage], updatedAt: Date.now()
+      })));
+      if (voiceOnRef.current) speak(answer);
+    } catch (e) {
+      if (!token && /HTTP 401/.test(e.message || '')) {
+        sessionStorage.removeItem('dahab_guest_session');
+        setGuestToken('');
+        setError('انتهت جلسة الزائر. ابدأ جلسة جديدة للمتابعة.');
+      } else {
+        setError(e.message || 'تعذّر إرسال الرسالة');
+      }
+    } finally { setBusy(false); }
+  }
+
+  function downloadFile(file) {
+    const blob = new Blob([file.content || ''], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = String(file.path || 'project.txt').split('/').pop();
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function speak(text) {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setVoiceError('النطق الصوتي غير مدعوم في هذا المتصفح.');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'ar-SA';
+    utterance.rate = 0.96;
+    utterance.onstart = () => setSpeaking(true);
+    utterance.onend = () => {
+      setSpeaking(false);
+      if (voiceOnRef.current) window.setTimeout(() => startListening(true), 450);
+    };
+    utterance.onerror = () => { setSpeaking(false); setVoiceError('تعذّر تشغيل الرد الصوتي.'); };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function startListening(force = false) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition || (!voiceOnRef.current && !force) || recognitionRef.current) return;
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'ar-SA';
+    recognition.interimResults = false;
+    recognition.continuous = false;
+    recognitionRef.current = recognition;
+    recognition.onstart = () => setListening(true);
+    recognition.onresult = event => {
+      const spoken = event.results?.[0]?.[0]?.transcript || '';
+      setListening(false);
+      recognitionRef.current = null;
+      if (spoken) send(spoken);
+    };
+    recognition.onerror = event => {
+      setListening(false);
+      recognitionRef.current = null;
+      voiceOnRef.current = false;
+      setVoiceOn(false);
+      setVoiceError(event.error === 'not-allowed' ? 'اسمح لدهب AI باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر استقبال الصوت: ' + event.error);
+    };
+    recognition.onend = () => {
+      setListening(false);
+      if (recognitionRef.current === recognition) recognitionRef.current = null;
+    };
+    try { recognition.start(); setListening(true); }
+    catch {
+      recognitionRef.current = null;
+      setListening(false);
+      voiceOnRef.current = false;
+      setVoiceOn(false);
+      setVoiceError('تعذّر تشغيل الميكروفون.');
+    }
+  }
+
+  function toggleVoice() {
+    if (voiceOn) {
+      try { recognitionRef.current?.stop(); } catch {}
+      recognitionRef.current = null;
+      window.speechSynthesis?.cancel();
+      voiceOnRef.current = false;
+      setVoiceOn(false); setListening(false); setSpeaking(false);
+      return;
+    }
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceError('التعرف على الكلام غير متاح هنا. جرّب Chrome على Android مع تفعيل إذن الميكروفون.');
+      return;
+    }
+    voiceOnRef.current = true;
+    setVoiceOn(true);
+    setVoiceError('');
+    window.setTimeout(() => startListening(true), 80);
+  }
+
+  const filtered = useMemo(() => threads.filter(thread => thread.title.toLowerCase().includes(search.toLowerCase())), [threads, search]);
+
+  if (!token && !guestToken) return (
+    <div className="dh-login" dir="rtl">
+      <form className="dh-login-card" onSubmit={login}>
+        <div className="dh-logo">ذ</div><h1>دهب AI</h1>
+        <p>نسخة تجريبية للمحادثة الذكية</p>
+        <label>الدخول إلى دهب AI</label>
+        <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="كلمة مرور المالك" autoComplete="current-password" required />
+        {loginError && <div className="dh-error">{loginError}</div>}
+        <button disabled={loggingIn || !password}>{loggingIn ? 'جارٍ الدخول…' : 'دخول المالك'}</button>
+        <button type="button" className="dh-guest-entry" disabled={loggingIn} onClick={enterAsGuest}>{loggingIn ? 'جارٍ التجهيز…' : 'متابعة كزائر — الدردشة فقط'}</button>
+        <small>الزائر يستطيع استخدام المحادثة فقط. إنشاء المشاريع والإعدادات وبقية الخدمات تتطلب حساباً؛ التسجيل العام قيد التجهيز.</small>
+      </form>
+    </div>
+  );
+
+  return (
+    <div className="dh-app" dir="rtl">
+      {sidebarOpen && <button className="dh-backdrop" aria-label="إغلاق القائمة" onClick={() => setSidebarOpen(false)} />}
+      <aside className={'dh-sidebar ' + (sidebarOpen ? 'open' : '')}>
+        <div className="dh-brand"><div className="dh-logo">ذ</div><div><b>دهب AI</b><small>مساعدك الذكي</small></div></div>
+        <button className="dh-new" onClick={newChat}>＋ محادثة جديدة</button>
+        <div className="dh-search"><span>⌕</span><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث في محادثاتك" /></div>
+        <div className="dh-history-title">محادثاتك <small>{threads.length}</small></div>
+        <div className="dh-thread-list">
+          {filtered.map(thread => <div key={thread.id} className={'dh-thread ' + (thread.id === activeId && panel === 'chat' ? 'selected' : '')}>
+            <button onClick={() => chooseThread(thread.id)}><span>◷</span><span className="dh-thread-name">{thread.title}</span></button>
+            <button className="dh-thread-more" title="خيارات المحادثة" onClick={() => { setRenamingId(thread.id); setRenameValue(thread.title); }}>⋯</button>
+            {renamingId === thread.id && <form className="dh-rename" onSubmit={e => { e.preventDefault(); setThreads(items => items.map(item => item.id === thread.id ? {...item,title:renameValue.trim() || item.title} : item)); setRenamingId(''); }}><input value={renameValue} onChange={e => setRenameValue(e.target.value)} autoFocus /><button>حفظ</button><button type="button" onClick={() => deleteThread(thread.id)}>حذف</button></form>}
+          </div>)}
+          {!filtered.length && <p className="dh-muted">لا توجد محادثات مطابقة.</p>}
+        </div>
+        <div className="dh-side-bottom">
+          <button onClick={() => { if (!token) { setError('الإعدادات تتطلب حساب مستخدم مسجلاً. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('settings'); setError(''); } setSidebarOpen(false); }}>⚙ الإعدادات</button>
+          <button onClick={() => { if (!token) { setError('الاشتراكات وإدارة الحساب تتطلب تسجيل الدخول. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('plans'); setError(''); } setSidebarOpen(false); }}>◇ الاشتراكات</button>
+          <div className="dh-account"><span>{token ? 'ر' : 'ز'}</span><div><b>{token ? 'حساب المالك' : 'حساب زائر'}</b><small>{token ? 'وصول المالك' : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={() => { if (token) { localStorage.removeItem('dahab_owner_session'); setToken(''); } else { sessionStorage.removeItem('dahab_guest_session'); setGuestToken(''); } }}>خروج</button></div>
+        </div>
+      </aside>
+
+      <main className="dh-main">
+        <header className="dh-top"><button className="dh-menu" onClick={() => setSidebarOpen(true)}>☰</button><div className="dh-top-title">{panel === 'chat' ? (active?.title || 'محادثة جديدة') : panel === 'settings' ? 'الإعدادات' : 'الاشتراكات'}</div><div className="dh-model">✦ دهب AI</div></header>
+        {panel === 'chat' ? <section className="dh-chat">
+          <div className="dh-messages" ref={listRef}>
+            {!active?.messages?.length ? <div className="dh-welcome"><div className="dh-welcome-mark">✦</div><h1>أهلاً بك في <em>دهب AI</em></h1><p>شو حابب نعمل اليوم؟</p><div className="dh-suggestions">
+              {['اكتب لي كود تطبيق أندرويد','صمم لي موقعاً إلكترونياً','اشرح لي فكرة أريد تنفيذها','ساعدني في إنشاء فيديو'].map(item => <button key={item} onClick={() => setDraft(item)}>{item}<span>↗</span></button>)}
+            </div></div> : active.messages.map((message,index) => <article key={index} className={'dh-message ' + (message.role === 'user' ? 'from-user' : 'from-ai')}>
+              <div className="dh-avatar">{message.role === 'user' ? 'أنت' : 'ذ'}</div><div className="dh-message-body"><b>{message.role === 'user' ? 'أنت' : 'دهب AI'}</b><p>{message.content}</p>
+                {message.files?.length > 0 && <div className="dh-files"><b>ملفات المصدر ({message.files.length})</b>{message.files.map(file => <div key={file.path}><span>▤ {file.path}</span><button onClick={() => downloadFile(file)}>تنزيل</button></div>)}</div>}
+                {message.role === 'assistant' && <button className="dh-read" onClick={() => speak(message.content)}>▶ استمع للرد</button>}
+              </div>
+            </article>)}
+            {busy && <div className="dh-thinking"><span></span><span></span><span></span> دهب AI يفكر…</div>}
+          </div>
+          <div className="dh-composer-wrap">
+            {error && <div className="dh-error dh-chat-error">{error}</div>}
+            {selectedFile && <div className="dh-file-chip">📎 {selectedFile.name}<button onClick={() => setSelectedFile(null)}>×</button></div>}
+            <form className="dh-composer" onSubmit={e => {e.preventDefault();send();}}>
+              <label className="dh-attach" title="إرفاق ملف">＋<input type="file" accept=".txt,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css" onChange={e => setSelectedFile(e.target.files?.[0] || null)} /></label>
+              <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => {if(e.key === 'Enter' && !e.shiftKey){e.preventDefault();send();}}} placeholder="اسأل دهب AI عن أي شيء…" rows={1} maxLength={4000} />
+              <button type="button" className={'dh-mic ' + (voiceOn ? 'active' : '')} onClick={toggleVoice} title="محادثة صوتية">🎙</button>
+              <button className="dh-send" disabled={busy || (!draft.trim() && !selectedFile)}>↑</button>
+            </form>
+            {voiceError && <small className="dh-voice-error">{voiceError}</small>}
+            <small className="dh-disclaimer">دهب AI قد يخطئ. راجع النتائج المهمة قبل استخدامها.</small>
+          </div>
+        </section> : panel === 'settings' ? <section className="dh-page"><h1>الإعدادات</h1><p>تحكم بتجربة دهب AI.</p>
+          <div className="dh-setting"><div><b>اللغة</b><small>لغة الواجهة والمحادثة</small></div><strong>العربية</strong></div>
+          <div className="dh-setting"><div><b>المظهر</b><small>ألوان دهب الداكنة</small></div><strong>داكن · ذهبي</strong></div>
+          <div className="dh-setting"><div><b>المحادثات</b><small>تُحفظ محلياً في قاعدة بيانات المتصفح، حسب المساحة المتاحة على الجهاز</small></div><strong>مفعّلة</strong></div>
+          <div className="dh-setting"><div><b>الصوت</b><small>التعرف على الكلام والنطق يعتمد على دعم المتصفح</small></div><strong>متاح عند الدعم</strong></div>
+        </section> : <section className="dh-page"><h1>الاشتراكات والعضويات</h1><p>الأسعار بالليرة السورية الجديدة.</p>
+          <div className="dh-plan"><span>مجاني</span><h2>0 ل.س</h2><p>محادثات أساسية وتوليد صور عادي ضمن الحصة المجانية.</p><b>الخطة الحالية للتجربة</b></div>
+          <div className="dh-plan"><span>شهري</span><h2>40,000 ل.س جديدة</h2><p>استخدام موسّع وميزات متقدمة.</p><small>الدفع غير مفعّل في النسخة التجريبية.</small></div>
+          <div className="dh-plan vip"><span>VIP سنوي</span><h2>250,000 ل.س جديدة</h2><p>استخدام واسع للإمكانيات المتقدمة ضمن حدود الأمان والموارد.</p><small>الدفع غير مفعّل في النسخة التجريبية.</small></div>
+        </section>}
+      </main>
+    </div>
+  );
+}
