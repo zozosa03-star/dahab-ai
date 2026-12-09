@@ -1355,7 +1355,7 @@ export default {
         }
 
         const lastUserMessage = messages[messages.length - 1].content;
-        if (/(?:مين|من)\\s+(?:(?:هو|هي)\\s+)?(?:مطورك|مطوّرك|اللي\\s+طورك|صنعك|عملك|برمجك)|(?:مين|من)\\s+(?:قام\\s+)?(?:بتطويرك|ببرمجتك)/i.test(lastUserMessage)) {
+        if (/(?:مين|من)\s+(?:(?:هو|هي)\s+)?(?:مطورك|مطوّرك|اللي\s+طورك|صنعك|عملك|برمجك)|(?:مين|من)\s+(?:قام\s+)?(?:بتطويرك|ببرمجتك)/i.test(lastUserMessage)) {
           return json({
             reply: "رائد",
             model: "identity-rule",
