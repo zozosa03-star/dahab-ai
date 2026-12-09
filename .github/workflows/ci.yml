@@ -34,5 +34,7 @@ jobs:
         run: npm run build
       - name: Test Android permission manifest configuration
         run: python3 -m unittest discover -s scripts -p 'test_configure_android_permissions.py'
+      - name: Check Cloudflare Pages API proxy syntax
+        run: node --check 'functions/api/[[path]].js'
       - name: Test Cloudflare Worker
         run: npm run test:worker
