@@ -55,6 +55,11 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
   const [trackedPath, setTrackedPath] = useState('');
   const [trackedBinaryPath, setTrackedBinaryPath] = useState('');
   const [trackedBinaryBytes, setTrackedBinaryBytes] = useState('');
+  const [workspaceFiles, setWorkspaceFiles] = useState([]);
+  const [selectedFilePath, setSelectedFilePath] = useState('');
+  const [editorContent, setEditorContent] = useState('');
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorNotice, setEditorNotice] = useState('');
 
   async function ensureProjectRoot(pod) {
     try { await pod.createDirectory(PROJECT_ROOT, { recursive: true }); }
@@ -96,6 +101,54 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
     finally { await file.close(); }
   }
 
+  async function openWorkspaceFile(path) {
+    const pod = podRef.current;
+    if (!pod || status !== 'ready') return;
+    if (editorDirty && !window.confirm('لديك تعديلات غير محفوظة. هل تريد تجاهلها وفتح ملف آخر؟')) return;
+    const item = workspaceFiles.find(file => file.path === path);
+    if (!item) return;
+    if (item.mode !== 'utf-8') {
+      setEditorNotice('هذا أصل ثنائي؛ يمكن تضمينه وتصديره، لكن لا يمكن تحريره كنص.');
+      return;
+    }
+    setFileBusy(true);
+    setEditorNotice('');
+    try {
+      const handle = await pod.openFile(PROJECT_ROOT + '/' + path, 'utf-8');
+      let content;
+      try { content = await handle.read(MAX_FILE_BYTES + 1); } finally { await handle.close(); }
+      if (new TextEncoder().encode(content).byteLength > MAX_FILE_BYTES) throw new Error('الملف يتجاوز حد التحرير البالغ 1 ميغابايت.');
+      setSelectedFilePath(path);
+      setEditorContent(content);
+      setEditorDirty(false);
+    } catch (cause) {
+      setEditorNotice(cause?.message || 'تعذّر فتح الملف.');
+    } finally { setFileBusy(false); }
+  }
+
+  async function saveWorkspaceFile() {
+    const pod = podRef.current;
+    const item = workspaceFiles.find(file => file.path === selectedFilePath);
+    if (!pod || !item || item.mode !== 'utf-8') return;
+    const bytes = new TextEncoder().encode(editorContent).byteLength;
+    if (bytes > MAX_FILE_BYTES) return setEditorNotice('الملف يتجاوز حد 1 ميغابايت.');
+    setFileBusy(true);
+    setEditorNotice('');
+    try {
+      const handle = await pod.createFile(PROJECT_ROOT + '/' + selectedFilePath, 'utf-8');
+      try { await handle.write(editorContent); } finally { await handle.close(); }
+      const files = await readManifest(pod);
+      const updated = files.map(file => file.path === selectedFilePath ? { ...file, mode: 'utf-8', bytes } : file);
+      await writeManifest(pod, updated);
+      setWorkspaceFiles(await readManifest(pod));
+      setWorkspaceFiles(updated);
+      setEditorDirty(false);
+      setEditorNotice('تم حفظ التعديلات داخل مساحة المشروع المحلية.');
+    } catch (cause) {
+      setEditorNotice(cause?.message || 'تعذّر حفظ الملف.');
+    } finally { setFileBusy(false); }
+  }
+
   async function startWorkspace() {
     if (podRef.current || status === 'booting') return;
     setStatus('booting');
@@ -107,6 +160,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       const pod = await BrowserPod.boot({ network, storageKey: 'dahab-ai-owner-workspace-v1' });
       podRef.current = pod;
       await ensureProjectRoot(pod);
+      setWorkspaceFiles(await readManifest(pod));
       const terminal = await pod.createDefaultTerminal(terminalHost.current);
       const shellProcess = pod.run('bash', [], { terminal, cwd: PROJECT_ROOT });
       if (!shellProcess || typeof shellProcess.then !== 'function') {
@@ -202,6 +256,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       const files = [...byPath.values()];
       if (files.length > MAX_FILES) throw new Error('عدد ملفات المشروع يتجاوز 250 ملفاً.');
       await writeManifest(pod, files);
+      setWorkspaceFiles(await readManifest(pod));
       setFileNotice(`تم استيراد ${bundle.files.length} ملفاً نصياً و${(bundle.assets || []).length} أصلاً ثنائياً إلى مساحة المشروع.`);
     } catch (cause) {
       setFileNotice(cause?.message || 'تعذّر استيراد المشروع.');
@@ -222,6 +277,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       const files = await readManifest(pod);
       if (!files.some(item => item.path === path) && files.length >= MAX_FILES) throw new Error('وصل المشروع إلى حد 250 ملفاً.');
       await writeManifest(pod, [...files.filter(item => item.path !== path), { path, mode: 'utf-8' }]);
+      setWorkspaceFiles(await readManifest(pod));
       setTrackedPath(''); setFileNotice('تم تسجيل الملف النصي للتصدير: ' + path);
     } catch (cause) { setFileNotice(cause?.message || 'لم أتمكن من فتح الملف. تأكد من وجوده وأنه نصي.'); }
     finally { setFileBusy(false); }
@@ -246,6 +302,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       if (total > MAX_ASSET_TOTAL_BYTES) throw new Error('الأصول الثنائية تتجاوز 8 ميغابايت إجمالاً.');
       if (!old && files.length >= MAX_FILES) throw new Error('وصل المشروع إلى حد 250 ملفاً.');
       await writeManifest(pod, [...files.filter(item => item.path !== path), { path, mode: 'binary', bytes }]);
+      setWorkspaceFiles(await readManifest(pod));
       setTrackedBinaryPath(''); setTrackedBinaryBytes('');
       setFileNotice('تم تسجيل الأصل الثنائي للتصدير: ' + path);
     } catch (cause) { setFileNotice(cause?.message || 'تعذّر فتح الملف الثنائي.'); }
@@ -300,6 +357,7 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       const byPath = new Map(existing.map(item => [item.path, item]));
       for (const item of prepared) byPath.set(item.path, { path: item.path, mode: 'utf-8', bytes: item.bytes });
       await writeManifest(pod, [...byPath.values()]);
+      setWorkspaceFiles(await readManifest(pod));
       setFileNotice('تم حفظ ' + prepared.length + ' ملفاً داخل مساحة المشروع المحلية وأصبحت ضمن حزمة التصدير.');
     } catch (cause) {
       setFileNotice(cause?.message || 'تعذّر حفظ ملفات المشروع داخل مساحة العمل.');
@@ -367,7 +425,19 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
       {status !== 'ready' && <button type="button" onClick={startWorkspace} disabled={status === 'booting'}>{status === 'booting' ? 'جارٍ تجهيز البيئة...' : 'تشغيل الطرفية الحقيقية'}</button>}
       {status === 'ready' && <div className="browser-project-tools">
         <b>ملفات المشروع</b>
-        <div className="browser-project-actions">
+        <div className="browser-file-explorer">
+          <b>شجرة ملفات المشروع ({workspaceFiles.length})</b>
+          {workspaceFiles.length === 0 ? <small>لا توجد ملفات مسجلة بعد. احفظ الملفات المولّدة أو استورد حزمة.</small> : <div className="browser-file-list">
+            {workspaceFiles.map(item => <button type="button" key={item.path} className={selectedFilePath === item.path ? 'browser-file-item selected' : 'browser-file-item'} onClick={() => openWorkspaceFile(item.path)} disabled={fileBusy}>{item.mode === 'binary' ? '◇' : '▤'} {item.path}</button>)}
+          </div>}
+          {selectedFilePath && <div className="browser-file-editor">
+            <div className="browser-editor-head"><b>{selectedFilePath}</b><span>{editorDirty ? 'تعديلات غير محفوظة' : 'محفوظ'}</span></div>
+            <textarea value={editorContent} onChange={event => { setEditorContent(event.target.value); setEditorDirty(true); }} rows={12} spellCheck={false} aria-label="محرر محتوى الملف" />
+            <button type="button" onClick={saveWorkspaceFile} disabled={fileBusy || !editorDirty}>حفظ الملف</button>
+            {editorNotice && <small role="status">{editorNotice}</small>}
+          </div>}
+        </div>
+                <div className="browser-project-actions">
           <button type="button" onClick={() => importInput.current?.click()} disabled={fileBusy}>استيراد حزمة مشروع</button>
           <button type="button" onClick={exportProject} disabled={fileBusy}>تصدير الملفات المسجلة</button>
           <button type="button" onClick={attachGeneratedCode} disabled={fileBusy || !((Array.isArray(generatedFiles) && generatedFiles.length > 0) || (typeof generatedCode === 'string' && generatedCode.trim()))}>حفظ ملفات المشروع داخل مساحة العمل</button>
