@@ -1154,7 +1154,7 @@ export default {
           id,
           kind: "code",
           status: "queued",
-          executionConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN)
+          runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false
         }, 202, headers);
       }
 
@@ -1163,7 +1163,7 @@ export default {
         const result = await env.DB.prepare(
           "SELECT id, kind, status, provider, error_message, created_at, updated_at FROM generation_jobs WHERE kind = 'code' ORDER BY created_at DESC LIMIT 30"
         ).all();
-        return json({ jobs: result.results ?? [], executionConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN) }, 200, headers);
+        return json({ jobs: result.results ?? [], runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false }, 200, headers);
       }
 
       const codeJobMatch = url.pathname.match(/^\/api\/code\/jobs\/([0-9a-f-]{36})$/i);
@@ -1173,7 +1173,7 @@ export default {
           "SELECT id, kind, status, provider, error_message, created_at, updated_at FROM generation_jobs WHERE id = ? AND kind = 'code'"
         ).bind(codeJobMatch[1]).first();
         if (!job) return json({ error: "المهمة غير موجودة." }, 404, headers);
-        return json({ job, executionConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN) }, 200, headers);
+        return json({ job, runnerCredentialsConfigured: Boolean(env.RUNNER_URL && env.RUNNER_TOKEN), executionAvailable: false }, 200, headers);
       }
 
       if (url.pathname === "/api/code" && request.method === "POST") {
