@@ -419,7 +419,16 @@ export default function BrowserWorkspace({ generatedCode = '', generatedFiles = 
   }
 
   useEffect(() => {
-    if (status !== 'ready' || !Array.isArray(generatedFiles) || generatedFiles.length < 1) return;
+    if (!Array.isArray(generatedFiles) || generatedFiles.length < 1) return;
+
+    // Open the editable workspace automatically for a newly generated project.
+    // Only auto-boot from the initial idle state; an explicit stop or boot error
+    // must remain under the owner's control rather than causing retry loops.
+    if (status === 'idle') {
+      void startWorkspace();
+      return;
+    }
+    if (status !== 'ready') return;
     if (lastAutoAttachedRef.current === generatedFiles || autoAttachPendingRef.current) return;
     autoAttachPendingRef.current = true;
     void attachGeneratedCode().finally(() => { autoAttachPendingRef.current = false; });
