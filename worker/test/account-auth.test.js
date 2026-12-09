@@ -52,7 +52,6 @@ async function beginGoogleLogin(env) {
 
 test("verified Google owner identity is stored and returned from the account session", async () => {
   const DB = accountDb();
-  let nonce = "";
   const env = {
     DB, SESSION_SECRET: SECRET, GOOGLE_CLIENT_ID: CLIENT_ID,
     GOOGLE_CLIENT_SECRET: "test-secret",
@@ -70,9 +69,6 @@ test("verified Google owner identity is stored and returned from the account ses
       return Response.json({ id_token: "mock-id-token", access_token: "not-used" });
     }
   };
-  const flow = await beginGoogleLogin(env);
-  nonce = new URL("https://x/?" + new URLSearchParams({ nonce: "unused" })).searchParams.get("nonce") || "";
-  // The nonce is carried in the signed state cookie; the test provider reads it from the start redirect.
   const start = await handleGoogleAuthRequest(new Request("https://preview.example/api/auth/google/start"), env);
   const stateUrl = new URL(start.headers.get("location"));
   const state = stateUrl.searchParams.get("state");
@@ -114,7 +110,7 @@ test("Google sign-in fails closed when provider configuration is missing", async
   assert.equal(response.status, 503);
 });
 
-test("account session is rejected when the stored account is not verified", async () => {
+test("invalid account session is rejected", async () => {
   const env = { SESSION_SECRET: SECRET, DB: {
     prepare() { return { bind() { return this; }, first: async () => ({
       id: "u1", google_sub: "sub1", email: "user@example.com", role: "user", email_verified: 0
