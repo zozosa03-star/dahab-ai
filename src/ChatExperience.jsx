@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './chat-experience.css';
 
-const API = 'https://dahab-ai-api.zozosa03.workers.dev';
+// Same-origin proxy keeps preview chat requests inside the Pages deployment.
+const API = '';
 const STORAGE_KEY = 'dahab_ai_trial_conversations_v1';
 
 function readThreads() {
