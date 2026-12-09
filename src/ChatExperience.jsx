@@ -296,7 +296,7 @@ export default function ChatExperience() {
       </aside>
 
       <main className="dh-main">
-        <header className="dh-top"><button className="dh-menu" onClick={() => setSidebarOpen(true)}>☰</button><div className="dh-top-title">{panel === 'chat' ? 'محادثة جديدة' : panel === 'settings' ? 'الإعدادات' : 'الاشتراكات'}</div><div className="dh-model">✦ دهب AI</div></header>
+        <header className="dh-top"><button className="dh-menu" onClick={() => setSidebarOpen(true)}>☰</button><div className="dh-top-title">{panel === 'chat' ? (active?.title || 'محادثة جديدة') : panel === 'settings' ? 'الإعدادات' : 'الاشتراكات'}</div><div className="dh-model">✦ دهب AI</div></header>
         {panel === 'chat' ? <section className="dh-chat">
           <div className="dh-messages" ref={listRef}>
             {!active?.messages?.length ? <div className="dh-welcome"><div className="dh-welcome-mark">✦</div><h1>أهلاً بك في <em>دهب AI</em></h1><p>شو حابب نعمل اليوم؟</p><div className="dh-suggestions">
