@@ -42,6 +42,36 @@ def configure(path: Path) -> int:
             existing[name] = element
 
     changed = False
+    # Android 11+ package visibility: expose the system text-to-speech service
+    # so the native TTS plugin can initialize the device speech engine.
+    queries = root.find("queries")
+    if queries is None:
+        queries = ET.Element("queries")
+        application = root.find("application")
+        if application is not None:
+            root.insert(list(root).index(application), queries)
+        else:
+            root.append(queries)
+        changed = True
+    tts_intent = next(
+        (
+            item for item in queries.findall("intent")
+            if any(
+                action.get(ANDROID_NAME) == "android.intent.action.TTS_SERVICE"
+                for action in item.findall("action")
+            )
+        ),
+        None,
+    )
+    if tts_intent is None:
+        tts_intent = ET.SubElement(queries, "intent")
+        ET.SubElement(
+            tts_intent,
+            "action",
+            {ANDROID_NAME: "android.intent.action.TTS_SERVICE"},
+        )
+        changed = True
+
     for name, max_sdk in PERMISSIONS:
         element = existing.get(name)
         if element is None:

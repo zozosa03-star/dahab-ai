@@ -2,9 +2,8 @@ name: Build Android APK
 
 on:
   push:
-    branches: [feature/ten-minute-media-lab]
+    branches: [feature/vpn-native-foundation, feature/ten-minute-media-lab]
     paths:
-      - ".github/workflows/android-apk.yml"
       - "src/**"
       - "public/**"
       - "index.html"
