@@ -101,11 +101,11 @@ export async function handleMultiUser(request, env, url) {
     const conversationId = match[1];
     const conversation = await env.DB.prepare("SELECT id,title FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).first();
     if (!conversation) return reply({ error: "المحادثة غير موجودة." }, 404);
-    if (match[2] === "messages" && request.method === "GET") {
+    if (hasMessagesPath && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT id,role,content,attachments_json,created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at ASC LIMIT 300").bind(conversationId,user.id).all();
       return reply({ messages: rows.results || [] });
     }
-    if (!match[2] && request.method === "DELETE") {
+    if (!hasMessagesPath && request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).run();
       return reply({ deleted: true });
     }
