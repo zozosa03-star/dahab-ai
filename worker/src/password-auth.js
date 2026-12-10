@@ -1,3 +1,4 @@
+import { createAccountSession, accountSessionCookie } from "./account-auth.js";
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const ITERATIONS = 310000;
 
@@ -17,15 +18,6 @@ async function derive(password, salt) {
   const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: ITERATIONS }, material, 256);
   return new Uint8Array(bits);
-}
-async function signSession(secret, userId) {
-  const payload = encode(new TextEncoder().encode(JSON.stringify({
-    kind: "account", sub: userId, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS
-  })));
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
-  return payload + "." + encode(signature);
 }
 const RATE_WINDOW_MINUTES = 15;
 const RATE_LIMIT = 10;
@@ -99,8 +91,10 @@ export async function handlePasswordAuthRequest(request, env) {
       await env.DB.prepare(
         "INSERT INTO users (id, google_sub, email, display_name, password_hash, password_salt, role, email_verified) VALUES (?, NULL, ?, ?, ?, ?, 'user', 0)"
       ).bind(id, email, displayName, encode(hash), encode(salt)).run();
-      const token = await signSession(env.SESSION_SECRET, id);
-      return json({ token, role: "user", account: { email, displayName, emailVerified: false } }, 201);
+      const session = await createAccountSession(env, id);
+      return new Response(JSON.stringify({ role: "user", account: { email, displayName, emailVerified: false } }), {
+        status: 201, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": accountSessionCookie(session) }
+      });
     }
 
     const user = await env.DB.prepare(
@@ -116,8 +110,10 @@ export async function handlePasswordAuthRequest(request, env) {
     for (let i = 0; i < actual.length; i++) mismatch |= actual[i] ^ expected[i];
     if (mismatch) return json({ error: "البريد أو كلمة المرور غير صحيحة." }, 401);
     await env.DB.prepare("UPDATE users SET last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(user.id).run();
-    const token = await signSession(env.SESSION_SECRET, user.id);
-    return json({ token, role: user.role, account: { email: user.email, displayName: user.display_name, emailVerified: false } });
+    const session = await createAccountSession(env, user.id);
+    return new Response(JSON.stringify({ role: user.role, account: { email: user.email, displayName: user.display_name, emailVerified: false } }), {
+      status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "set-cookie": accountSessionCookie(session) }
+    });
   } catch {
     return json({ error: "تعذّر إكمال إنشاء الحساب أو تسجيل الدخول. تحقق من تجهيز قاعدة البيانات." }, 503);
   }
