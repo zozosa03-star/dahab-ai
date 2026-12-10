@@ -1,19 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleGoogleAuthRequest, verifyAccountSession } from "../src/account-auth.js";
+import { handleGoogleAuthRequest, handleAccountLogoutRequest, verifyAccountSession } from "../src/account-auth.js";
 
 const SECRET = "test-account-session-secret-at-least-thirty-two-characters";
 const CLIENT_ID = "test-google-client.apps.googleusercontent.com";
 
 function accountDb() {
   let user = null;
+  let revoked = false;
   return {
     prepare(sql) {
       let args = [];
       const statement = {
         bind(...values) { args = values; return statement; },
         first: async () => {
-          if (sql.includes("FROM account_sessions")) return user ? { user_id: user.id } : null;
+          if (sql.includes("FROM account_sessions")) return user && !revoked ? { user_id: user.id } : null;
           if (sql.includes("WHERE id = ?")) return user?.id === args[0] ? { ...user, password_auth: 0 } : null;
           if (sql.includes("WHERE google_sub = ?")) return user?.google_sub === args[0] ? { ...user } : null;
           if (sql.includes("WHERE email = ?")) return user?.email === args[0] ? { id: user.id, google_sub: user.google_sub, role: user.role } : null;
@@ -21,6 +22,7 @@ function accountDb() {
           return null;
         },
         run: async () => {
+          if (sql.startsWith("UPDATE account_sessions")) revoked = true;
           if (sql.startsWith("INSERT INTO users")) {
             user = {
               id: args[0], google_sub: args[1], email: args[2], display_name: args[3],
@@ -103,6 +105,15 @@ test("verified Google owner identity is stored and returned from the account ses
   assert.equal(user.email, "owner@example.com");
   assert.equal(user.role, "owner");
   assert.equal(user.google_sub, "google-sub-owner");
+  const logout = await handleAccountLogoutRequest(new Request("https://worker.test/api/auth/logout", {
+    method: "POST", headers: { cookie: sessionCookie.split(";")[0], "sec-fetch-site": "same-origin" }
+  }), env);
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get("set-cookie") || "", /Max-Age=0/);
+  const afterLogout = await verifyAccountSession(new Request("https://worker.test/api/me", {
+    headers: { cookie: sessionCookie.split(";")[0] }
+  }), env);
+  assert.equal(afterLogout, null);
 });
 
 test("Google sign-in fails closed when provider configuration is missing", async () => {
