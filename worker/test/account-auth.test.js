@@ -13,6 +13,7 @@ function accountDb() {
       const statement = {
         bind(...values) { args = values; return statement; },
         first: async () => {
+          if (sql.includes("FROM account_sessions")) return user ? { user_id: user.id } : null;
           if (sql.includes("WHERE id = ?")) return user?.id === args[0] ? { ...user, password_auth: 0 } : null;
           if (sql.includes("WHERE google_sub = ?")) return user?.google_sub === args[0] ? { ...user } : null;
           if (sql.includes("WHERE email = ?")) return user?.email === args[0] ? { id: user.id, google_sub: user.google_sub, role: user.role } : null;
@@ -91,12 +92,13 @@ test("verified Google owner identity is stored and returned from the account ses
     { headers: { cookie: stateCookie } }
   ), env);
   assert.equal(callback.status, 302);
-  const fragment = new URL(callback.headers.get("location")).hash;
-  const session = new URLSearchParams(fragment.slice(1)).get("auth");
-  assert.ok(session);
+  assert.equal(new URL(callback.headers.get("location")).hash, "");
+  const sessionCookie = callback.headers.get("set-cookie").split(", ").find(value => value.startsWith("__Host-dahab_session="));
+  assert.ok(sessionCookie);
+  assert.match(sessionCookie, /HttpOnly/);
   assert.equal(DB.user.role, "owner");
   const user = await verifyAccountSession(new Request("https://worker.test/api/me", {
-    headers: { authorization: "Bearer " + session }
+    headers: { cookie: sessionCookie.split(";")[0] }
   }), env);
   assert.equal(user.email, "owner@example.com");
   assert.equal(user.role, "owner");
