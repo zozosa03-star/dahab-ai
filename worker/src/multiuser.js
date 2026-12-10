@@ -1,43 +1,52 @@
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: HEADERS });
-const b64 = (bytes) => {
+
+function base64UrlEncode(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
-};
-const unb64 = (value) => {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
+  return btoa(binary).split("+").join("-").split("/").join("_").replace(/=+$/g, "");
+}
+function base64UrlDecode(value) {
+  const normalized = value.split("-").join("+").split("_").join("/");
+  const padded = normalized + "===".slice((normalized.length + 3) % 4);
   return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
-};
+}
 async function passwordHash(password, salt) {
   const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" }, material, 256);
-  return b64(new Uint8Array(bits));
+  return base64UrlEncode(new Uint8Array(bits));
 }
 async function sign(payload, secret) {
-  const encoded = b64(new TextEncoder().encode(JSON.stringify(payload)));
+  const encoded = base64UrlEncode(new TextEncoder().encode(JSON.stringify(payload)));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encoded)));
-  return encoded + "." + b64(signature);
+  return encoded + "." + base64UrlEncode(signature);
 }
 async function authenticate(request, env) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const authorization = request.headers.get("authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   if (!token || !env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return null;
   try {
-    const [encoded, signature] = token.split(".");
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [encoded, signature] = parts;
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
-    const valid = await crypto.subtle.verify("HMAC", key, unb64(signature), new TextEncoder().encode(encoded));
-    if (!valid) return null;
-    const payload = JSON.parse(new TextDecoder().decode(unb64(encoded)));
+    if (!await crypto.subtle.verify("HMAC", key, base64UrlDecode(signature), new TextEncoder().encode(encoded))) return null;
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(encoded)));
     if (!payload.sub || !payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    const user = await env.DB.prepare("SELECT id, email, display_name, role, status FROM users WHERE id = ?").bind(payload.sub).first();
+    const user = await env.DB.prepare("SELECT id,email,display_name,role,status FROM users WHERE id = ?").bind(payload.sub).first();
     return user && user.status === "active" ? user : null;
   } catch { return null; }
 }
 async function readJson(request) {
   try { return await request.json(); } catch { return null; }
 }
+function validEmail(email) {
+  return typeof email === "string" && email.length <= 254 && email.includes("@") &&
+    email.lastIndexOf(".") > email.indexOf("@") + 1 && !email.includes(" ");
+}
+
 export async function handleMultiUser(request, env, url) {
   const path = url.pathname;
   if (!path.startsWith("/api/v2/")) return null;
@@ -49,7 +58,7 @@ export async function handleMultiUser(request, env, url) {
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const name = typeof body?.displayName === "string" ? body.displayName.trim() : "";
     const password = typeof body?.password === "string" ? body.password : "";
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) return reply({ error: "البريد الإلكتروني غير صالح." }, 400);
+    if (!validEmail(email)) return reply({ error: "البريد الإلكتروني غير صالح." }, 400);
     if (name.length < 1 || name.length > 80) return reply({ error: "الاسم يجب أن يكون بين حرف و80 حرفاً." }, 400);
     if (password.length < 10 || password.length > 256) return reply({ error: "كلمة المرور يجب ألا تقل عن 10 أحرف." }, 400);
     const exists = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
@@ -57,9 +66,8 @@ export async function handleMultiUser(request, env, url) {
     const id = crypto.randomUUID();
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const hash = await passwordHash(password, salt);
-    const saltText = b64(salt);
     await env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?,?,?,?,'user','active')")
-      .bind(id, email, name, hash, saltText).run();
+      .bind(id, email, name, hash, base64UrlEncode(salt)).run();
     await env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id).run();
     await env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id).run();
     const token = await sign({ sub: id, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
@@ -71,8 +79,8 @@ export async function handleMultiUser(request, env, url) {
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
     const user = await env.DB.prepare("SELECT id,email,display_name,password_hash,password_salt,role,status FROM users WHERE email = ?").bind(email).first();
-    if (!user || user.status !== "active") return reply({ error: "بيانات الدخول غير صحيحة." }, 401);
-    const hash = await passwordHash(password, unb64(user.password_salt));
+    if (!user || user.status !== "active" || !password) return reply({ error: "بيانات الدخول غير صحيحة." }, 401);
+    const hash = await passwordHash(password, base64UrlDecode(user.password_salt));
     if (hash !== user.password_hash) return reply({ error: "بيانات الدخول غير صحيحة." }, 401);
     await env.DB.prepare("UPDATE users SET last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").bind(user.id).run();
     const token = await sign({ sub: user.id, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
@@ -96,9 +104,14 @@ export async function handleMultiUser(request, env, url) {
     await env.DB.prepare("INSERT INTO conversations (id,user_id,title) VALUES (?,?,?)").bind(id,user.id,title || "محادثة جديدة").run();
     return reply({ id, title: title || "محادثة جديدة" }, 201);
   }
-  const match = path.match(/^\\/api\\/v2\\/conversations\\/([0-9a-f-]{36})(?:\\/(messages))?$/i);
-  if (match) {
-    const conversationId = match[1];
+
+  const parts = path.split("/").filter(Boolean);
+  const isConversationPath = parts[0] === "api" && parts[1] === "v2" && parts[2] === "conversations" && parts.length >= 4 && parts.length <= 5;
+  if (isConversationPath) {
+    const conversationId = parts[3];
+    const hasMessagesPath = parts[4] === "messages";
+    if (parts.length === 5 && !hasMessagesPath) return reply({ error: "المسار غير صالح." }, 400);
+    if (conversationId.length !== 36) return reply({ error: "المسار غير صالح." }, 400);
     const conversation = await env.DB.prepare("SELECT id,title FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).first();
     if (!conversation) return reply({ error: "المحادثة غير موجودة." }, 404);
     if (hasMessagesPath && request.method === "GET") {
@@ -110,6 +123,7 @@ export async function handleMultiUser(request, env, url) {
       return reply({ deleted: true });
     }
   }
+
   if (path === "/api/v2/chat" && request.method === "POST") {
     const body = await readJson(request);
     const conversationId = typeof body?.conversationId === "string" ? body.conversationId : "";
