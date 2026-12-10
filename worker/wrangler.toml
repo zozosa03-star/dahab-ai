@@ -16,6 +16,7 @@ migrations_dir = "migrations"
 # CLOUDFLARE_API_TOKEN should be scoped to Zone:Read, Zone:Zone:Read, DNS:Read, and DNS:Edit for owner-approved DNS record creation. DNS:Edit is required only when using the add-record control.
 # Never put tokens in vars, D1, source files, or the browser.
 
-# Cloudflare Workers AI binding (available as env.AI).
+# Cloudflare Workers AI binding (available as env.AI). Calls are blocked unless AI_FREE_MODE_ENABLED=true.
+# Do not enable until the owner verifies the account's free allowance and billing controls.
 [ai]
 binding = "AI"
