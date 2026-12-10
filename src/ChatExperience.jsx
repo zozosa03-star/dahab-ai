@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SpeechRecognition as NativeSpeechRecognition } from '@capacitor-community/speech-recognition';
 import './chat-experience.css';
 
 // Same-origin proxy keeps preview chat requests inside the Pages deployment.
 // Capacitor Android loads bundled assets from https://localhost; route API calls directly to the Worker.
 // Web deployments continue using the same-origin Pages proxy.
-const API = window.location.protocol === 'https:' && window.location.hostname === 'localhost'
-  ? 'https://dahab-ai-api.zozosa03.workers.dev'
-  : '';
+const IS_NATIVE_APP = Capacitor.isNativePlatform();
+const API = IS_NATIVE_APP ? 'https://dahab-ai-api.zozosa03.workers.dev' : '';
 const STORAGE_KEY = 'dahab_ai_trial_conversations_v1';
 
 function readThreads() {
@@ -365,10 +366,44 @@ export default function ChatExperience() {
     window.speechSynthesis.speak(utterance);
   }
 
-  function startListening(force = false) {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition || (!voiceOnRef.current && !force) || recognitionRef.current) return;
-    const recognition = new SpeechRecognition();
+  async function startListening(force = false) {
+    if ((!voiceOnRef.current && !force) || recognitionRef.current) return;
+
+    if (IS_NATIVE_APP) {
+      const session = { native: true };
+      recognitionRef.current = session;
+      setListening(true);
+      try {
+        const result = await NativeSpeechRecognition.start({
+          language: 'ar-SA',
+          maxResults: 1,
+          partialResults: false,
+          popup: false
+        });
+        if (recognitionRef.current !== session) return;
+        recognitionRef.current = null;
+        setListening(false);
+        const spoken = result.matches?.[0]?.trim() || '';
+        if (spoken && voiceOnRef.current) await send(spoken);
+        else if (voiceOnRef.current) setVoiceError('لم أسمع كلاماً واضحاً. حاول مرة أخرى.');
+      } catch (error) {
+        if (recognitionRef.current === session) recognitionRef.current = null;
+        setListening(false);
+        if (voiceOnRef.current) {
+          voiceOnRef.current = false;
+          setVoiceOn(false);
+          setVoiceError('تعذّر تشغيل التعرف الصوتي داخل التطبيق: ' + (error?.message || 'تحقق من خدمة التعرف على الكلام في الجهاز.'));
+        }
+      }
+      return;
+    }
+
+    const BrowserSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!BrowserSpeechRecognition) {
+      setVoiceError('التعرف على الكلام غير مدعوم في هذا المتصفح.');
+      return;
+    }
+    const recognition = new BrowserSpeechRecognition();
     recognition.lang = 'ar-SA';
     recognition.interimResults = false;
     recognition.continuous = false;
@@ -385,7 +420,7 @@ export default function ChatExperience() {
       recognitionRef.current = null;
       voiceOnRef.current = false;
       setVoiceOn(false);
-      setVoiceError(event.error === 'not-allowed' ? 'اسمح لدهب AI باستخدام الميكروفون من إعدادات المتصفح.' : 'تعذّر استقبال الصوت: ' + event.error);
+      setVoiceError(event.error === 'not-allowed' ? 'لم يتم منح إذن الميكروفون.' : 'تعذّر استقبال الصوت: ' + event.error);
     };
     recognition.onend = () => {
       setListening(false);
@@ -401,23 +436,57 @@ export default function ChatExperience() {
     }
   }
 
-  function toggleVoice() {
+  async function toggleVoice() {
     if (voiceOn) {
-      try { recognitionRef.current?.stop(); } catch {}
+      voiceOnRef.current = false;
+      if (IS_NATIVE_APP) {
+        try { await NativeSpeechRecognition.stop(); } catch {}
+      } else {
+        try { recognitionRef.current?.stop(); } catch {}
+      }
       recognitionRef.current = null;
       window.speechSynthesis?.cancel();
-      voiceOnRef.current = false;
-      setVoiceOn(false); setListening(false); setSpeaking(false);
+      setVoiceOn(false);
+      setListening(false);
+      setSpeaking(false);
       return;
     }
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setVoiceError('التعرف على الكلام غير متاح هنا. جرّب Chrome على Android مع تفعيل إذن الميكروفون.');
+
+    setVoiceError('');
+    if (IS_NATIVE_APP) {
+      try {
+        const availability = await NativeSpeechRecognition.available();
+        if (!availability.available) {
+          setVoiceError('خدمة التعرف على الكلام غير متاحة على هذا الجهاز.');
+          return;
+        }
+        let permission = await NativeSpeechRecognition.checkPermissions();
+        if (permission.speechRecognition !== 'granted') {
+          permission = await NativeSpeechRecognition.requestPermissions();
+        }
+        if (permission.speechRecognition !== 'granted') {
+          setVoiceError('لم يتم منح دهب AI إذن الميكروفون من نظام أندرويد.');
+          return;
+        }
+        voiceOnRef.current = true;
+        setVoiceOn(true);
+        await startListening(true);
+      } catch (error) {
+        voiceOnRef.current = false;
+        setVoiceOn(false);
+        setListening(false);
+        setVoiceError('تعذّر طلب إذن الميكروفون من أندرويد: ' + (error?.message || ''));
+      }
+      return;
+    }
+
+    const BrowserSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!BrowserSpeechRecognition) {
+      setVoiceError('التعرف على الكلام غير متاح على هذا المتصفح.');
       return;
     }
     voiceOnRef.current = true;
     setVoiceOn(true);
-    setVoiceError('');
     window.setTimeout(() => startListening(true), 80);
   }
 
