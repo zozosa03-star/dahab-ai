@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { SpeechRecognition as NativeSpeechRecognition } from '@capacitor-community/speech-recognition';
+import { TextToSpeech as NativeTextToSpeech } from '@capacitor-community/text-to-speech';
 import './chat-experience.css';
 
 // Same-origin proxy keeps preview chat requests inside the Pages deployment.
@@ -349,8 +350,26 @@ export default function ChatExperience() {
   }
 
   function speak(text) {
+    if (IS_NATIVE_APP) {
+      setSpeaking(true);
+      NativeTextToSpeech.speak({
+        text,
+        lang: 'ar-SA',
+        rate: 0.96,
+        pitch: 1.0,
+        volume: 1.0,
+        queueStrategy: 0
+      }).then(() => {
+        setSpeaking(false);
+        if (voiceOnRef.current) startListening(true);
+      }).catch(error => {
+        setSpeaking(false);
+        setVoiceError('تعذّر تشغيل الصوت العربي على الجهاز: ' + (error?.message || ''));
+      });
+      return;
+    }
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-      setVoiceError('النطق الصوتي غير مدعوم في هذا المتصفح.');
+      setVoiceError('النطق الصوتي غير مدعوم على هذا الجهاز.');
       return;
     }
     window.speechSynthesis.cancel();
@@ -441,6 +460,7 @@ export default function ChatExperience() {
       voiceOnRef.current = false;
       if (IS_NATIVE_APP) {
         try { await NativeSpeechRecognition.stop(); } catch {}
+        try { await NativeTextToSpeech.stop(); } catch {}
       } else {
         try { recognitionRef.current?.stop(); } catch {}
       }
