@@ -1,4 +1,4 @@
-import { handleGoogleAuthRequest, verifyAccountSession } from "./account-auth.js";
+import { handleGoogleAuthRequest, handleAccountLogoutRequest, verifyAccountSession } from "./account-auth.js";
 import { handlePasswordAuthRequest } from "./password-auth.js";
 
 const JSON_HEADERS = {
@@ -527,6 +527,8 @@ export default {
       const headers = corsHeaders(request, env);
       const accountAuthResponse = await handleGoogleAuthRequest(request, env);
       if (accountAuthResponse) return accountAuthResponse;
+      const logoutResponse = await handleAccountLogoutRequest(request, env);
+      if (logoutResponse) return logoutResponse;
       const passwordAuthResponse = await handlePasswordAuthRequest(request, env);
       if (passwordAuthResponse) return passwordAuthResponse;
   
