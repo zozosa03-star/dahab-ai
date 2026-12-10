@@ -133,7 +133,7 @@ export default function ChatExperience() {
   useEffect(() => {
     if (!token && !guestToken && !guestBootstrapRef.current) {
       guestBootstrapRef.current = true;
-      enterAsGuest();
+      enterAsGuest({ silent: true });
     }
   }, [token, guestToken]);
 
@@ -245,8 +245,8 @@ export default function ChatExperience() {
     }
   }
 
-  async function enterAsGuest() {
-    setLoggingIn(true);
+  async function enterAsGuest({ silent = false } = {}) {
+    if (!silent) setLoggingIn(true);
     setLoginError('');
     try {
       const response = await fetch(API + '/api/guest/session', { method: 'POST' });
@@ -258,7 +258,7 @@ export default function ChatExperience() {
     } catch (e) {
       setLoginError(e.message || 'تعذّر بدء جلسة الزائر');
       setError(e.message || 'تعذّر بدء جلسة الزائر');
-    } finally { setLoggingIn(false); }
+    } finally { if (!silent) setLoggingIn(false); }
   }
 
   async function send(textOverride) {
@@ -423,7 +423,7 @@ export default function ChatExperience() {
     <div className="dh-app" dir="rtl">
       {sidebarOpen && <button className="dh-backdrop" aria-label="إغلاق القائمة" onClick={() => setSidebarOpen(false)} />}
       <aside className={'dh-sidebar ' + (sidebarOpen ? 'open' : '')}>
-        <div className="dh-brand"><div className="dh-logo">ذ</div><div><b>دهب AI</b><small>مساعدك الذكي · ملكية Raadd£eb</small></div></div>
+        <div className="dh-brand"><div className="dh-logo">ذ</div><div><b>دهب AI</b><small>مساعدك الذكي</small></div></div>
         <button className="dh-new" onClick={newChat}>＋ محادثة جديدة</button>
         <div className="dh-search"><span>⌕</span><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث في محادثاتك" /></div>
         <div className="dh-history-title">محادثاتك <small>{threads.length}</small></div>
