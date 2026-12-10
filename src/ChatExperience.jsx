@@ -219,7 +219,7 @@ export default function ChatExperience() {
     setLoginError('');
     try {
       const response = await fetch(API + (authMode === 'register' ? '/api/auth/register' : '/api/auth/login'), {
-        method: 'POST',
+        method: 'POST', credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: authEmail, password: authPassword, displayName: authDisplayName })
       });
@@ -261,10 +261,14 @@ export default function ChatExperience() {
       sessionStorage.setItem('dahab_guest_session', data.token);
       setGuestToken(data.token);
       setPanel('chat');
+      return data.token;
     } catch (e) {
       setLoginError(e.message || 'تعذّر بدء جلسة الزائر');
       setError(e.message || 'تعذّر بدء جلسة الزائر');
-    } finally { if (!silent) setLoggingIn(false); }
+    } finally {
+      if (!silent) setLoggingIn(false);
+      if (silent) guestBootstrapRef.current = false;
+    }
   }
 
   async function send(textOverride) {
@@ -275,8 +279,11 @@ export default function ChatExperience() {
       setError(token ? 'إنشاء المشاريع يحتاج صلاحيات المالك في هذه النسخة التجريبية.' : 'إنشاء المشاريع والملفات يحتاج حساباً مسجلاً. تابع كزائر للدردشة فقط.');
       return;
     }
-    const chatToken = guestToken;
-    if (!chatToken) { setError('ابدأ كزائر أو سجّل دخول المالك أولاً.'); return; }
+    let chatToken = guestToken;
+    if (!token && !chatToken) {
+      chatToken = await enterAsGuest({ silent: true });
+      if (!chatToken) { setError('تعذّر بدء جلسة الزائر. تحقق من اتصال الخادم ثم أعد المحاولة.'); return; }
+    }
     let thread = active;
     if (!thread) {
       thread = makeThread();
@@ -314,11 +321,23 @@ export default function ChatExperience() {
         answer = (data.summary || 'تم توليد ملفات المصدر.') + '\n\nتم إنشاء ' + data.files.length + ' ملفاً. هذه ملفات مصدر؛ لم يتم تشغيلها أو اختبارها أو بناء APK بعد.';
         attachments = data.files;
       } else {
-        const response = await fetch(API + '/api/chat', {
+        const chatBody = JSON.stringify({ messages: next.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) });
+        let response = await fetch(API + '/api/chat', {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(chatToken ? { Authorization: 'Bearer ' + chatToken } : {}) }, credentials: 'include',
-          body: JSON.stringify({ messages: next.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) })
+          body: chatBody
         });
+        if (response.status === 401 && !token) {
+          sessionStorage.removeItem('dahab_guest_session');
+          setGuestToken('');
+          chatToken = await enterAsGuest({ silent: true });
+          if (!chatToken) throw new Error('انتهت جلسة الزائر وتعذّر تجديدها.');
+          response = await fetch(API + '/api/chat', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken }, credentials: 'include',
+            body: chatBody
+          });
+        }
         const data = await readApiResponse(response);
         if (!data.reply) throw new Error(data.error || 'لم يصل رد صالح من محرك الذكاء الاصطناعي');
         answer = data.reply;
@@ -332,7 +351,8 @@ export default function ChatExperience() {
       if (!token && /HTTP 401/.test(e.message || '')) {
         sessionStorage.removeItem('dahab_guest_session');
         setGuestToken('');
-        setError('انتهت جلسة الزائر. ابدأ جلسة جديدة للمتابعة.');
+        guestBootstrapRef.current = false;
+        setError('رفض الخادم جلسة الزائر بعد محاولة تجديدها.');
       } else {
         setError(e.message || 'تعذّر إرسال الرسالة');
       }
