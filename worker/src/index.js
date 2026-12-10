@@ -240,6 +240,26 @@ async function consumeGuestQuota(request, env) {
   return { remaining: Math.max(0, 20 - usage.request_count) };
 }
 
+const DAILY_AI_REQUEST_LIMIT = 25;
+
+function freeAiModeEnabled(env) {
+  return env.AI_FREE_MODE_ENABLED === "true";
+}
+
+async function reserveDailyAiRequest(env) {
+  if (!env.DB) return { error: "unavailable" };
+  const usage = await env.DB.prepare(
+    "INSERT INTO ai_daily_usage (usage_date, request_count) VALUES (date('now'), 1) " +
+    "ON CONFLICT(usage_date) DO UPDATE SET request_count = request_count + 1 " +
+    "WHERE request_count < ? RETURNING request_count"
+  ).bind(DAILY_AI_REQUEST_LIMIT).first();
+  if (!usage) return { error: "daily_limit" };
+  if (usage.request_count === 1) {
+    await env.DB.prepare("DELETE FROM ai_daily_usage WHERE usage_date < date('now', '-14 days')").run();
+  }
+  return { remaining: Math.max(0, DAILY_AI_REQUEST_LIMIT - usage.request_count) };
+}
+
 async function verifySession(request, env) {
   const authorization = request.headers.get("authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -502,7 +522,7 @@ async function collectWebSearchContext(message, env) {
   if (!shouldSearchWeb(message)) return { context: "", sources: [], searched: false };
   const query = String(message || "").trim().slice(0, 300);
   const jobs = [searchDuckDuckGo(query).catch(() => [])];
-  if (env.BRAVE_SEARCH_API_KEY) jobs.push(searchBrave(query, env.BRAVE_SEARCH_API_KEY).catch(() => []));
+  if (env.BRAVE_SEARCH_PAID_ENABLED === "true" && env.BRAVE_SEARCH_API_KEY) jobs.push(searchBrave(query, env.BRAVE_SEARCH_API_KEY).catch(() => []));
   const groups = await Promise.all(jobs);
   const unique = new Map();
   for (const item of groups.flat()) {
@@ -544,7 +564,7 @@ export default {
           status: "online",
           databaseConfigured: Boolean(env.DB),
           authenticationConfigured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
-          aiConfigured: Boolean(env.AI && typeof env.AI.run === "function")
+          aiConfigured: Boolean(env.AI && typeof env.AI.run === "function" && freeAiModeEnabled(env))
         }, 200, headers);
       }
   
@@ -1441,6 +1461,16 @@ export default {
         if (!env.AI || typeof env.AI.run !== "function") {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
         }
+        if (!freeAiModeEnabled(env)) {
+          return json({ error: "الذكاء الاصطناعي متوقف مؤقتاً حتى يؤكد المالك أن الاستخدام ضمن الحصة المجانية." }, 503, headers);
+        }
+        const aiBudget = await reserveDailyAiRequest(env);
+        if (aiBudget.error === "unavailable") {
+          return json({ error: "تعذّر التحقق من حد الاستخدام اليومي؛ أوقفنا الطلب لحماية الميزانية." }, 503, headers);
+        }
+        if (aiBudget.error === "daily_limit") {
+          return json({ error: "وصل دهب AI إلى سقف الاستخدام المجاني اليومي. جرّب غداً." }, 429, headers);
+        }
         try {
           const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
             messages: [
@@ -1489,6 +1519,16 @@ export default {
         }
         if (!env.AI || typeof env.AI.run !== "function") {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
+        }
+        if (!freeAiModeEnabled(env)) {
+          return json({ error: "الذكاء الاصطناعي متوقف مؤقتاً حتى يؤكد المالك أن الاستخدام ضمن الحصة المجانية." }, 503, headers);
+        }
+        const aiBudget = await reserveDailyAiRequest(env);
+        if (aiBudget.error === "unavailable") {
+          return json({ error: "تعذّر التحقق من حد الاستخدام اليومي؛ أوقفنا الطلب لحماية الميزانية." }, 503, headers);
+        }
+        if (aiBudget.error === "daily_limit") {
+          return json({ error: "وصل دهب AI إلى سقف الاستخدام المجاني اليومي. جرّب غداً." }, 429, headers);
         }
         try {
           const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
@@ -1632,6 +1672,16 @@ export default {
         }
         if (!env.AI || typeof env.AI.run !== "function") {
           return json({ error: "محرك الذكاء الاصطناعي غير مربوط بالخادم بعد." }, 503, headers);
+        }
+        if (!freeAiModeEnabled(env)) {
+          return json({ error: "الذكاء الاصطناعي متوقف مؤقتاً حتى يؤكد المالك أن الاستخدام ضمن الحصة المجانية." }, 503, headers);
+        }
+        const aiBudget = await reserveDailyAiRequest(env);
+        if (aiBudget.error === "unavailable") {
+          return json({ error: "تعذّر التحقق من حد الاستخدام اليومي؛ أوقفنا الطلب لحماية الميزانية." }, 503, headers);
+        }
+        if (aiBudget.error === "daily_limit") {
+          return json({ error: "وصل دهب AI إلى سقف الاستخدام المجاني اليومي. جرّب غداً." }, 429, headers);
         }
 
         try {
