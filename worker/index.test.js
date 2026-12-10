@@ -1104,6 +1104,33 @@ test('project generation repairs malformed model JSON once before failing', asyn
   assert.match(data.files[0].content, /console\.log/);
 });
 
+test('project JSON repair is blocked when the shared daily AI ceiling is exhausted', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  env.AI = { async run() { return { response: 'console.log("ok");' }; } };
+
+  for (let i = 0; i < 24; i += 1) {
+    const response = await worker.fetch(request('/api/code', {
+      method: 'POST', token, body: { prompt: 'اكتب مثالاً بسيطاً' }
+    }), env);
+    assert.equal(response.status, 200);
+  }
+
+  let calls = 0;
+  env.AI = {
+    async run() {
+      calls += 1;
+      return { response: '{"summary":"broken","files":[{"path":"src/main.js","content":"const x = "}' };
+    }
+  };
+  const response = await worker.fetch(request('/api/project/generate', {
+    method: 'POST', token, body: { prompt: 'أنشئ مشروع JavaScript', target: 'web' }
+  }), env);
+  assert.equal(response.status, 429);
+  assert.equal(calls, 1, 'the repair model call must not run without a reserved quota slot');
+  assert.match((await response.json()).error, /سقف الاستخدام اليومي/);
+});
+
 test('project generation extracts a complete JSON object from surrounding model prose', async () => {
   const env = makeEnv();
   const token = await login(env);
