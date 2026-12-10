@@ -39,3 +39,8 @@ The initial migration is `migrations/0001_initial.sql`; guest quota is `migratio
 ## AI provider status
 
 The current frontend still contains a placeholder for chat and the image, video, audio, and code sections are not connected to generation providers. They must remain clearly marked as unavailable until a provider is selected, its secret is configured on the Worker, and each end-to-end workflow is implemented and tested. Do not represent a placeholder as a working AI feature.
+
+
+## حماية الميزانية
+
+قبل نشر هذا الفرع، طبّق ترحيل `0007_free_first_ai_usage.sql` على بيئة الاختبار وشغّل `npm test`. استدعاءات النموذج محجوبة افتراضياً ما لم تضبط `AI_FREE_MODE_ENABLED=true` بعد التحقق من حصة Cloudflare المجانية. السقف الإجمالي 25 طلب نموذج يومياً محفوظ في D1. هذا سقف طلبات وليس ضماناً محاسبياً لصفر رسوم؛ راجع `docs/free-first-operating-policy.md`.
