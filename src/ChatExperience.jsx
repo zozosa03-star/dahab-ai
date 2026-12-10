@@ -75,7 +75,7 @@ function titleFrom(text) {
 }
 
 export default function ChatExperience() {
-  const [token, setToken] = useState(() => localStorage.getItem('dahab_account_session') || '');
+  const [token, setToken] = useState(false);
   const [account, setAccount] = useState(null);
   const [guestToken, setGuestToken] = useState(() => sessionStorage.getItem('dahab_guest_session') || '');
   const [loginError, setLoginError] = useState('');
@@ -106,27 +106,23 @@ export default function ChatExperience() {
   const active = threads.find(item => item.id === activeId) || null;
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.hash.slice(1));
-    const authToken = params.get('auth');
-    if (!authToken) return;
-    localStorage.setItem('dahab_account_session', authToken);
-    window.history.replaceState({}, '', window.location.pathname + window.location.search);
-    setToken(authToken);
+    let mounted = true;
+    fetch(API + '/api/me', { credentials: 'include' })
+      .then(readApiResponse)
+      .then(data => { if (mounted) { setAccount(data); setToken(true); } })
+      .catch(() => { if (mounted) { setAccount(null); setToken(false); } });
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
     let mounted = true;
-    if (!token) {
-      setAccount(null);
-      return;
-    }
-    fetch(API + '/api/me', { headers: { Authorization: 'Bearer ' + token } })
+    if (!token) { setAccount(null); return; }
+    fetch(API + '/api/me', { credentials: 'include' })
       .then(readApiResponse)
       .then(data => { if (mounted) setAccount(data); })
       .catch(() => {
         if (!mounted) return;
-        localStorage.removeItem('dahab_account_session');
-        setToken('');
+        setToken(false);
         setAccount(null);
         setLoginError('انتهت صلاحية جلسة الحساب. سجّل الدخول من جديد.');
       });
@@ -214,13 +210,20 @@ export default function ChatExperience() {
         body: JSON.stringify({ email: authEmail, password: authPassword, displayName: authDisplayName })
       });
       const data = await readApiResponse(response);
-      if (!data.token) throw new Error(data.error || 'لم يتم إنشاء جلسة الحساب.');
-      localStorage.setItem('dahab_account_session', data.token);
-      setToken(data.token);
+      setToken(true);
       setAuthPassword('');
     } catch (e) {
       setLoginError(e.message || 'تعذّر تسجيل الحساب.');
     } finally { setLoggingIn(false); }
+  }
+
+  async function logout() {
+    try {
+      if (token) await fetch(API + '/api/auth/logout', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' } });
+    } finally {
+      setToken(false); setAccount(null);
+      sessionStorage.removeItem('dahab_guest_session'); setGuestToken('');
+    }
   }
 
   async function enterAsGuest() {
@@ -245,7 +248,7 @@ export default function ChatExperience() {
       setError(token ? 'إنشاء المشاريع يحتاج صلاحيات المالك في هذه النسخة التجريبية.' : 'إنشاء المشاريع والملفات يحتاج حساباً مسجلاً. تابع كزائر للدردشة فقط.');
       return;
     }
-    const chatToken = token || guestToken;
+    const chatToken = guestToken;
     if (!chatToken) { setError('ابدأ كزائر أو سجّل دخول المالك أولاً.'); return; }
     let thread = active;
     if (!thread) {
@@ -276,7 +279,7 @@ export default function ChatExperience() {
         const target = /(?:تطبيق|apk|اندرويد|android app)/i.test(text) ? 'android' : 'web';
         const response = await fetch(API + '/api/project/generate', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken },
+          headers: { 'content-type': 'application/json', ...(chatToken ? { Authorization: 'Bearer ' + chatToken } : {}) }, credentials: 'include',
           body: JSON.stringify({ prompt: text, target, specification: '' })
         });
         const data = await readApiResponse(response);
@@ -286,7 +289,7 @@ export default function ChatExperience() {
       } else {
         const response = await fetch(API + '/api/chat', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + chatToken },
+          headers: { 'content-type': 'application/json', ...(chatToken ? { Authorization: 'Bearer ' + chatToken } : {}) }, credentials: 'include',
           body: JSON.stringify({ messages: next.slice(-12).map(({ role, content }) => ({ role, content: content.slice(0, 4000) })) })
         });
         const data = await readApiResponse(response);
@@ -435,7 +438,7 @@ export default function ChatExperience() {
         <div className="dh-side-bottom">
           <button onClick={() => { if (!token) { setError('الإعدادات تتطلب حساب مستخدم مسجلاً. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('settings'); setError(''); } setSidebarOpen(false); }}>⚙ الإعدادات</button>
           <button onClick={() => { if (!token) { setError('الاشتراكات وإدارة الحساب تتطلب تسجيل الدخول. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('plans'); setError(''); } setSidebarOpen(false); }}>◇ الاشتراكات</button>
-          <div className="dh-account"><span>{token ? (account?.owner ? 'ر' : 'ح') : 'ز'}</span><div><b>{token ? (account?.account?.displayName || (account?.owner ? 'المالك' : 'حساب مستخدم')) : 'حساب زائر'}</b><small>{token ? (account?.owner ? 'مالك دهب AI · وصول المالك' : account?.account?.email || 'حساب موثّق · الدردشة') : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={() => { if (token) { localStorage.removeItem('dahab_account_session'); setToken(''); setAccount(null); } else { sessionStorage.removeItem('dahab_guest_session'); setGuestToken(''); } }}>خروج</button></div>
+          <div className="dh-account"><span>{token ? (account?.owner ? 'ر' : 'ح') : 'ز'}</span><div><b>{token ? (account?.account?.displayName || (account?.owner ? 'المالك' : 'حساب مستخدم')) : 'حساب زائر'}</b><small>{token ? (account?.owner ? 'مالك دهب AI · وصول المالك' : account?.account?.email || 'حساب موثّق · الدردشة') : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={logout}>خروج</button></div>
         </div>
       </aside>
 
