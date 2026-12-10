@@ -2,7 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './chat-experience.css';
 
 // Same-origin proxy keeps preview chat requests inside the Pages deployment.
-const API = '';
+// Capacitor Android loads bundled assets from https://localhost; route API calls directly to the Worker.
+// Web deployments continue using the same-origin Pages proxy.
+const API = window.location.protocol === 'https:' && window.location.hostname === 'localhost'
+  ? 'https://dahab-ai-api.zozosa03.workers.dev'
+  : '';
 const STORAGE_KEY = 'dahab_ai_trial_conversations_v1';
 
 function readThreads() {
