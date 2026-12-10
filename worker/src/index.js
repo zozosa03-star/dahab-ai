@@ -3,6 +3,8 @@ const JSON_HEADERS = {
   "cache-control": "no-store"
 };
 
+import { handleMultiUser } from "./multiuser.js";
+
 const SESSION_SECONDS = 12 * 60 * 60;
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -141,6 +143,9 @@ export default {
         return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
       }
   
+      const multiUserResponse = await handleMultiUser(request, env, url, headers);
+      if (multiUserResponse) return new Response(multiUserResponse.body, { status: multiUserResponse.status, statusText: multiUserResponse.statusText, headers: { ...Object.fromEntries(multiUserResponse.headers), ...headers } });
+
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
       if (!(await verifySession(request, env))) return json({ error: "Unauthorized" }, 401, headers);
   
