@@ -47,7 +47,8 @@ test("email registration creates a normal user and returns an account session", 
   }, { DB, SESSION_SECRET: SECRET });
   assert.equal(response.status, 201);
   const data = await response.json();
-  assert.ok(data.token);
+  assert.equal(data.token, undefined);
+  assert.match(response.headers.get('set-cookie') || '', /HttpOnly/);
   assert.equal(data.role, "user");
   assert.equal(DB.users.length, 1);
   assert.equal(DB.users[0].role, "user");
@@ -61,7 +62,8 @@ test("registered email and password can sign in", async () => {
   await request("/api/auth/register", { email: "person@example.com", password: "a-strong-user-password" }, env);
   const response = await request("/api/auth/login", { email: "person@example.com", password: "a-strong-user-password" }, env);
   assert.equal(response.status, 200);
-  assert.ok((await response.json()).token);
+  assert.equal((await response.json()).token, undefined);
+  assert.match(response.headers.get('set-cookie') || '', /HttpOnly/);
 });
 
 test("duplicate email and incorrect password are rejected", async () => {
