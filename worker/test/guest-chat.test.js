@@ -46,6 +46,7 @@ test("guest can chat while usage is below the daily limit", async () => {
   const env = {
     SESSION_SECRET: SECRET,
     DB,
+    AI_FREE_MODE_ENABLED: "true",
     AI: { run: async () => ({ response: "أهلاً بك" }) }
   };
   const token = await guestToken(env);
