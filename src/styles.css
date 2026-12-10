@@ -93,3 +93,19 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 
 .video-export-actions{display:flex;flex-wrap:wrap;gap:8px}.video-export-actions button:last-child{background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809}.video-export-actions button:disabled{opacity:.55;cursor:wait}.video-preview-canvas{display:block;width:100%;height:auto;max-height:520px;object-fit:contain;margin:12px 0 16px;border:1px solid #55462b;border-radius:12px;background:#080b0b}.video-storyboard-head>div:last-child{display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:650px){.video-export-actions{width:100%;flex-direction:column}.video-export-actions button{width:100%}.video-preview-canvas{max-height:420px}}
+
+
+/* Multi-user account and conversation navigation */
+.auth-switch{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:-8px 0 18px;padding:4px;border:1px solid #393326;border-radius:10px;background:#0b0b0d}
+.auth-switch button{border:0;border-radius:7px;padding:10px 6px;background:transparent;color:#9b9384;font:inherit;font-size:10px}
+.auth-switch button.selected{background:#302515;color:#f0d28e}
+.history-label{margin-top:22px}
+.conversation-list{display:grid;gap:4px;max-height:34vh;overflow:auto}
+.conversation-row{display:flex;align-items:center;gap:3px;min-width:0;border-radius:8px}
+.conversation-row.selected{background:#211d15}
+.conversation-row button:first-child{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;border:0;background:transparent;color:#aaa69c;padding:9px 8px;font:inherit;font-size:10px}
+.conversation-row.selected button:first-child{color:#f3d28a}
+.conversation-row button:last-child{flex-shrink:0;border:0;background:transparent;color:#796e5b;padding:7px;font:inherit}
+.conversation-row button:hover{color:#ffb5a8}
+.sidebar-logout{width:100%;margin-top:9px;border-radius:8px}
+@media(max-width:760px){.history-label,.conversation-list,.sidebar-logout{display:none}.sidebar-bottom .private-note{display:none}.sidebar{overflow:visible}.sidebar .new-work{font-size:0}.sidebar .new-work:first-letter{font-size:18px}}
