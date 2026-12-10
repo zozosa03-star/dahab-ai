@@ -177,10 +177,12 @@ export async function handleGoogleAuthRequest(request, env) {
       if (!refreshed || refreshed.email_verified !== 1) return fail("تعذّر إنشاء جلسة الحساب.", 500);
       const session = await createAccountSession(env, refreshed.id);
       const origin = new URL(env.GOOGLE_REDIRECT_URI).origin;
-      return new Response(null, { status: 302, headers: {
-        location: origin + "/", "cache-control": "no-store",
-        "set-cookie": [clearState, accountSessionCookie(session)].join(", ")
-      }});
+      const responseHeaders = new Headers({
+        location: origin + "/", "cache-control": "no-store"
+      });
+      responseHeaders.append("set-cookie", clearState);
+      responseHeaders.append("set-cookie", accountSessionCookie(session));
+      return new Response(null, { status: 302, headers: responseHeaders });
     } catch {
       return fail("تعذّر إكمال تسجيل الحساب. تحقق من تجهيز قاعدة بيانات الحسابات.", 503);
     }
