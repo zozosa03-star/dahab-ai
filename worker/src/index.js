@@ -1545,6 +1545,15 @@ export default {
           if (typeof raw !== "string" || !raw.trim()) return json({ error: "لم ينتج المحرك ملفات مشروع." }, 502, headers);
           let project = extractJsonObject(raw);
           if (!project && raw.length <= 50000) {
+            // The repair pass is a second model invocation and must consume its own
+            // slot in the shared daily ceiling before calling Workers AI.
+            const repairBudget = await reserveDailyAiRequest(env);
+            if (repairBudget.error === "unavailable") {
+              return json({ error: "تعذّر التحقق من حد الاستخدام اليومي؛ أوقفنا محاولة إصلاح المشروع لحماية الميزانية." }, 503, headers);
+            }
+            if (repairBudget.error === "daily_limit") {
+              return json({ error: "وصل دهب AI إلى سقف الاستخدام اليومي قبل إكمال إصلاح ملفات المشروع. جرّب غداً." }, 429, headers);
+            }
             // One bounded repair pass: ask the same configured model to fix only the
             // serialization, preserving the original file contents and paths.
             const repaired = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
