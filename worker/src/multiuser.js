@@ -49,6 +49,7 @@ function validEmail(email) {
 
 export async function handleMultiUser(request, env, url) {
   const path = url.pathname;
+  const parts = path.split("/").filter(Boolean);
   if (!path.startsWith("/api/v2/")) return null;
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return reply({ error: "إعداد الجلسات غير مكتمل." }, 503);
@@ -136,7 +137,6 @@ export async function handleMultiUser(request, env, url) {
     return reply({ id, title: title || "محادثة جديدة" }, 201);
   }
 
-  const parts = path.split("/").filter(Boolean);
   const isConversationPath = parts[0] === "api" && parts[1] === "v2" && parts[2] === "conversations" && parts.length >= 4 && parts.length <= 5;
   if (isConversationPath) {
     const conversationId = parts[3];
