@@ -546,12 +546,21 @@ export default {
     try {
       const url = new URL(request.url);
       const headers = corsHeaders(request, env);
+      const withCors = (response) => {
+        const merged = new Headers(response.headers);
+        for (const [key, value] of Object.entries(headers)) merged.set(key, value);
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: merged
+        });
+      };
       const accountAuthResponse = await handleGoogleAuthRequest(request, env);
-      if (accountAuthResponse) return accountAuthResponse;
+      if (accountAuthResponse) return withCors(accountAuthResponse);
       const logoutResponse = await handleAccountLogoutRequest(request, env);
-      if (logoutResponse) return logoutResponse;
+      if (logoutResponse) return withCors(logoutResponse);
       const passwordAuthResponse = await handlePasswordAuthRequest(request, env);
-      if (passwordAuthResponse) return passwordAuthResponse;
+      if (passwordAuthResponse) return withCors(passwordAuthResponse);
   
       if (request.method === "OPTIONS") {
         if (!headers["access-control-allow-origin"]) return new Response(null, { status: 403 });
