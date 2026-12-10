@@ -13,12 +13,14 @@ function makeDb() {
   const adDrafts = new Map();
   const ownerOperations = new Map();
   const auditLog = [];
+  const aiDailyUsage = new Map();
   return {
     projects,
     generationJobs,
     adDrafts,
     ownerOperations,
     auditLog,
+    aiDailyUsage,
     prepare(sql) {
       let values = [];
       return {
@@ -52,6 +54,13 @@ function makeDb() {
           }
           if (sql.includes("FROM generation_jobs")) return generationJobs.get(values[0]) ?? null;
           if (sql.includes("FROM owner_operations")) return ownerOperations.get(values[0]) ?? null;
+          if (sql.includes("INSERT INTO ai_daily_usage")) {
+            const day = new Date().toISOString().slice(0, 10);
+            const count = aiDailyUsage.get(day) || 0;
+            if (count >= values[0]) return null;
+            aiDailyUsage.set(day, count + 1);
+            return { request_count: count + 1 };
+          }
           return null;
         },
         async run() {
@@ -160,6 +169,7 @@ function makeEnv() {
     OWNER_EMAIL: 'owner@example.com',
     APP_ORIGIN: ORIGIN,
     RUNNER_TOKEN: "",
+    AI_FREE_MODE_ENABLED: "true",
     DB: makeDb()
   };
 }
@@ -861,6 +871,45 @@ test('developer identity question gets an immediate exact reply without waiting 
     searched: false,
     sources: []
   });
+});
+
+test('AI model calls stay disabled until the owner explicitly enables free mode', async () => {
+  const env = makeEnv();
+  delete env.AI_FREE_MODE_ENABLED;
+  const token = await login(env);
+  let calls = 0;
+  env.AI = { async run() { calls += 1; return { response: 'unexpected' }; } };
+
+  const response = await worker.fetch(request('/api/chat', {
+    method: 'POST', token,
+    body: { messages: [{ role: 'user', content: 'مرحبا' }] }
+  }), env);
+
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /الحصة المجانية/);
+  assert.equal(calls, 0);
+});
+
+test('all AI features share a strict daily request ceiling', async () => {
+  const env = makeEnv();
+  const token = await login(env);
+  let calls = 0;
+  env.AI = { async run() { calls += 1; return { response: 'إجابة تجريبية' }; } };
+
+  for (let index = 0; index < 25; index += 1) {
+    const response = await worker.fetch(request('/api/chat', {
+      method: 'POST', token,
+      body: { messages: [{ role: 'user', content: 'رسالة اختبار ' + index }] }
+    }), env);
+    assert.equal(response.status, 200);
+  }
+
+  const blocked = await worker.fetch(request('/api/chat', {
+    method: 'POST', token,
+    body: { messages: [{ role: 'user', content: 'رسالة بعد الحد' }] }
+  }), env);
+  assert.equal(blocked.status, 429);
+  assert.equal(calls, 25);
 });
 
 test('owner chat sends validated conversation to Workers AI and returns the answer', async () => {
