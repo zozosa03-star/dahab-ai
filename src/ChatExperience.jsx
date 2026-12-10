@@ -103,6 +103,7 @@ export default function ChatExperience() {
   const listRef = useRef(null);
   const recognitionRef = useRef(null);
   const voiceOnRef = useRef(false);
+  const guestBootstrapRef = useRef(false);
   const active = threads.find(item => item.id === activeId) || null;
 
   useEffect(() => {
@@ -128,6 +129,13 @@ export default function ChatExperience() {
       });
     return () => { mounted = false; };
   }, [token]);
+
+  useEffect(() => {
+    if (!token && !guestToken && !guestBootstrapRef.current) {
+      guestBootstrapRef.current = true;
+      enterAsGuest();
+    }
+  }, [token, guestToken]);
 
   useEffect(() => {
     let mounted = true;
@@ -212,6 +220,8 @@ export default function ChatExperience() {
       const data = await readApiResponse(response);
       setToken(true);
       setAuthPassword('');
+      setLoginError('');
+      setPanel('chat');
     } catch (e) {
       setLoginError(e.message || 'تعذّر تسجيل الحساب.');
     } finally { setLoggingIn(false); }
@@ -229,6 +239,7 @@ export default function ChatExperience() {
       setToken(false); setAccount(null);
       sessionStorage.removeItem('dahab_guest_session'); setGuestToken('');
       setLoginError('');
+      setPanel('chat');
     } catch (error) {
       setLoginError(error.message || 'تعذّر تسجيل الخروج بأمان. أعد المحاولة.');
     }
@@ -243,8 +254,10 @@ export default function ChatExperience() {
       if (!data.token) throw new Error(data.error || 'تعذّر بدء جلسة الزائر');
       sessionStorage.setItem('dahab_guest_session', data.token);
       setGuestToken(data.token);
+      setPanel('chat');
     } catch (e) {
       setLoginError(e.message || 'تعذّر بدء جلسة الزائر');
+      setError(e.message || 'تعذّر بدء جلسة الزائر');
     } finally { setLoggingIn(false); }
   }
 
@@ -406,27 +419,6 @@ export default function ChatExperience() {
 
   const filtered = useMemo(() => threads.filter(thread => thread.title.toLowerCase().includes(search.toLowerCase())), [threads, search]);
 
-  if (!token && !guestToken) return (
-    <div className="dh-login" dir="rtl">
-      <div className="dh-login-card">
-        <div className="dh-logo">ذ</div><h1>دهب AI</h1>
-        <p>أنشئ حسابك وابدأ رحلتك مع دهب</p>
-        <button type="button" disabled={loggingIn} onClick={login}>{loggingIn ? 'جارٍ التحويل إلى Google…' : 'المتابعة باستخدام Google'}</button>
-        <div className="dh-auth-divider">أو بالبريد الإلكتروني</div>
-        <form onSubmit={submitEmailAuth}>
-          {authMode === 'register' && <input aria-label="الاسم" autoComplete="name" value={authDisplayName} onChange={e => setAuthDisplayName(e.target.value)} placeholder="اسمك (اختياري)" maxLength={80} />}
-          <input aria-label="البريد الإلكتروني" type="email" autoComplete="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" />
-          <input aria-label="كلمة المرور" type="password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} required minLength={10} maxLength={128} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="كلمة المرور (10 محارف على الأقل)" />
-          {loginError && <div className="dh-error">{loginError}</div>}
-          <button type="submit" disabled={loggingIn}>{loggingIn ? 'جارٍ المعالجة…' : authMode === 'register' ? 'إنشاء حساب' : 'تسجيل الدخول'}</button>
-        </form>
-        <button type="button" className="dh-auth-switch" disabled={loggingIn} onClick={() => { setAuthMode(mode => mode === 'register' ? 'login' : 'register'); setLoginError(''); }}>{authMode === 'register' ? 'لديك حساب؟ تسجيل الدخول' : 'ليس لديك حساب؟ إنشاء حساب جديد'}</button>
-        <button type="button" className="dh-guest-entry" disabled={loggingIn} onClick={enterAsGuest}>{loggingIn ? 'جارٍ التجهيز…' : 'متابعة كزائر — الدردشة فقط'}</button>
-        <small>حسابات Google أو البريد وكلمة المرور فقط. صلاحيات المالك لا تُمنح إلا بعد التحقق من هوية المالك.</small>
-      </div>
-    </div>
-  );
-
   return (
     <div className="dh-app" dir="rtl">
       {sidebarOpen && <button className="dh-backdrop" aria-label="إغلاق القائمة" onClick={() => setSidebarOpen(false)} />}
@@ -444,14 +436,14 @@ export default function ChatExperience() {
           {!filtered.length && <p className="dh-muted">لا توجد محادثات مطابقة.</p>}
         </div>
         <div className="dh-side-bottom">
-          <button onClick={() => { if (!token) { setError('الإعدادات تتطلب حساب مستخدم مسجلاً. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('settings'); setError(''); } setSidebarOpen(false); }}>⚙ الإعدادات</button>
-          <button onClick={() => { if (!token) { setError('الاشتراكات وإدارة الحساب تتطلب تسجيل الدخول. التسجيل العام لم يُفعّل بعد.'); setPanel('chat'); } else { setPanel('plans'); setError(''); } setSidebarOpen(false); }}>◇ الاشتراكات</button>
-          <div className="dh-account"><span>{token ? (account?.owner ? 'ر' : 'ح') : 'ز'}</span><div><b>{token ? (account?.account?.displayName || (account?.owner ? 'المالك' : 'حساب مستخدم')) : 'حساب زائر'}</b><small>{token ? (account?.owner ? 'مالك دهب AI · وصول المالك' : account?.account?.email || 'حساب موثّق · الدردشة') : 'الدردشة فقط · 20 رسالة يومياً'}</small></div><button onClick={logout}>خروج</button></div>
+          <button onClick={() => { setPanel(token ? 'settings' : 'account'); setError(''); setSidebarOpen(false); }}>⚙ الإعدادات</button>
+          <button onClick={() => { setPanel(token ? 'plans' : 'account'); setError(''); setSidebarOpen(false); }}>◇ الاشتراكات</button>
+          <div className="dh-account"><span>{token ? (account?.owner ? 'ر' : 'ح') : 'ز'}</span><div><b>{token ? (account?.account?.displayName || (account?.owner ? 'المالك' : 'حساب مستخدم')) : 'حساب زائر'}</b><small>{token ? (account?.owner ? 'مالك دهب AI · وصول المالك' : account?.account?.email || 'حساب موثّق · الدردشة') : 'الدردشة كزائر'}</small></div><button onClick={() => { setPanel('account'); setSidebarOpen(false); setLoginError(''); }}>الحساب</button></div>
         </div>
       </aside>
 
       <main className="dh-main">
-        <header className="dh-top"><button className="dh-menu" onClick={() => setSidebarOpen(true)}>☰</button><div className="dh-top-title">{panel === 'chat' ? (active?.title || 'محادثة جديدة') : panel === 'settings' ? 'الإعدادات' : 'الاشتراكات'}</div><div className="dh-model">✦ دهب AI</div></header>
+        <header className="dh-top"><button className="dh-menu" onClick={() => setSidebarOpen(true)}>☰</button><div className="dh-top-title">{panel === 'chat' ? (active?.title || 'محادثة جديدة') : panel === 'settings' ? 'الإعدادات' : panel === 'account' ? 'الحساب' : 'الاشتراكات'}</div><div className="dh-model">✦ دهب AI</div></header>
         {panel === 'chat' ? <section className="dh-chat">
           <div className="dh-messages" ref={listRef}>
             {!active?.messages?.length ? <div className="dh-welcome"><div className="dh-welcome-mark">✦</div><h1>أهلاً بك في <em>دهب AI</em></h1><p>شو حابب نعمل اليوم؟</p><div className="dh-suggestions">
@@ -481,6 +473,22 @@ export default function ChatExperience() {
           <div className="dh-setting"><div><b>المظهر</b><small>ألوان دهب الداكنة</small></div><strong>داكن · ذهبي</strong></div>
           <div className="dh-setting"><div><b>المحادثات</b><small>تُحفظ محلياً في قاعدة بيانات المتصفح، حسب المساحة المتاحة على الجهاز</small></div><strong>مفعّلة</strong></div>
           <div className="dh-setting"><div><b>الصوت</b><small>التعرف على الكلام والنطق يعتمد على دعم المتصفح</small></div><strong>متاح عند الدعم</strong></div>
+        </section> : panel === 'account' ? <section className="dh-page"><h1>الحساب</h1><p>تسجيل الدخول اختياري، ويمكنك متابعة المحادثة كزائر.</p>
+          {token ? <div className="dh-plan"><span>الحساب الحالي</span><h2>{account?.account?.displayName || (account?.owner ? 'المالك' : 'حساب مستخدم')}</h2><p>{account?.account?.email || 'تم تسجيل الدخول بنجاح.'}</p><button type="button" onClick={logout}>تسجيل الخروج</button></div> : <div className="dh-login-card dh-inline-auth">
+            <div className="dh-logo">ذ</div><h2>تسجيل الدخول</h2><p>اربط محادثاتك بحسابك وتابع من أجهزتك.</p>
+            <button type="button" disabled={loggingIn} onClick={login}>{loggingIn ? 'جارٍ التحويل إلى Google…' : 'المتابعة باستخدام Google'}</button>
+            <div className="dh-auth-divider">أو بالبريد الإلكتروني</div>
+            <form onSubmit={submitEmailAuth}>
+              {authMode === 'register' && <input aria-label="الاسم" autoComplete="name" value={authDisplayName} onChange={e => setAuthDisplayName(e.target.value)} placeholder="اسمك (اختياري)" maxLength={80} />}
+              <input aria-label="البريد الإلكتروني" type="email" autoComplete="email" required value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" />
+              <input aria-label="كلمة المرور" type="password" autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} required minLength={10} maxLength={128} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="كلمة المرور (10 محارف على الأقل)" />
+              {loginError && <div className="dh-error">{loginError}</div>}
+              <button type="submit" disabled={loggingIn}>{loggingIn ? 'جارٍ المعالجة…' : authMode === 'register' ? 'إنشاء حساب' : 'تسجيل الدخول'}</button>
+            </form>
+            <button type="button" className="dh-auth-switch" disabled={loggingIn} onClick={() => { setAuthMode(mode => mode === 'register' ? 'login' : 'register'); setLoginError(''); }}>{authMode === 'register' ? 'لديك حساب؟ تسجيل الدخول' : 'ليس لديك حساب؟ إنشاء حساب جديد'}</button>
+            <button type="button" className="dh-guest-entry" disabled={loggingIn} onClick={() => { if (guestToken) setPanel('chat'); else enterAsGuest(); }}>{loggingIn ? 'جارٍ التجهيز…' : 'العودة إلى المحادثة كزائر'}</button>
+            <small>صلاحيات المالك لا تُمنح إلا بعد التحقق من هوية المالك.</small>
+          </div>}
         </section> : <section className="dh-page"><h1>الاشتراكات والعضويات</h1><p>الأسعار بالليرة السورية الجديدة.</p>
           <div className="dh-plan"><span>مجاني</span><h2>0 ل.س</h2><p>محادثات أساسية وتوليد صور عادي ضمن الحصة المجانية.</p><b>الخطة الحالية للتجربة</b></div>
           <div className="dh-plan"><span>شهري</span><h2>40,000 ل.س جديدة</h2><p>استخدام موسّع وميزات متقدمة.</p><small>الدفع غير مفعّل في النسخة التجريبية.</small></div>
