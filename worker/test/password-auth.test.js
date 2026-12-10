@@ -34,9 +34,9 @@ function dbMock() {
     }
   };
 }
-async function request(path, body, env) {
+async function request(path, body, env, extraHeaders = {}) {
   return handlePasswordAuthRequest(new Request("https://preview.example" + path, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+    method: "POST", headers: { "content-type": "application/json", ...extraHeaders }, body: JSON.stringify(body)
   }), env);
 }
 
@@ -87,4 +87,35 @@ test("email authentication is throttled after repeated attempts", async () => {
     email: "guess@example.com", password: "wrong-password-123"
   }, env);
   assert.equal(blocked.status, 429);
+});
+
+
+test("authentication is throttled by IP across different email addresses", async () => {
+  const DB = dbMock();
+  const env = { DB, SESSION_SECRET: SECRET };
+  for (let i = 0; i < 10; i++) {
+    const response = await request("/api/auth/login", {
+      email: `guess-${i}@example.com`, password: "wrong-password-123"
+    }, env, { "cf-connecting-ip": "192.0.2.10" });
+    assert.equal(response.status, 401);
+  }
+  const blocked = await request("/api/auth/login", {
+    email: "another-person@example.com", password: "wrong-password-123"
+  }, env, { "cf-connecting-ip": "192.0.2.10" });
+  assert.equal(blocked.status, 429);
+});
+
+test("authentication rate limits are isolated between IP addresses", async () => {
+  const DB = dbMock();
+  const env = { DB, SESSION_SECRET: SECRET };
+  for (let i = 0; i < 10; i++) {
+    const response = await request("/api/auth/login", {
+      email: "guess@example.com", password: "wrong-password-123"
+    }, env, { "cf-connecting-ip": "192.0.2.11" });
+    assert.equal(response.status, 401);
+  }
+  const otherIp = await request("/api/auth/login", {
+    email: "guess@example.com", password: "wrong-password-123"
+  }, env, { "cf-connecting-ip": "192.0.2.12" });
+  assert.equal(otherIp.status, 429);
 });
