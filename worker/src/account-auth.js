@@ -48,7 +48,7 @@ function cookieValue(request, name) {
   return "";
 }
 function cookie(name, value, maxAge, path = "/") {
-  return `${name}=${value}; HttpOnly; Secure; SameSite=Lax; Path=${path}; Max-Age=${maxAge}`;
+  return `${name}=${value}; HttpOnly; Secure; SameSite=None; Path=${path}; Max-Age=${maxAge}`;
 }
 function oauthCookie(value, maxAge) { return cookie(STATE_COOKIE, value, maxAge, "/api/auth/google"); }
 export function accountSessionCookie(value, maxAge = SESSION_SECONDS) {
