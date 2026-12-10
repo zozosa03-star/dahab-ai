@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { webcrypto } from "node:crypto";
+import { handleMultiUser } from "./src/multiuser.js";
+
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+function database() {
+  const users = new Map(), conversations = new Map(), messages = [];
+  return {
+    users, conversations, messages,
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async first() {
+          if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
+          if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
+          if (sql.includes("FROM conversations WHERE id")) {
+            const c = conversations.get(values[0]);
+            return c && c.user_id === values[1] ? c : null;
+          }
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM conversations WHERE user_id")) return { results: [...conversations.values()].filter((c) => c.user_id === values[0]) };
+          if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]) };
+          return { results: [] };
+        },
+        async run() {
+          if (sql.startsWith("INSERT INTO users")) {
+            const [id,email,display_name,password_hash,password_salt] = values;
+            users.set(id, { id,email,display_name,password_hash,password_salt,role:"user",status:"active" });
+          } else if (sql.startsWith("INSERT INTO user_memory") || sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users")) {
+            return { meta: { changes: 1 } };
+          } else if (sql.startsWith("INSERT INTO conversations")) {
+            const [id,user_id,title] = values;
+            conversations.set(id,{ id,user_id,title,model:null,archived:0,created_at:"now",updated_at:"now" });
+          } else if (sql.startsWith("DELETE FROM conversations")) {
+            const [id,user_id] = values;
+            const c = conversations.get(id);
+            if (c && c.user_id === user_id) conversations.delete(id);
+          } else if (sql.startsWith("INSERT INTO messages")) {
+            const [id,conversation_id,user_id,content] = values;
+            messages.push({ id,conversation_id,user_id,role:sql.includes("'assistant'") ? "assistant" : "user",content,created_at:"now",attachments_json:"[]" });
+          } else if (sql.startsWith("UPDATE conversations")) {
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+}
+function request(path, method = "GET", body, token) {
+  const headers = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (token) headers.authorization = "Bearer " + token;
+  return new Request("https://api.example.test" + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+const env = () => ({ DB: database(), SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests", AI: { async run() { return { response: "أهلاً بك" }; } } });
+
+test("public registration creates a separate user account and session", async () => {
+  const e = env();
+  const response = await handleMultiUser(request("/api/v2/auth/register","POST",{ email:"one@example.com",displayName:"User One",password:"long-password-1" }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  assert.equal(response.status,201);
+  const data = await response.json();
+  assert.ok(data.token);
+  assert.equal(data.user.role,"user");
+  assert.equal(e.DB.users.size,1);
+});
+
+test("registered user can log in and see only their own conversations", async () => {
+  const e = env();
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{ email:"one@example.com",displayName:"User One",password:"long-password-1" }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await register.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"My chat"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  assert.equal(created.status,201);
+  const login = await handleMultiUser(request("/api/v2/auth/login","POST",{email:"one@example.com",password:"long-password-1"}),e,new URL("https://api.example.test/api/v2/auth/login"));
+  assert.equal(login.status,200);
+  const data = await login.json();
+  const list = await handleMultiUser(request("/api/v2/conversations","GET",undefined,data.token),e,new URL("https://api.example.test/api/v2/conversations"));
+  assert.equal((await list.json()).conversations.length,1);
+});
+
+test("another user cannot read or delete a conversation they do not own", async () => {
+  const e = env();
+  const registerOne = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"one@example.com",displayName:"One",password:"long-password-1"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const tokenOne = (await registerOne.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Private"},tokenOne),e,new URL("https://api.example.test/api/v2/conversations"));
+  const id = (await created.json()).id;
+  const registerTwo = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"two@example.com",displayName:"Two",password:"long-password-2"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const tokenTwo = (await registerTwo.json()).token;
+  const read = await handleMultiUser(request("/api/v2/conversations/"+id+"/messages","GET",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/conversations/"+id+"/messages"));
+  assert.equal(read.status,404);
+  const remove = await handleMultiUser(request("/api/v2/conversations/"+id,"DELETE",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/conversations/"+id));
+  assert.equal(remove.status,404);
+  assert.ok(e.DB.conversations.has(id));
+});
