@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test:worker": "npm --prefix worker test",
-    "android:sync": "cap sync android"
+    "android:sync": "cap sync android",
+    "android:build:debug": "npm run build && npx cap add android && npx cap sync android"
   },
   "dependencies": {
     "react": "^19.0.0",
