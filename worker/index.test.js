@@ -98,6 +98,7 @@ function makeDb() {
             generationJobs.set(id, { id, kind: "code", status: "queued", prompt, provider: "isolated-runner", error_message: null, cancel_requested_at: null, attempt_count: 0, created_at: now, updated_at: now });
             return { meta: { changes: 1 } };
           }
+          if (sql.startsWith("DELETE FROM ai_daily_usage")) return { meta: { changes: 0 } };
 
           if (sql.startsWith("UPDATE generation_jobs SET status = ?")) {
             const [status, summary, error, id] = values;
