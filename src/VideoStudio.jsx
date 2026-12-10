@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const formats = [
   { value: 'youtube', label: 'يوتيوب أفقي 16:9' },
@@ -103,6 +103,14 @@ export default function VideoStudio() {
   const canvasRef = useRef(null);
 
   const formatLabel = formats.find((item) => item.value === format)?.label || formats[0].label;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !scenes.length) return;
+    canvas.width = format === 'shorts' ? 720 : format === 'square' ? 900 : 1280;
+    canvas.height = format === 'shorts' ? 1280 : format === 'square' ? 900 : 720;
+    drawScene(canvas, scenes[0], 0, scenes.length, format, idea.trim(), 0);
+  }, [scenes, format, idea]);
   const projectText = useMemo(() => {
     if (!scenes.length) return '';
     return [
