@@ -93,6 +93,37 @@ export async function handleMultiUser(request, env, url) {
     return reply({ user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role } });
   }
 
+  if (path === "/api/v2/memory" && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT summary,updated_at FROM user_memory WHERE user_id = ?").bind(user.id).first();
+    return reply({ memory: row?.summary || "", updatedAt: row?.updated_at || null });
+  }
+  if (path === "/api/v2/memory" && request.method === "PUT") {
+    const body = await readJson(request);
+    if (typeof body?.summary !== "string" || body.summary.length > 12000) return reply({ error: "ملخص الذاكرة غير صالح أو طويل." }, 400);
+    await env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET summary=excluded.summary, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(user.id,body.summary).run();
+    return reply({ saved: true });
+  }
+  if (path === "/api/v2/projects" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT id,title,description,created_at,updated_at FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100").bind(user.id).all();
+    return reply({ projects: rows.results || [] });
+  }
+  if (path === "/api/v2/projects" && request.method === "POST") {
+    const body = await readJson(request);
+    const title = typeof body?.title === "string" ? body.title.trim() : "";
+    const description = typeof body?.description === "string" ? body.description.slice(0,2000) : "";
+    if (!title || title.length > 100) return reply({ error: "اسم المشروع مطلوب ولا يتجاوز 100 حرف." }, 400);
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO projects (id,title,description,user_id) VALUES (?,?,?,?)").bind(id,title,description,user.id).run();
+    return reply({ id,title,description },201);
+  }
+  if (parts[0] === "api" && parts[1] === "v2" && parts[2] === "projects" && parts.length === 4 && request.method === "DELETE") {
+    const id = parts[3];
+    const owned = await env.DB.prepare("SELECT id FROM projects WHERE id = ? AND user_id = ?").bind(id,user.id).first();
+    if (!owned) return reply({ error: "المشروع غير موجود." },404);
+    await env.DB.prepare("DELETE FROM projects WHERE id = ? AND user_id = ?").bind(id,user.id).run();
+    return reply({ deleted: true });
+  }
+
   if (path === "/api/v2/conversations" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT id,title,model,archived,created_at,updated_at FROM conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100").bind(user.id).all();
     return reply({ conversations: rows.results || [] });
