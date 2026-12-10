@@ -110,12 +110,12 @@ test("authentication rate limits are isolated between IP addresses", async () =>
   const env = { DB, SESSION_SECRET: SECRET };
   for (let i = 0; i < 10; i++) {
     const response = await request("/api/auth/login", {
-      email: "guess@example.com", password: "wrong-password-123"
+      email: `guess-${i}@example.com`, password: "wrong-password-123"
     }, env, { "cf-connecting-ip": "192.0.2.11" });
     assert.equal(response.status, 401);
   }
   const otherIp = await request("/api/auth/login", {
-    email: "guess@example.com", password: "wrong-password-123"
+    email: "new-person@example.com", password: "wrong-password-123"
   }, env, { "cf-connecting-ip": "192.0.2.12" });
-  assert.equal(otherIp.status, 429);
+  assert.equal(otherIp.status, 401);
 });
