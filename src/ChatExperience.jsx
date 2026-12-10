@@ -219,10 +219,18 @@ export default function ChatExperience() {
 
   async function logout() {
     try {
-      if (token) await fetch(API + '/api/auth/logout', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' } });
-    } finally {
+      if (token) {
+        const response = await fetch(API + '/api/auth/logout', {
+          method: 'POST', credentials: 'include',
+          headers: { 'content-type': 'application/json' }
+        });
+        await readApiResponse(response);
+      }
       setToken(false); setAccount(null);
       sessionStorage.removeItem('dahab_guest_session'); setGuestToken('');
+      setLoginError('');
+    } catch (error) {
+      setLoginError(error.message || 'تعذّر تسجيل الخروج بأمان. أعد المحاولة.');
     }
   }
 
