@@ -32,6 +32,7 @@ function database() {
             const [user_id,month_key] = values;
             return { requests_used: monthlyUsage.get(user_id + ":" + month_key) || 0 };
           }
+          if (sql.includes("SELECT id,email,display_name,status FROM users WHERE id")) return users.get(values[0]) || null;
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
           if (sql.includes("FROM user_subscriptions WHERE user_id")) return subscriptions.get(values[0]) || null;
@@ -44,6 +45,7 @@ function database() {
           return null;
         },
         async all() {
+          if (sql.includes("FROM subscription_events")) return { results: subscriptionEvents };
           if (sql.includes("FROM conversations WHERE user_id")) return { results: [...conversations.values()].filter((c) => c.user_id === values[0]) };
           if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]) };
           return { results: [] };
@@ -63,7 +65,13 @@ function database() {
             const [user_id,plan_id,starts_at,expires_at,granted_by] = values;
             subscriptions.set(user_id,{user_id,plan_id,status:"active",starts_at,expires_at,granted_by});
           } else if (sql.startsWith("INSERT INTO subscription_events")) {
-            subscriptionEvents.push(values);
+            subscriptionEvents.push({ id: values[0], user_id: values[1], plan_id: values[2], action: sql.includes("'cancel'") ? "cancel" : sql.includes("'adjust'") ? "adjust" : "manual_grant", actor_user_id: values[3], note: values[4], starts_at: values[5], expires_at: values[6], created_at: "now" });
+          } else if (sql.startsWith("UPDATE user_subscriptions SET status='cancelled'")) {
+            const row = subscriptions.get(values[0]); if (row) row.status = "cancelled";
+          } else if (sql.startsWith("UPDATE user_subscriptions SET plan_id=")) {
+            const [plan_id,starts_at,expires_at,granted_by,user_id] = values;
+            const row = subscriptions.get(user_id); if (row) Object.assign(row,{plan_id,status:"active",starts_at,expires_at,granted_by});
+
           } else if (sql.startsWith("INSERT INTO conversations")) {
             const [id,user_id,title] = values;
             conversations.set(id,{ id,user_id,title,model:null,archived:0,created_at:"now",updated_at:"now" });
@@ -221,6 +229,33 @@ test("ordinary users cannot grant subscriptions", async () => {
   assert.equal(response.status,403);
 });
 
+
+
+test("owner can view subscription history and cancel with an audited reason", async () => {
+  const e = env();
+  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerToken = (await ownerReg.json()).token;
+  await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const customer = await userReg.json();
+  await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:customer.user.id,planId:"start",durationDays:30,note:"تحقق دفع تجريبي"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
+  const history = await handleMultiUser(request("/api/v2/admin/subscriptions?userId="+customer.user.id,"GET",undefined,ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
+  assert.equal(history.status,200);
+  assert.equal((await history.json()).history.length,1);
+  const cancelled = await handleMultiUser(request("/api/v2/admin/subscriptions/"+customer.user.id+"/cancel","POST",{note:"طلب المستخدم إيقاف الاشتراك"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions/"+customer.user.id+"/cancel"));
+  assert.equal(cancelled.status,200);
+  assert.equal(e.DB.subscriptions.get(customer.user.id).status,"cancelled");
+  assert.equal(e.DB.subscriptionEvents.length,2);
+  assert.equal(e.DB.subscriptionEvents[1].action,"cancel");
+});
+
+test("ordinary users cannot read subscription administration history", async () => {
+  const e = env();
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-normal@example.com",displayName:"Normal",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await registered.json()).token;
+  const response = await handleMultiUser(request("/api/v2/admin/subscriptions?userId=abc","GET",undefined,token),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
+  assert.equal(response.status,403);
+});
 
 test("monthly AI message quotas are enforced on the server for the free plan", async () => {
   const e = env();
