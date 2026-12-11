@@ -140,13 +140,6 @@ export async function handleMultiUser(request, env, url) {
     return reply({ users: rows.results || [] });
   }
 
-  // Owner-only manual plan assignment. This is for verified offline payments;") + "%";
-    const rows = await env.DB.prepare(
-      "SELECT id,email,display_name,status FROM users WHERE email LIKE ? ESCAPE '\\\\' OR display_name LIKE ? ESCAPE '\\\\' OR id = ? ORDER BY created_at DESC LIMIT 25"
-    ).bind(pattern, pattern, query).all();
-    return reply({ users: rows.results || [] });
-  }
-
   // Owner-only manual plan assignment. This is for verified offline payments;
   // public payment collection is intentionally not enabled.
   if (path === "/api/v2/admin/subscriptions" && request.method === "POST") {
