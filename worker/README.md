@@ -38,6 +38,7 @@ The migrations in `migrations/` are ordered and additive:
 5. `0005_monthly_usage_quotas.sql`
 6. `0006_user_account_audit.sql`
 7. `0007_private_user_files.sql`
+8. `0008_project_source_files.sql`
 
 From this directory:
 
@@ -76,6 +77,18 @@ Public plan catalogue (monthly prices in SYP):
 - Business: 500 SYP / 1,000 messages.
 
 Online payments are disabled. Subscription assignment is owner-only and intended only after offline payment verification. Monthly chat quotas are enforced by D1, and failed AI generation releases its reserved message count.
+
+## Private cloud-synced projects
+
+Each authenticated account can create and manage its own website projects through:
+
+- `GET /api/v2/projects` — list only the caller's projects.
+- `POST /api/v2/projects` — create a project with `title`, optional `description`, and `files: {html,css,js}`.
+- `GET /api/v2/projects/:id` — read a project only when it belongs to the caller.
+- `PUT /api/v2/projects/:id` — update its title, description, and source files, with ownership checked in the SQL query.
+- `DELETE /api/v2/projects/:id` — delete only the caller's project.
+
+Migration `0008_project_source_files.sql` adds the `project_files_json` column to the existing projects table. Source files are limited to 100,000 combined characters and only HTML, CSS, and JavaScript text fields are accepted. The browser editor keeps a local recovery copy and syncs changes to D1 after login. These APIs store source files; they do not execute code on the server or publish/host a public website. Apply the migration to the dedicated Dahab AI D1 database before enabling this feature in production.
 
 ## Private user files and chat attachments
 
