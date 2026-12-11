@@ -130,6 +130,7 @@ export default function ProjectStudio({ userId, token }) {
       return;
     }
     try {
+      if (projectId) await api('/api/v2/projects/' + encodeURIComponent(projectId),'PUT',{title:name,description:'',files});
       const title = 'مشروع جديد ' + (projectList.length + 1);
       const created = await api('/api/v2/projects','POST',{title,description:'',files:starter});
       setProjectList((items) => [{id:created.id,title:created.title,updated_at:new Date().toISOString()},...items]);
@@ -142,8 +143,11 @@ export default function ProjectStudio({ userId, token }) {
 
   async function changeProject(id) {
     if (!id || id === projectId) return;
-    setRemoteStatus('جارٍ فتح المشروع...');
-    try { await loadProject(id); }
+    setRemoteStatus('جارٍ حفظ المشروع الحالي وفتح الآخر...');
+    try {
+      if (projectId) await api('/api/v2/projects/' + encodeURIComponent(projectId),'PUT',{title:name,description:'',files});
+      await loadProject(id);
+    }
     catch (error) { setRemoteStatus('تعذر فتح المشروع: ' + error.message); }
   }
 
