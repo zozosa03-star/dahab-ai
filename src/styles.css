@@ -164,3 +164,23 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .subscription-feedback.error{background:#321d1b;color:#ffaaa0}
 .subscription-caution{display:block;margin-top:15px}
 @media(max-width:600px){.subscription-admin{padding:15px}.subscription-admin-head h2{font-size:17px}.subscription-search,.subscription-grant{padding:13px}.subscription-search>div{flex-direction:column}.subscription-search button{width:100%}}
+
+
+/* Public subscription plans */
+.plans-page{max-width:850px;margin:0 auto;padding:24px;border:1px solid #51432a;border-radius:16px;background:#14140f;color:#eee9dc}
+.plans-page-head span{font-size:10px;letter-spacing:1px;color:#d7b96f}
+.plans-page-head h2{font-size:22px;margin:8px 0}
+.plans-page-head p{font-size:11px;color:#a79e8b}
+.current-plan{display:grid;gap:5px;margin:20px 0;padding:15px;border:1px solid #8e713b;border-radius:11px;background:#211c12}
+.current-plan span,.current-plan small{font-size:10px;color:#b8a77f}
+.current-plan b{font-size:17px;color:#f0d28e}
+.plans-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.plan-card{display:grid;gap:7px;padding:18px;border:1px solid #393225;border-radius:11px;background:#10110e}
+.plan-card>span{font-size:12px;color:#d8c89e}
+.plan-card>strong{font-size:23px;color:#f0d28e}
+.plan-card>small{font-size:10px;color:#a79e8b}
+.plan-card.current{border-color:#c6a45c;background:#211c12}
+.plan-current-label{font-size:10px;color:#e8cf8d}
+.plans-message{padding:12px;border-radius:9px;background:#1c1912;color:#b9a36e;font-size:11px;line-height:1.9}
+.plans-message.error{background:#321d1b;color:#ffaaa0}
+@media(max-width:600px){.plans-page{padding:15px}.plans-page-head h2{font-size:18px}.plans-grid{grid-template-columns:1fr}.plan-card{padding:15px}}
