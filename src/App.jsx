@@ -8,7 +8,7 @@ import PlansPage from "./PlansPage.jsx";
 import FilesPage from "./FilesPage.jsx";
 import MemoryPage from "./MemoryPage.jsx";
 
-const API = "https://dahab-ai-api.zozosa03.workers.dev";
+const API = "https://dahab-ai-new.zozosa03.workers.dev";
 const tools = [
   { id: "chat", title: "المحادثة", icon: "✦", desc: "محادثاتك وسجلّك الخاص" },
   { id: "images", title: "صناعة الصور", icon: "▧", desc: "إنشاء الصور والتصاميم" },
