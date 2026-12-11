@@ -202,3 +202,29 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .attachment-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:7px 10px;border:1px solid #51432a;border-radius:9px;background:#211c12;color:#e8d39b;font:inherit;font-size:10px;overflow-wrap:anywhere;cursor:pointer}
 .pending-attachments .attachment-chip{cursor:default}
 .attachment-chip button{border:0;background:transparent;color:#f0b4a7;font-size:15px;cursor:pointer}
+
+
+.memory-panel {
+  width: min(100%, 900px);
+  margin: 0 auto;
+  padding: 24px;
+  border: 1px solid var(--line, rgba(255,255,255,.1));
+  border-radius: 22px;
+  background: var(--panel, rgba(255,255,255,.035));
+}
+.memory-intro { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
+.memory-mark { display: grid; place-items: center; width: 46px; height: 46px; flex: 0 0 46px; border-radius: 15px; background: rgba(214,173,85,.13); color: #d6ad55; font-size: 25px; }
+.memory-intro h2 { margin: 0 0 8px; }
+.memory-intro p, .memory-caution { color: var(--muted, #a7a7a7); line-height: 1.8; margin: 0; }
+.memory-panel form { display: grid; gap: 12px; }
+.memory-panel label { font-weight: 700; }
+.memory-panel textarea { width: 100%; min-height: 220px; resize: vertical; border: 1px solid var(--line, rgba(255,255,255,.13)); border-radius: 14px; padding: 14px; background: rgba(0,0,0,.16); color: inherit; font: inherit; line-height: 1.8; }
+.memory-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.memory-footer small { color: var(--muted, #a7a7a7); }
+.memory-footer button { border: 0; border-radius: 12px; padding: 11px 20px; background: #d6ad55; color: #1c211f; font: inherit; font-weight: 800; cursor: pointer; }
+.memory-footer button:disabled { opacity: .55; cursor: not-allowed; }
+.memory-status { color: var(--muted, #a7a7a7); }
+.memory-error { color: #ff8b8b; }
+.memory-notice { color: #7dd6a4; }
+.memory-caution { margin-top: 18px; font-size: .9rem; }
+@media (max-width: 600px) { .memory-panel { padding: 16px; } .memory-footer { align-items: stretch; flex-direction: column; } .memory-footer button { width: 100%; } }
