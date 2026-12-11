@@ -369,7 +369,7 @@ test("public plan catalogue shows owner-approved monthly prices without enabling
 
 test("only owner can manually grant a time-limited plan and the event is audited", async () => {
   const e = env();
-  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"plan-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const ownerToken = (await register.json()).token;
   const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(claim.status,200);
@@ -397,7 +397,7 @@ test("ordinary users cannot grant subscriptions", async () => {
 
 test("owner can view subscription history and cancel with an audited reason", async () => {
   const e = env();
-  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const ownerToken = (await ownerReg.json()).token;
   await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
@@ -424,7 +424,7 @@ test("ordinary users cannot read subscription administration history", async () 
 
 test("owner can suspend and reactivate a user with audited reasons", async () => {
   const e = env();
-  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"account-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const ownerToken = (await ownerReg.json()).token;
   await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"account-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
@@ -444,7 +444,7 @@ test("owner can suspend and reactivate a user with audited reasons", async () =>
 
 test("owner cannot suspend their own account or another owner", async () => {
   const e = env();
-  const reg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"protected-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const reg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const owner = await reg.json();
   await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},owner.token),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   const self = await handleMultiUser(request("/api/v2/admin/users/"+owner.user.id+"/status","POST",{status:"suspended",reason:"سبب اختباري"},owner.token),e,new URL("https://api.example.test/api/v2/admin/users/"+owner.user.id+"/status"));
