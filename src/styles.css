@@ -184,3 +184,10 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .plans-message{padding:12px;border-radius:9px;background:#1c1912;color:#b9a36e;font-size:11px;line-height:1.9}
 .plans-message.error{background:#321d1b;color:#ffaaa0}
 @media(max-width:600px){.plans-page{padding:15px}.plans-page-head h2{font-size:18px}.plans-grid{grid-template-columns:1fr}.plan-card{padding:15px}}
+
+
+.usage-meter{display:grid;gap:8px;margin-top:8px}
+.usage-meter>div:first-child{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:#c9b987}
+.usage-track{height:7px;border-radius:99px;overflow:hidden;background:#383124}
+.usage-track i{display:block;height:100%;border-radius:99px;background:#d7b96f;transition:width .2s ease}
+.usage-meter>small{font-size:10px;color:#b8a77f}
