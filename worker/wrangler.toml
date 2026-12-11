@@ -16,9 +16,10 @@ migrations_dir = "migrations"
 # Cloudflare Workers AI binding (available as env.AI).
 [ai]
 binding = "AI"
-# Bind the same D1 database for Wrangler preview builds.
-[env.preview]
-[[env.preview.d1_databases]]
+
+# D1 bindings used by `wrangler preview`.
+[previews]
+[[previews.d1_databases]]
 binding = "DB"
 database_name = "dahab-ai-db"
 database_id = "833a964c-c38b-48f9-bdfc-b60e9017f153"
