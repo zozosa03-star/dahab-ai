@@ -133,7 +133,14 @@ export async function handleMultiUser(request, env, url) {
     if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
     const query = (url.searchParams.get("q") || "").trim().slice(0, 100);
     if (query.length < 2) return reply({ users: [] });
-    const pattern = "%" + query.replace(/[\\%_]/g, "\\  // Owner-only manual plan assignment. This is for verified offline payments;") + "%";
+    const pattern = "%" + query + "%";
+    const rows = await env.DB.prepare(
+      "SELECT id,email,display_name,status FROM users WHERE email LIKE ? OR display_name LIKE ? OR id = ? ORDER BY created_at DESC LIMIT 25"
+    ).bind(pattern, pattern, query).all();
+    return reply({ users: rows.results || [] });
+  }
+
+  // Owner-only manual plan assignment. This is for verified offline payments;") + "%";
     const rows = await env.DB.prepare(
       "SELECT id,email,display_name,status FROM users WHERE email LIKE ? ESCAPE '\\\\' OR display_name LIKE ? ESCAPE '\\\\' OR id = ? ORDER BY created_at DESC LIMIT 25"
     ).bind(pattern, pattern, query).all();
