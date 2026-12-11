@@ -509,6 +509,7 @@ export async function handleMultiUser(request, env, url) {
       attachments.push({ id:file.id, file_name:file.file_name, media_type:file.media_type, byte_size:file.byte_size });
     }
     const imageAttachments = attachments.filter((file) => ["image/jpeg","image/png","image/webp"].includes(file.media_type));
+    if (imageAttachments.length && env.VISION_ENABLED !== "true") return reply({ error: "تحليل الصور غير مفعّل حالياً. يمكن إرفاق الصورة والاحتفاظ بها دون تحليل." }, 503);
     if (imageAttachments.length > 2) return reply({ error: "يمكن تحليل صورتين كحد أقصى في الرسالة الواحدة." }, 400);
     if (imageAttachments.some((file) => file.byte_size > 2 * 1024 * 1024)) return reply({ error: "حجم الصورة أكبر من حد التحليل البالغ 2 ميغابايت للصورة." }, 413);
     if (!env.AI || typeof env.AI.run !== "function") return reply({ error: "محرك الذكاء الاصطناعي غير متاح حالياً." }, 503);
