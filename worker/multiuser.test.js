@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map();
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), userFiles = new Map();
   return {
-    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage,
+    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, userFiles,
     async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
@@ -44,12 +44,17 @@ function database() {
             const c = conversations.get(values[0]);
             return c && c.user_id === values[1] ? c : null;
           }
+          if (sql.includes("FROM user_files WHERE id")) {
+            const file = userFiles.get(values[0]);
+            return file && file.user_id === values[1] ? file : null;
+          }
           return null;
         },
         async all() {
           if (sql.includes("FROM subscription_events")) return { results: subscriptionEvents };
           if (sql.includes("FROM user_account_events")) return { results: accountEvents };
           if (sql.includes("FROM conversations WHERE user_id")) return { results: [...conversations.values()].filter((c) => c.user_id === values[0]) };
+          if (sql.includes("FROM user_files WHERE user_id")) return { results: [...userFiles.values()].filter((f) => f.user_id === values[0]) };
           if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]) };
           return { results: [] };
         },
@@ -79,6 +84,13 @@ function database() {
             const [plan_id,starts_at,expires_at,granted_by,user_id] = values;
             const row = subscriptions.get(user_id); if (row) Object.assign(row,{plan_id,status:"active",starts_at,expires_at,granted_by});
 
+          } else if (sql.startsWith("INSERT INTO user_files")) {
+            const [id,user_id,object_key,file_name,media_type,byte_size] = values;
+            userFiles.set(id,{id,user_id,object_key,file_name,media_type,byte_size,created_at:"now"});
+          } else if (sql.startsWith("DELETE FROM user_files")) {
+            const [id,user_id] = values;
+            const file = userFiles.get(id);
+            if (file && file.user_id === user_id) userFiles.delete(id);
           } else if (sql.startsWith("INSERT INTO conversations")) {
             const [id,user_id,title] = values;
             conversations.set(id,{ id,user_id,title,model:null,archived:0,created_at:"now",updated_at:"now" });
@@ -109,7 +121,21 @@ function request(path, method = "GET", body, token) {
   if (token) headers.authorization = "Bearer " + token;
   return new Request("https://api.example.test" + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
-const env = () => ({ DB: database(), SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests", OWNER_PASSWORD: "owner-secret-password-for-tests", AI: { async run() { return { response: "أهلاً بك" }; } } });
+const env = () => {
+  const objects = new Map();
+  return {
+    DB: database(),
+    FILES: {
+      async put(key, value, options) { objects.set(key,{value,options}); },
+      async get(key) { const stored=objects.get(key); return stored ? {body:new Blob([stored.value]).stream()} : null; },
+      async delete(key) { objects.delete(key); }
+    },
+    fileObjects: objects,
+    SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests",
+    OWNER_PASSWORD: "owner-secret-password-for-tests",
+    AI: { async run() { return { response: "أهلاً بك" }; } }
+  };
+};
 
 test("public registration creates a separate user account and session", async () => {
   const e = env();
