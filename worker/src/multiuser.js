@@ -468,9 +468,16 @@ export async function handleMultiUser(request, env, url) {
     const body = await readJson(request);
     const conversationId = typeof body?.conversationId === "string" ? body.conversationId : "";
     const prompt = typeof body?.message === "string" ? body.message.trim() : "";
-    if (!conversationId || !prompt || prompt.length > 12000) return reply({ error: "المحادثة أو الرسالة غير صالحة." }, 400);
+    const requestedFileIds = Array.isArray(body?.fileIds) ? [...new Set(body.fileIds)] : [];
+    if (!conversationId || !prompt || prompt.length > 12000 || requestedFileIds.length > 5 || requestedFileIds.some((id) => typeof id !== "string" || id.length !== 36)) return reply({ error: "المحادثة أو الرسالة أو المرفقات غير صالحة. الحد الأقصى 5 ملفات." }, 400);
     const conversation = await env.DB.prepare("SELECT id FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).first();
     if (!conversation) return reply({ error: "المحادثة غير موجودة." }, 404);
+    const attachments = [];
+    for (const fileId of requestedFileIds) {
+      const file = await env.DB.prepare("SELECT id,object_key,file_name,media_type,byte_size FROM user_files WHERE id=? AND user_id=?").bind(fileId,user.id).first();
+      if (!file) return reply({ error: "أحد الملفات المرفقة غير موجود في حسابك." }, 404);
+      attachments.push({ id:file.id, file_name:file.file_name, media_type:file.media_type, byte_size:file.byte_size });
+    }
     if (!env.AI || typeof env.AI.run !== "function") return reply({ error: "محرك الذكاء الاصطناعي غير متاح حالياً." }, 503);
     const planRow = await env.DB.prepare(
       "SELECT plan_id,status,expires_at FROM user_subscriptions WHERE user_id = ?"
@@ -486,9 +493,30 @@ export async function handleMultiUser(request, env, url) {
     if (!reservation) {
       return reply({ error: "وصلت إلى حد الرسائل الشهري لهذه الخطة.", code: "MONTHLY_LIMIT_REACHED", monthlyLimit, period: monthKey }, 429);
     }
-    await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content) VALUES (?,?,?,'user',?)").bind(crypto.randomUUID(),conversationId,user.id,prompt).run();
-    const history = await env.DB.prepare("SELECT role,content FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
-    const messages = (history.results || []).reverse().map((item) => ({ role: item.role, content: item.content }));
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(crypto.randomUUID(),conversationId,user.id,prompt,JSON.stringify(attachments)).run();
+    const history = await env.DB.prepare("SELECT role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
+    const messages = [];
+    let attachmentContextBytes = 0;
+    for (const item of (history.results || []).reverse()) {
+      let content = item.content;
+      if (item.role === "user" && item.attachments_json && env.FILES?.get) {
+        let refs = [];
+        try { refs = JSON.parse(item.attachments_json); } catch {}
+        for (const ref of refs.slice(0,5)) {
+          if (!["text/plain","text/csv","application/json"].includes(ref.media_type)) continue;
+          const ownedFile = await env.DB.prepare("SELECT object_key FROM user_files WHERE id=? AND user_id=?").bind(ref.id,user.id).first();
+          if (!ownedFile) continue;
+          const object = await env.FILES.get(ownedFile.object_key);
+          if (!object) continue;
+          const remaining = Math.max(0, 30000 - attachmentContextBytes);
+          if (!remaining) break;
+          const extracted = (await object.text()).slice(0,remaining);
+          attachmentContextBytes += extracted.length;
+          content += "\\n\\n[محتوى الملف المرفق: " + ref.file_name + "]\\n" + extracted;
+        }
+      }
+      messages.push({ role:item.role, content });
+    }
     try {
       const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
         messages: [{ role: "system", content: "أنت دهب AI، مساعد ذكي مفيد ومحترم. أجب باللغة التي يستخدمها الشخص، وكن دقيقاً وعملياً. لا تدّع تنفيذ أفعال لم تنفذها." }, ...messages],
