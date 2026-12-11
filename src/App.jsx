@@ -38,6 +38,8 @@ export default function App() {
   const [prompt, setPrompt] = useState("");
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState([]);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -125,15 +127,45 @@ export default function App() {
     try {
       const data = await api("/api/v2/conversations/" + id + "/messages");
       setConversationId(id);
-      setMessages((data.messages || []).map((item) => ({ role: item.role, content: item.content })));
+      setMessages((data.messages || []).map((item) => ({ role: item.role, content: item.content, attachments: (() => { try { return JSON.parse(item.attachments_json || "[]"); } catch { return []; } })() })));
       setActive("chat");
+    } catch (error) { setChatError(error.message); }
+  }
+
+  async function uploadChatAttachment(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) { setChatError("حجم الملف يجب ألا يتجاوز 5 ميغابايت."); return; }
+    if (pendingAttachments.length >= 5) { setChatError("يمكن إرفاق 5 ملفات كحد أقصى في الرسالة."); return; }
+    setUploadingAttachment(true);
+    setChatError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const response = await fetch(API + "/api/v2/files", { method:"POST", headers:{ Authorization:"Bearer " + token }, body:form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "تعذر رفع الملف");
+      setPendingAttachments((items) => [...items, data.file]);
+    } catch (error) { setChatError(error.message || "تعذر رفع المرفق"); }
+    finally { setUploadingAttachment(false); }
+  }
+
+  async function downloadChatAttachment(file) {
+    try {
+      const response = await fetch(API + "/api/v2/files/" + encodeURIComponent(file.id) + "/content", { headers:{ Authorization:"Bearer " + token } });
+      if (!response.ok) throw new Error("تعذر تنزيل المرفق");
+      const url = URL.createObjectURL(await response.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = file.file_name || "dahab-file";
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
     } catch (error) { setChatError(error.message); }
   }
 
   async function sendMessage(event) {
     event.preventDefault();
     const message = prompt.trim();
-    if (!message || sending) return;
+    if ((!message && pendingAttachments.length === 0) || sending || uploadingAttachment) return;
     setSending(true);
     setChatError("");
     let activeConversation = conversationId;
@@ -143,11 +175,13 @@ export default function App() {
         activeConversation = created.id;
         setConversationId(activeConversation);
       }
-      setMessages((items) => [...items, { role: "user", content: message }]);
+      const attached = pendingAttachments;
+      setMessages((items) => [...items, { role: "user", content: message || "يرجى مراجعة الملفات المرفقة.", attachments: attached }]);
       setPrompt("");
+      setPendingAttachments([]);
       const data = await api("/api/v2/chat", {
         method: "POST",
-        body: JSON.stringify({ conversationId: activeConversation, message })
+        body: JSON.stringify({ conversationId: activeConversation, message: message || "يرجى مراجعة الملفات المرفقة.", fileIds: attached.map((file) => file.id) })
       });
       setMessages((items) => [...items, { role: "assistant", content: data.reply }]);
       await refreshConversations();
@@ -266,11 +300,12 @@ export default function App() {
           </div>
           {active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
-            {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p></article>)}</div>}
+            {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p>{item.attachments?.length > 0 && <div className="message-attachments">{item.attachments.map((file) => <button type="button" key={file.id} className="attachment-chip" onClick={() => downloadChatAttachment(file)}>▤ {file.file_name} · تنزيل</button>)}</div>}</article>)}</div>}
             {chatError && <div className="chat-error" role="alert">{chatError}</div>}
             <form className="prompt-box" onSubmit={sendMessage}>
               <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} maxLength={12000} placeholder="اكتب رسالتك إلى دهب AI..." aria-label="رسالتك" />
-              <div className="prompt-actions"><span>{sending ? "دهب AI يجهّز الرد..." : "محادثاتك محفوظة في حسابك"}</span><button type="submit" disabled={!prompt.trim() || sending}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
+              {pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((file) => <span className="attachment-chip" key={file.id}>{file.file_name}<button type="button" aria-label="إزالة المرفق" onClick={() => setPendingAttachments((items) => items.filter((item) => item.id !== file.id))}>×</button></span>)}</div>}
+              <div className="prompt-actions"><label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label><span>{uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف"}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
             </form>
             <div className="quick-title">ابدأ باستخدام أدواتك</div>
             <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div>
