@@ -438,6 +438,9 @@ export async function handleMultiUser(request, env, url) {
   // a second owner even if two requests arrive at nearly the same time.
   if (path === "/api/v2/auth/claim-owner" && request.method === "POST") {
     if (user.is_guest) return reply({ error: "يجب إنشاء حساب دائم قبل تفعيل صلاحيات المالك." }, 403);
+    if ((user.email || "").toLowerCase() !== "zazosa@gmail.com") {
+      return reply({ error: "تفعيل المالك متاح فقط للحساب المعتمد." }, 403);
+    }
     if (user.role === "owner") {
       await env.DB.prepare("UPDATE users SET display_name='raaddeeb',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
         .bind(user.id).run();
