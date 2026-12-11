@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import VideoAccess from "./VideoAccess.jsx";
+import VideoPaymentsAdmin from "./VideoPaymentsAdmin.jsx";
 import BrowserWorkspace from "./BrowserWorkspace.jsx";
 
 const API = "https://dahab-ai-api.zozosa03.workers.dev";
@@ -161,7 +162,8 @@ export default function App() {
     setConversationId(""); setPassword(""); setActive("chat");
   }
 
-  const current = tools.find((item) => item.id === active) || tools[0];
+  const visibleTools = user?.role === "owner" ? [...tools, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : tools;
+  const current = visibleTools.find((item) => item.id === active) || tools[0];
 
   if (checking) return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ تجهيز مساحة العمل...</p></div></div>;
 
@@ -193,7 +195,7 @@ export default function App() {
         <div className="brand"><span className="brand-mark">ذ</span><div><strong>دهب AI</strong><small>ذكاء اصطناعي للجميع</small></div></div>
         <button className="new-work" onClick={newConversation}>＋ <span>محادثة جديدة</span></button>
         <div className="side-label">الأدوات</div>
-        <nav>{tools.map((item) => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span></button>)}</nav>
+        <nav>{visibleTools.map((item) => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span></button>)}</nav>
         <div className="side-label history-label">محادثاتك</div>
         <div className="conversation-list">
           {conversations.map((item) => <div className={conversationId === item.id ? "conversation-row selected" : "conversation-row"} key={item.id}>
@@ -214,7 +216,7 @@ export default function App() {
             <h1>{active === "chat" ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
             <p>{active === "chat" ? "اسأل، أنشئ، تعلّم، وابدأ مشاريعك من مكان واحد." : current.desc}</p>
           </div>
-          {active === "chat" ? <div className="assistant-panel">
+          {active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p></article>)}</div>}
             {chatError && <div className="chat-error" role="alert">{chatError}</div>}
