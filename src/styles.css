@@ -306,3 +306,39 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .prompt-video-canvas{position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;opacity:0;pointer-events:none}
 .prompt-video-studio small{display:block;margin-top:13px}
 @media(max-width:600px){.prompt-video-studio{padding:13px}.prompt-video-actions{display:grid}.prompt-video-actions button{width:100%}}
+
+/* Header controls, account/settings popovers and mobile conversation drawer */
+.topbar{position:relative;z-index:12;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.topbar-leading,.topbar-actions{display:flex;align-items:center;gap:9px;min-width:0}
+.topbar-leading{flex:1}
+.topbar-actions{position:relative}
+.header-action{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:38px;padding:0 10px;border:1px solid #554629;border-radius:10px;background:#17150f;color:#f0d99e;font:inherit;font-size:16px;cursor:pointer}
+.header-action:hover{background:#292214}
+.back-to-chat{font-size:11px;white-space:nowrap}
+.header-popover{position:absolute;top:calc(100% + 8px);left:12px;z-index:40;width:min(330px,calc(100vw - 28px));padding:15px;border:1px solid #5b4929;border-radius:14px;background:#12120f;color:#f4f0e7;box-shadow:0 16px 42px #000b;display:grid;gap:11px}
+.account-popover{left:54px}
+.popover-heading{display:flex;justify-content:space-between;align-items:center;color:#e8c879}
+.popover-heading button{padding:3px 8px;background:transparent;color:#f4f0e7;font-size:18px}
+.header-popover small{display:block;color:#a79c83;font-size:11px;overflow-wrap:anywhere}
+.header-popover .logout-button{width:100%;margin-top:5px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:10px 0}
+.setting-row b{display:block;font-size:12px}
+.setting-row input{width:19px;height:19px;accent-color:#d6ad55}
+.settings-note{margin:0;color:#a79c83;font-size:10px;line-height:1.8}
+.prompt-actions .voice-button{border:1px solid #8a7040;background:#211b10;color:#f0d99e}
+.prompt-actions .voice-button.listening{background:#512c25;border-color:#a65a4e;color:#ffd2c9}
+@media(max-width:760px){
+ .topbar{padding:0 10px;gap:6px}
+ .topbar-leading,.topbar-actions{gap:5px}
+ .topbar-actions .owner-pill{display:none}
+ .header-action{min-width:34px;height:34px;padding:0 7px;font-size:14px}
+ .back-to-chat{font-size:10px}
+ .sidebar.history-open{position:fixed;inset:0 auto 0 0;z-index:60;width:min(290px,84vw);padding:18px 14px;box-shadow:14px 0 40px #000b;overflow-y:auto}
+ .sidebar.history-open .brand>div,.sidebar.history-open .new-work span,.sidebar.history-open .side-label,.sidebar.history-open .nav-item>span:not(.nav-icon),.sidebar.history-open .private-note>div{display:block}
+ .sidebar.history-open .brand{justify-content:flex-start}
+ .sidebar.history-open .new-work{font-size:13px}
+ .sidebar.history-open .nav-item{justify-content:flex-start;padding:12px}
+ .sidebar.history-open .private-note{justify-content:flex-start}
+ .sidebar.history-open .conversation-list{display:block;max-height:35vh;overflow:auto}
+ .header-popover{left:5px}
+}
