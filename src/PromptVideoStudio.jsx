@@ -36,12 +36,33 @@ export default function PromptVideoStudio({ token }) {
   const [error, setError] = useState("");
   const [creditsRemaining, setCreditsRemaining] = useState(null);
   const [creditsLoading, setCreditsLoading] = useState(true);
+  const [creditsRemaining, setCreditsRemaining] = useState(null);
+  const [creditsLoading, setCreditsLoading] = useState(true);
 
   useEffect(() => () => {
     cancelAnimationFrame(frameRef.current);
     imageUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function loadCredits() {
+      setCreditsLoading(true);
+      try {
+        const response = await fetch(API + "/api/v2/subscription", { headers: { Authorization: "Bearer " + token } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "تعذر تحميل رصيد الإنشاء.");
+        if (active) setCreditsRemaining(Number(data.usage?.creationCreditsRemaining ?? 0));
+      } catch {
+        if (active) setCreditsRemaining(null);
+      } finally {
+        if (active) setCreditsLoading(false);
+      }
+    }
+    if (token) loadCredits();
+    return () => { active = false; };
+  }, [token]);
 
   useEffect(() => {
     let active = true;
@@ -171,6 +192,7 @@ export default function PromptVideoStudio({ token }) {
       <button type="button" onClick={createFromText} disabled={busy || !prompt.trim() || creditsLoading || creditsRemaining === null || creditsRemaining < 6}>{busy ? "جارٍ إنشاء المشاهد والفيديو…" : creditsLoading ? "جارٍ التحقق من الرصيد…" : "✦ إنشاء فيديو دقيقة من الوصف"}</button>
       <span>6 مشاهد • 60 ثانية • 6 وحدات إنشاء</span>
     </div>
+    <p className="prompt-video-status" role="status">{creditsLoading ? "جارٍ التحقق من رصيد الإنشاء…" : creditsRemaining === null ? "تعذر تحميل رصيد الإنشاء." : "رصيدك المتبقي: " + creditsRemaining + " وحدة إنشاء (الصورة 1، فيديو الدقيقة 6)."}</p>
     <p className="prompt-video-status" role="status">{creditsLoading ? "جارٍ التحقق من رصيد الإنشاء…" : creditsRemaining === null ? "تعذر تحميل رصيد الإنشاء." : "رصيدك المتبقي: " + creditsRemaining + " وحدة إنشاء (الصورة 1، فيديو الدقيقة 6)."}</p>
     {status && <p className="prompt-video-status" role="status">{status}</p>}
     {error && <p className="prompt-video-error" role="alert">{error}</p>}
