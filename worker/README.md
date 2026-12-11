@@ -10,7 +10,7 @@ The API powers the public multi-user Dahab AI platform. It is separate from Daha
 - Text chat through the configured Cloudflare Workers AI binding.
 - Browser workspace execution is local to the user's browser; it is not server-side cloud execution or website hosting.
 - Private file API and chat attachments are implemented, but uploads remain unavailable until the private R2 bucket is bound and migration 0007 is applied.
-- PDF and image attachments are stored and downloadable but are not OCR'd or understood by the current text-only chat model.
+- Image attachments (JPG, PNG, WEBP) can be analyzed by the configured vision-capable Gemma 4 model, within the image limits documented below. PDF attachments remain downloadable but are not parsed or OCR'd.
 - Real image generation, video generation, live voice, cloud code execution/hosting, and external bot channels are not available yet.
 - Online payments are disabled. Plan prices are display-only; an owner can manually assign a plan after verifying payment offline.
 
@@ -86,7 +86,7 @@ bucket_name = "dahab-ai-private-files"
 3. Apply migration `0007_private_user_files.sql` to the dedicated Dahab AI D1 database.
 4. Deploy the Worker, then verify upload, download, delete, and cross-user denial using two separate accounts.
 
-The API limits uploads to 5 MiB and accepts JPG, PNG, WEBP, PDF, TXT, CSV, and JSON. Chat accepts up to five file IDs. TXT, CSV, and JSON contents are added to model context with a 30,000-character aggregate cap per request. PDF and image files are retained as downloadable attachments only; the current model does not perform OCR or image understanding.
+The API limits uploads to 5 MiB and accepts JPG, PNG, WEBP, PDF, TXT, CSV, and JSON. Chat accepts up to five file IDs. TXT, CSV, and JSON contents are added to model context with a 30,000-character aggregate cap per request. Up to two current-message images (JPG, PNG, WEBP), each no larger than 2 MiB, are sent as image inputs to the configured vision-capable Gemma 4 model. Older image attachments remain visible/downloadable but are not repeatedly resent in later turns. PDF files remain downloadable attachments only; PDF text extraction and OCR are not implemented.
 
 If the R2 binding is absent, uploads return `503 PRIVATE_STORAGE_UNAVAILABLE`; no fake upload success is returned. Check current Cloudflare R2 pricing and free-tier allowance before enabling storage. No paid resource should be enabled without explicit approval.
 
