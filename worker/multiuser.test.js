@@ -38,7 +38,7 @@ function database() {
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
           if (sql.includes("FROM user_subscriptions WHERE user_id")) return subscriptions.get(values[0]) || null;
-          if (sql.includes("SELECT summary FROM user_memory")) return userMemory.has(values[0]) ? { summary:userMemory.get(values[0]) } : null;
+          if (sql.includes("FROM user_memory WHERE user_id")) return userMemory.has(values[0]) ? { summary:userMemory.get(values[0]), updated_at:"now" } : null;
           if (sql.includes("FROM users WHERE id = ? AND status")) return users.get(values[0]) || null;
           if (sql.includes("FROM users WHERE role='owner'")) return [...users.values()].find((u) => u.role === "owner") || null;
           if (sql.includes("FROM conversations WHERE id")) {
