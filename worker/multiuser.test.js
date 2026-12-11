@@ -239,7 +239,7 @@ test("owner can view subscription history and cancel with an audited reason", as
   const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const customer = await userReg.json();
   await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:customer.user.id,planId:"start",durationDays:30,note:"تحقق دفع تجريبي"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
-  const history = await handleMultiUser(request("/api/v2/admin/subscriptions?userId="+customer.user.id,"GET",undefined,ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
+  const history = await handleMultiUser(request("/api/v2/admin/subscriptions?userId="+customer.user.id,"GET",undefined,ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions?userId="+customer.user.id));
   assert.equal(history.status,200);
   assert.equal((await history.json()).history.length,1);
   const cancelled = await handleMultiUser(request("/api/v2/admin/subscriptions/"+customer.user.id+"/cancel","POST",{note:"طلب المستخدم إيقاف الاشتراك"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions/"+customer.user.id+"/cancel"));
