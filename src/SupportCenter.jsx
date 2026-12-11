@@ -89,3 +89,21 @@ export function OwnerCommunications({ token, mode = "complaints" }) {
     {error&&mode==="complaints"&&<div className="chat-error" role="alert">{error}</div>}{notice&&mode==="complaints"&&<div className="guest-notice">{notice}</div>}
   </div>;
 }
+
+export function NotificationsInbox({ token }) {
+  const [open,setOpen]=useState(false);
+  const [items,setItems]=useState([]);
+  const [error,setError]=useState("");
+  async function load() { try { const data=await request("/api/v2/notifications",token);setItems(data.notifications||[]);setError(""); } catch(e){setError(e.message);} }
+  useEffect(()=>{load();},[token]);
+  const unread=items.filter(x=>!x.is_read).length;
+  async function markRead(){try{await request("/api/v2/notifications/read-all",token,{method:"POST"});setItems(old=>old.map(x=>({...x,is_read:1})));}catch(e){setError(e.message);}}
+  return <div style={{position:"relative",display:"inline-flex"}}>
+    <button type="button" className="back-button" onClick={()=>{setOpen(v=>!v);if(!open)load();}} aria-label="الإشعارات">♧ {unread>0?unread:""}</button>
+    {open&&<div role="dialog" aria-label="الإشعارات" style={{position:"absolute",zIndex:20,top:"calc(100% + 8px)",left:0,width:"min(340px,85vw)",maxHeight:420,overflowY:"auto",padding:14,background:"var(--panel, #fff)",border:"1px solid var(--line, #ddd)",borderRadius:14,boxShadow:"0 12px 32px #0002",color:"var(--text, #222)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center"}}><b>رسائل الإدارة</b><button type="button" onClick={markRead} disabled={!unread}>تحديد كمقروءة</button></div>
+      {error&&<p role="alert">{error}</p>}
+      {items.length===0?<p>لا توجد رسائل حالياً.</p>:items.map(item=><article key={item.id} style={{padding:"10px 0",borderBottom:"1px solid var(--line, #ddd)"}}><b>{item.title}</b><p style={{whiteSpace:"pre-wrap",margin:"6px 0"}}>{item.body}</p><small>{item.created_at}</small></article>)}
+    </div>}
+  </div>;
+}
