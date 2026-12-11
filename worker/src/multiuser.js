@@ -491,7 +491,7 @@ export async function handleMultiUser(request, env, url) {
     const conversationId = typeof body?.conversationId === "string" ? body.conversationId : "";
     const prompt = typeof body?.message === "string" ? body.message.trim() : "";
     const requestedFileIds = Array.isArray(body?.fileIds) ? [...new Set(body.fileIds)] : [];
-    if (!conversationId || !prompt || prompt.length > 12000 || requestedFileIds.length > 5 || requestedFileIds.some((id) => typeof id !== "string" || id.length !== 36)) return reply({ error: "المحادثة أو الرسالة أو المرفقات غير صالحة. الحد الأقصى 5 ملفات." }, 400);
+    if (!conversationId || (!prompt && requestedFileIds.length === 0) || prompt.length > 12000 || requestedFileIds.length > 5 || requestedFileIds.some((id) => typeof id !== "string" || id.length !== 36)) return reply({ error: "أرسل نصاً أو أرفق ملفاً واحداً على الأقل. الحد الأقصى 5 ملفات." }, 400);
     const conversation = await env.DB.prepare("SELECT id FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).first();
     if (!conversation) return reply({ error: "المحادثة غير موجودة." }, 404);
     const attachments = [];
@@ -515,7 +515,7 @@ export async function handleMultiUser(request, env, url) {
     if (!reservation) {
       return reply({ error: "وصلت إلى حد الرسائل الشهري لهذه الخطة.", code: "MONTHLY_LIMIT_REACHED", monthlyLimit, period: monthKey }, 429);
     }
-    await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(crypto.randomUUID(),conversationId,user.id,prompt,JSON.stringify(attachments)).run();
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(crypto.randomUUID(),conversationId,user.id,prompt || "يرجى مراجعة الملفات المرفقة.",JSON.stringify(attachments)).run();
     const history = await env.DB.prepare("SELECT role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
     const messages = [];
     let attachmentContextBytes = 0;
@@ -534,7 +534,7 @@ export async function handleMultiUser(request, env, url) {
           if (!remaining) break;
           const extracted = await readObjectTextLimit(object,remaining);
           attachmentContextBytes += extracted.length;
-          content += "\\n\\n[محتوى الملف المرفق: " + ref.file_name + "]\\n" + extracted;
+          content += "\n\n[محتوى الملف المرفق: " + ref.file_name + "]\n" + extracted;
         }
       }
       messages.push({ role:item.role, content });
