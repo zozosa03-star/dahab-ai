@@ -704,3 +704,52 @@ test("chat requests have a bounded completion length and user attribution", asyn
   assert.equal(e.AI.aiCalls[0].max_completion_tokens,1024);
   assert.equal(e.AI.aiCalls[0].user,[...e.DB.users.keys()][0]);
 });
+
+
+test("guest can start an isolated temporary chat session without registration", async () => {
+  const e = env();
+  const guestResponse = await handleMultiUser(
+    request("/api/v2/auth/guest","POST"),
+    e,
+    new URL("https://api.example.test/api/v2/auth/guest")
+  );
+  assert.equal(guestResponse.status,201);
+  const guest = await guestResponse.json();
+  assert.ok(guest.token);
+  assert.equal(guest.user.isGuest,true);
+  assert.equal(guest.user.email,null);
+  assert.equal(guest.user.role,"user");
+  assert.equal(e.DB.users.size,1);
+
+  const meResponse = await handleMultiUser(
+    request("/api/v2/auth/me","GET",undefined,guest.token),
+    e,
+    new URL("https://api.example.test/api/v2/auth/me")
+  );
+  assert.equal(meResponse.status,200);
+  assert.equal((await meResponse.json()).user.isGuest,true);
+
+  const conversationResponse = await handleMultiUser(
+    request("/api/v2/conversations","POST",{title:"زيارة تجريبية"},guest.token),
+    e,
+    new URL("https://api.example.test/api/v2/conversations")
+  );
+  assert.equal(conversationResponse.status,201);
+  const conversationId = (await conversationResponse.json()).id;
+
+  const chatResponse = await handleMultiUser(
+    request("/api/v2/chat","POST",{conversationId,message:"مرحبا"},guest.token),
+    e,
+    new URL("https://api.example.test/api/v2/chat")
+  );
+  assert.equal(chatResponse.status,200);
+  assert.equal((await chatResponse.json()).reply,"أهلاً بك");
+
+  const ownerClaim = await handleMultiUser(
+    request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},guest.token),
+    e,
+    new URL("https://api.example.test/api/v2/auth/claim-owner")
+  );
+  assert.equal(ownerClaim.status,403);
+  assert.equal([...e.DB.users.values()][0].role,"user");
+});
