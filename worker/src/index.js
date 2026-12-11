@@ -83,16 +83,19 @@ function corsHeaders(request, env) {
   const origin = request.headers.get("origin");
   if (!origin || !env.APP_ORIGIN) return {};
 
-  // APP_ORIGIN is an origin, not a URL path. Normalize harmless formatting
-  // differences (such as a trailing slash) while still requiring an exact
-  // scheme + host + port match with the browser's Origin header.
-  let configuredOrigin;
-  try {
-    configuredOrigin = new URL(env.APP_ORIGIN).origin;
-  } catch {
-    return {};
-  }
-  if (origin !== configuredOrigin) return {};
+  // APP_ORIGIN accepts a comma-separated allowlist of exact HTTPS origins.
+  // This lets the stable branch preview and the production frontend use the
+  // same API without opening CORS to arbitrary websites.
+  const allowedOrigins = env.APP_ORIGIN.split(",").map((value) => {
+    try {
+      const parsed = new URL(value.trim());
+      return parsed.protocol === "https:" ? parsed.origin : "";
+    } catch {
+      return "";
+    }
+  }).filter(Boolean);
+
+  if (!allowedOrigins.includes(origin)) return {};
 
   return {
     "access-control-allow-origin": origin,
