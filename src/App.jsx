@@ -7,7 +7,7 @@ import SubscriptionAdmin from "./SubscriptionAdmin.jsx";
 import PlansPage from "./PlansPage.jsx";
 import FilesPage from "./FilesPage.jsx";
 import MemoryPage from "./MemoryPage.jsx";
-import { ComplaintsPage, OwnerCommunications } from "./SupportCenter.jsx";
+import { ComplaintsPage, OwnerCommunications, NotificationsInbox } from "./SupportCenter.jsx";
 
 const API = "https://dahab-ai-new.zozosa03.workers.dev";
 const tools = [
@@ -324,7 +324,7 @@ export default function App() {
         </div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb">دهب AI <span>/</span> {current.title}</div><div className="owner-pill"><span className="online-dot" /> {user?.isGuest ? "وضع الزائر · محادثة مؤقتة" : "حساب مستقل"}</div></header>
+        <header className="topbar"><div className="breadcrumb">دهب AI <span>/</span> {current.title}</div><div style={{display:"flex",alignItems:"center",gap:10}}><NotificationsInbox token={token} /><div className="owner-pill"><span className="online-dot" /> {user?.isGuest ? "وضع الزائر · محادثة مؤقتة" : "حساب مستقل"}</div></div></header>
         <section className="workspace">
           <div className="welcome">
             <div className="eyebrow"><span /> مساحة الذكاء الاصطناعي</div>
