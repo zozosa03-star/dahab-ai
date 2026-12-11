@@ -1,14 +1,35 @@
 import React, { useEffect, useRef, useState } from "react";
 
 const API = "https://dahab-ai-new.zozosa03.workers.dev";
+const SHOTS = [
+  "wide establishing shot, introduce the location and atmosphere",
+  "medium shot, show the main subject clearly",
+  "dynamic action shot, the main subject begins the action",
+  "close cinematic shot, emphasize emotion and important details",
+  "wide tracking shot, show the action continuing through the environment",
+  "final dramatic shot, beautiful cinematic ending composition"
+];
+
+function imageFromBase64(value, mimeType) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type: mimeType || "image/jpeg" }));
+    const image = new Image();
+    image.onload = () => resolve({ image, url });
+    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("تعذر تحميل أحد المشاهد.")); };
+    image.src = url;
+  });
+}
 
 export default function PromptVideoStudio({ token }) {
   const canvasRef = useRef(null);
   const frameRef = useRef(0);
-  const imageUrlRef = useRef("");
+  const imageUrlsRef = useRef([]);
   const videoUrlRef = useRef("");
   const [prompt, setPrompt] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
+  const [imageUrls, setImageUrls] = useState([]);
   const [videoUrl, setVideoUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -16,63 +37,79 @@ export default function PromptVideoStudio({ token }) {
 
   useEffect(() => () => {
     cancelAnimationFrame(frameRef.current);
-    if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
+    imageUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
   }, []);
 
   async function createFromText() {
     if (!prompt.trim() || busy) return;
-    setBusy(true); setError(""); setStatus("يرسم دهب المشهد من وصفك…");
-    if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
+    setBusy(true); setError(""); setVideoUrl(""); setImageUrls([]);
+    imageUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+    imageUrlsRef.current = [];
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
-    imageUrlRef.current = ""; videoUrlRef.current = "";
-    setVideoUrl(""); setImageUrl("");
+    videoUrlRef.current = "";
+    const scenes = [];
+    let stream;
+    let recorder;
     try {
-      const response = await fetch(API + "/api/v2/video/generate-image", {
-        method: "POST",
-        headers: { "content-type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify({ prompt: prompt.trim() })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "تعذر توليد المشهد.");
-      const binary = atob(data.image);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const blob = new Blob([bytes], { type: data.mimeType || "image/jpeg" });
-      const url = URL.createObjectURL(blob);
-      imageUrlRef.current = url;
-      setImageUrl(url);
-      setStatus("تم إنشاء المشهد. جهّز الفيديو المتحرك…");
-      const image = new Image();
-      image.src = url;
-      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; });
+      for (let i = 0; i < SHOTS.length; i++) {
+        setStatus("يرسم دهب المشهد " + (i + 1) + " من 6…");
+        const response = await fetch(API + "/api/v2/video/generate-image", {
+          method: "POST",
+          headers: { "content-type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ prompt: prompt.trim() + ". Same story, same main characters and consistent visual style. Scene " + (i + 1) + ": " + SHOTS[i] + ". Cinematic film still, widescreen, coherent lighting, no text, no watermark." })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "تعذر توليد المشهد " + (i + 1) + ".");
+        const loaded = await imageFromBase64(data.image, data.mimeType);
+        scenes.push(loaded.image);
+        imageUrlsRef.current.push(loaded.url);
+        setImageUrls([...imageUrlsRef.current]);
+      }
+
       const canvas = canvasRef.current;
       const ctx = canvas.getContext("2d");
       canvas.width = 1280; canvas.height = 720;
       if (!canvas.captureStream || !window.MediaRecorder) throw new Error("متصفحك لا يدعم تصدير الفيديو. استخدم Chrome محدّثاً.");
-      const stream = canvas.captureStream(30);
+      stream = canvas.captureStream(30);
       const mimeType = ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"].find(t => MediaRecorder.isTypeSupported(t));
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const chunks = [];
       recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
       const finished = new Promise((resolve, reject) => {
         recorder.onerror = () => reject(new Error("تعذر تسجيل الفيديو."));
         recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || "video/webm" }));
       });
-      recorder.start(250);
-      setStatus("دهب يحوّل المشهد إلى فيديو بحركة سينمائية…");
+      setStatus("اكتملت المشاهد الستة. يجمع دهب الفيديو لمدة دقيقة…");
+      recorder.start(500);
+      const duration = 60000;
+      const fadeSeconds = 0.9;
       const started = performance.now();
       await new Promise(resolve => {
         const draw = now => {
-          const progress = Math.min(1, (now - started) / 8000);
-          const zoom = 1 + progress * 0.12;
-          const iw = image.width, ih = image.height;
-          const scale = Math.max(canvas.width / iw, canvas.height / ih) * zoom;
-          const w = iw * scale, h = ih * scale;
-          const drift = progress * 28;
+          const elapsed = Math.min(duration, now - started);
+          const seconds = elapsed / 1000;
+          const scenePosition = seconds / 10;
+          const sceneIndex = Math.min(5, Math.floor(scenePosition));
+          const localProgress = (seconds - sceneIndex * 10) / 10;
+          const nextIndex = Math.min(5, sceneIndex + 1);
+          const zoom = 1.02 + localProgress * 0.10;
+          const image = scenes[sceneIndex];
+          const scale = Math.max(canvas.width / image.width, canvas.height / image.height) * zoom;
+          const w = image.width * scale, h = image.height * scale;
+          const drift = localProgress * 24;
           ctx.fillStyle = "#080b0a"; ctx.fillRect(0,0,canvas.width,canvas.height);
           ctx.drawImage(image, (canvas.width-w)/2-drift, (canvas.height-h)/2, w, h);
-          if (progress < 1) frameRef.current = requestAnimationFrame(draw);
+          const fadeProgress = (seconds - (sceneIndex + 1) * 10 + fadeSeconds) / fadeSeconds;
+          if (sceneIndex < 5 && fadeProgress > 0) {
+            const next = scenes[nextIndex];
+            const nextScale = Math.max(canvas.width / next.width, canvas.height / next.height) * 1.02;
+            const nw = next.width * nextScale, nh = next.height * nextScale;
+            ctx.globalAlpha = Math.min(1, fadeProgress);
+            ctx.drawImage(next, (canvas.width-nw)/2, (canvas.height-nh)/2, nw, nh);
+            ctx.globalAlpha = 1;
+          }
+          if (elapsed < duration) frameRef.current = requestAnimationFrame(draw);
           else resolve();
         };
         frameRef.current = requestAnimationFrame(draw);
@@ -80,12 +117,15 @@ export default function PromptVideoStudio({ token }) {
       recorder.stop();
       const output = await finished;
       stream.getTracks().forEach(track => track.stop());
+      stream = null;
       if (!output.size) throw new Error("ملف الفيديو الناتج فارغ. جرّب مرة أخرى.");
       const resultUrl = URL.createObjectURL(output);
       videoUrlRef.current = resultUrl;
       setVideoUrl(resultUrl);
-      setStatus("اكتمل الفيديو! يمكنك معاينته وحفظه على جهازك.");
+      setStatus("اكتمل فيديو الدقيقة! يمكنك معاينته وحفظه على جهازك.");
     } catch (e) {
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      stream?.getTracks().forEach(track => track.stop());
       setError(e.message || "حدث خطأ أثناء إنشاء الفيديو.");
       setStatus("");
     } finally { setBusy(false); }
@@ -94,18 +134,18 @@ export default function PromptVideoStudio({ token }) {
   return <section className="prompt-video-studio" dir="rtl">
     <div className="prompt-video-heading">
       <span className="prompt-video-icon">✦</span>
-      <div><h3>اصنع فيديو من وصفك</h3><p>اكتب فكرتك، وسيحوّلها دهب إلى مشهد مرسوم بالذكاء الاصطناعي ثم يضيف حركة كاميرا ويصدره كفيديو.</p></div>
+      <div><h3>اصنع فيديو من وصفك — دقيقة كاملة</h3><p>اكتب فكرتك، وسيولّد دهب 6 مشاهد مترابطة ثم يركّبها مع حركة كاميرا وانتقالات سينمائية في فيديو مدته 60 ثانية.</p></div>
     </div>
-    <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1800} rows={4} placeholder="مثال: أسد يمشي بهدوء في غابة خضراء وقت الغروب، ضوء سينمائي وضباب خفيف…" disabled={busy}/>
+    <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1800} rows={4} placeholder="مثال: أسد يمشي في غابة خضراء وقت الغروب، ثم يركض بين الأشجار ويصل إلى شلال…" disabled={busy}/>
     <div className="prompt-video-actions">
-      <button type="button" onClick={createFromText} disabled={busy || !prompt.trim()}>{busy ? "جارٍ الإنشاء…" : "✦ إنشاء فيديو من الوصف"}</button>
-      <span>مجاني ضمن حصة Cloudflare اليومية</span>
+      <button type="button" onClick={createFromText} disabled={busy || !prompt.trim()}>{busy ? "جارٍ إنشاء المشاهد والفيديو…" : "✦ إنشاء فيديو دقيقة من الوصف"}</button>
+      <span>6 مشاهد • 60 ثانية • ضمن الحصة المجانية</span>
     </div>
     {status && <p className="prompt-video-status" role="status">{status}</p>}
     {error && <p className="prompt-video-error" role="alert">{error}</p>}
-    {imageUrl && <img className="prompt-video-still" src={imageUrl} alt="المشهد الذي أنشأه دهب AI"/>}
-    {videoUrl && <div className="prompt-video-result"><video src={videoUrl} controls playsInline/><a href={videoUrl} download="dahab-ai-video.webm">حفظ الفيديو على الجهاز</a></div>}
+    {imageUrls.length > 0 && <div className="prompt-video-scenes">{imageUrls.map((url,i)=><img key={url} src={url} alt={"المشهد "+(i+1)}/>)}</div>}
+    {videoUrl && <div className="prompt-video-result"><video src={videoUrl} controls playsInline/><a href={videoUrl} download="dahab-ai-one-minute-video.webm">حفظ فيديو الدقيقة على الجهاز</a></div>}
     <canvas ref={canvasRef} className="prompt-video-canvas" aria-hidden="true"/>
-    <small>ملاحظة: هذه النسخة تنشئ صورة أصلية من وصفك وتحرك الكاميرا عليها لمدة 8 ثوانٍ. ليست بعدُ توليد حركة كاملة بين مشاهد متعددة أو صوتاً متزامناً. عند نفاد الحصة المجانية اليومية، انتظر إعادة ضبطها؛ لن يتم تحصيل أي مبلغ.</small>
+    <small>تنبيه صريح: هذه النسخة تولّد 6 صور للمشاهد ثم تحرّكها وتنتقل بينها؛ ليست بعدُ نموذج فيديو يرسم حركة حقيقية متصلة داخل كل مشهد، ولا تحتوي صوتاً تلقائياً. قد يستغرق الإنشاء عدة دقائق، ويجب إبقاء الصفحة مفتوحة. عند نفاد حصة Cloudflare المجانية اليومية يتوقف التوليد حتى تجددها؛ لا يوجد دفع تلقائي.</small>
   </section>;
 }
