@@ -138,6 +138,7 @@ const env = () => {
     },
     fileObjects: objects,
     SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests",
+    VISION_ENABLED: "true",
     OWNER_PASSWORD: "owner-secret-password-for-tests",
     aiCalls: [], AI: { aiCalls: [], async run(model, input) { this.aiCalls.push(input); return { response: "أهلاً بك" }; } }
   };
@@ -509,4 +510,20 @@ test("chat rejects oversized images before reserving quota", async () => {
   assert.equal(response.status,413);
   const usage = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
   assert.equal((await usage.json()).usage.requestsUsed,0);
+});
+
+test("image analysis stays disabled unless explicitly enabled in the Worker environment", async () => {
+  const e = env();
+  delete e.VISION_ENABLED;
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-off@example.com",displayName:"Vision Off",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"رؤية معطلة"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob([new Uint8Array([137,80,78,71])],{type:"image/png"}),"off.png");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"اشرح",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,503);
+  assert.equal(e.AI.aiCalls.length,0);
 });
