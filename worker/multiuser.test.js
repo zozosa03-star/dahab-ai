@@ -20,12 +20,6 @@ function database() {
       return {
         bind(...args) { values = args; return this; },
         async first() {
-          if (sql.startsWith("UPDATE user_monthly_usage SET requests_used=CASE")) {
-            const [user_id,month_key] = values;
-            const key = user_id + ":" + month_key;
-            monthlyUsage.set(key,Math.max(0,(monthlyUsage.get(key) || 0)-1));
-            return { meta: { changes: 1 } };
-          }
           if (sql.startsWith("INSERT INTO user_monthly_usage")) {
             const [user_id,month_key,limit] = values;
             const key = user_id + ":" + month_key;
@@ -65,6 +59,12 @@ function database() {
           return { results: [] };
         },
         async run() {
+          if (sql.startsWith("UPDATE user_monthly_usage SET requests_used=CASE")) {
+            const [user_id,month_key] = values;
+            const key = user_id + ":" + month_key;
+            monthlyUsage.set(key,Math.max(0,(monthlyUsage.get(key) || 0)-1));
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("INSERT INTO users")) {
             const [id,email,display_name,password_hash,password_salt] = values;
             users.set(id, { id,email,display_name,password_hash,password_salt,role:"user",status:"active" });
