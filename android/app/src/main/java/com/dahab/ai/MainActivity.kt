@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -101,7 +102,7 @@ private fun DahabApp() {
         currentId = id; page = "chat"
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) error = "يمكنك استخدام زر الإملاء الصوتي."
+        if (granted) error = "تم السماح بالميكروفون. اضغط زر الإملاء مرة أخرى لبدء التحدث."
         else error = "إذن الميكروفون مرفوض. يمكنك تفعيله من إعدادات التطبيق."
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -114,6 +115,13 @@ private fun DahabApp() {
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) prompt = listOf(prompt, spoken).filter { it.isNotBlank() }.joinToString(" ")
     }
+    LaunchedEffect(token) {
+        if (token.isNotBlank()) {
+            runCatching { callApi("/api/v2/auth/me", token); loadHistory() }
+                .onFailure { saveSession(""); error = it.message ?: "انتهت الجلسة؛ سجل الدخول مجدداً." }
+        }
+    }
+    BackHandler(enabled = page != "chat" && token.isNotBlank()) { page = "chat" }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Ink, secondary = Gold, background = Paper)) {
         Surface(Modifier.fillMaxSize(), color = Paper) {
@@ -175,7 +183,7 @@ private fun DahabApp() {
                             } }
                             if (error.isNotBlank()) Text(error, color = Color.Red, fontSize = 12.sp)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { micPermission.launch(Manifest.permission.RECORD_AUDIO); val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar").putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); runCatching { speech.launch(intent) }.onFailure { error = "خدمة الإملاء غير متاحة" } }) { Icon(Icons.Default.Mic, null, tint = Ink) }
+                                IconButton(onClick = { val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar").putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) runCatching { speech.launch(intent) }.onFailure { error = "خدمة الإملاء غير متاحة" } else micPermission.launch(Manifest.permission.RECORD_AUDIO) }) { Icon(Icons.Default.Mic, null, tint = Ink) }
                                 BasicTextField(prompt, { prompt = it }, Modifier.weight(1f).background(Color.White, RoundedCornerShape(14.dp)).padding(12.dp), decorationBox = { inner -> if (prompt.isEmpty()) Text("اكتب رسالتك...", color = Color.Gray); inner() })
                                 IconButton(enabled = !busy, onClick = { scope.launch { val text = prompt.trim(); if (text.isEmpty()) return@launch; busy = true; error = ""; try {
                                     if (currentId.isBlank()) { val c = callApi("/api/v2/conversations", token, JSONObject().put("title", text.take(48))); currentId = c.getString("id") }
