@@ -7,7 +7,7 @@ const starter = {
 };
 
 function buildDocument(files) {
-  return '<!doctype html>\n<html lang="ar" dir="rtl">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>مشروعي من دهب AI</title>\n<style>\n' + files.css + '\n</style>\n</head>\n<body>\n' + files.html + '\n<script>\n' + files.js.replace(/<\\/script/gi, '<\\\\/script') + '\n</script>\n</body>\n</html>';
+  return '<!doctype html>\n<html lang="ar" dir="rtl">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>مشروعي من دهب AI</title>\n<style>\n' + files.css + '\n</style>\n</head>\n<body>\n' + files.html + '\n<script>\n' + files.js.split('</script').join('<' + '\\' + '/script') + '\n</script>\n</body>\n</html>';
 }
 
 export default function ProjectStudio({ userId }) {
