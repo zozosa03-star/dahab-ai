@@ -55,7 +55,7 @@ function database() {
           if (sql.includes("FROM user_account_events")) return { results: accountEvents };
           if (sql.includes("FROM conversations WHERE user_id")) return { results: [...conversations.values()].filter((c) => c.user_id === values[0]) };
           if (sql.includes("FROM user_files WHERE user_id")) return { results: [...userFiles.values()].filter((f) => f.user_id === values[0]) };
-          if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]) };
+          if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]).map((m) => sql.includes("SELECT id,role") ? m : ({role:m.role,content:m.content,attachments_json:m.attachments_json})) };
           return { results: [] };
         },
         async run() {
@@ -139,8 +139,9 @@ const env = () => {
     fileObjects: objects,
     SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests",
     VISION_ENABLED: "true",
+    PDF_TEXT_ENABLED: "true",
     OWNER_PASSWORD: "owner-secret-password-for-tests",
-    aiCalls: [], AI: { aiCalls: [], async run(model, input) { this.aiCalls.push(input); return { response: "أهلاً بك" }; } }
+    aiCalls: [], AI: { aiCalls: [], pdfCalls: [], async toMarkdown(file, options) { this.pdfCalls.push({file,options}); return [{format:"text",data:"نص مستخرج من ملف PDF للاختبار"}]; }, async run(model, input) { this.aiCalls.push(input); return { response: "أهلاً بك" }; } }
   };
 };
 
@@ -526,4 +527,56 @@ test("image analysis stays disabled unless explicitly enabled in the Worker envi
   const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"اشرح",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
   assert.equal(response.status,503);
   assert.equal(e.AI.aiCalls.length,0);
+});
+
+test("chat extracts owned PDF text into the current model request", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-context@example.com",displayName:"PDF Context",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"PDF"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob(["%PDF-1.4 test"],{type:"application/pdf"}),"report.pdf");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"لخص التقرير",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,200);
+  assert.equal(e.AI.pdfCalls.length,1);
+  assert.match(e.AI.aiCalls[0].messages.at(-1).content,/نص مستخرج من ملف PDF للاختبار/);
+  assert.equal(e.AI.pdfCalls[0].options.conversionOptions.output.format,"text");
+});
+
+test("PDF text extraction is disabled unless explicitly enabled", async () => {
+  const e = env();
+  delete e.PDF_TEXT_ENABLED;
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-disabled@example.com",displayName:"PDF Disabled",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"PDF"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob(["%PDF-1.4 test"],{type:"application/pdf"}),"report.pdf");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"لخص",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,503);
+  assert.equal(e.AI.pdfCalls.length,0);
+  const usage = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  assert.equal((await usage.json()).usage.requestsUsed,0);
+});
+
+test("PDF conversion failure releases the reserved message quota", async () => {
+  const e = env();
+  e.AI.toMarkdown = async () => { throw new Error("conversion unavailable"); };
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-fail@example.com",displayName:"PDF Fail",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"PDF"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob(["%PDF-1.4 test"],{type:"application/pdf"}),"report.pdf");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"لخص",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,502);
+  const usage = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  assert.equal((await usage.json()).usage.requestsUsed,0);
 });
