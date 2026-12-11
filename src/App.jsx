@@ -3,6 +3,7 @@ import VideoAccess from "./VideoAccess.jsx";
 import VideoPaymentsAdmin from "./VideoPaymentsAdmin.jsx";
 import BrowserWorkspace from "./BrowserWorkspace.jsx";
 import SubscriptionAdmin from "./SubscriptionAdmin.jsx";
+import PlansPage from "./PlansPage.jsx";
 
 const API = "https://dahab-ai-api.zozosa03.workers.dev";
 const tools = [
@@ -11,7 +12,8 @@ const tools = [
   { id: "video", title: "صناعة الفيديو", icon: "▶", desc: "استوديو الفيديو" },
   { id: "voice", title: "الصوت المباشر", icon: "♫", desc: "تحدث مع دهب AI" },
   { id: "code", title: "البرمجة", icon: "⌘", desc: "أنشئ مشاريعك وبرامجك" },
-  { id: "projects", title: "مساحة المشاريع", icon: "▤", desc: "ملفات ومشاريعك" }
+  { id: "projects", title: "مساحة المشاريع", icon: "▤", desc: "ملفات ومشاريعك" },
+  { id: "plans", title: "الباقات والأسعار", icon: "◇", desc: "عرض خطتك وأسعار الباقات" }
 ];
 
 export default function App() {
@@ -247,7 +249,7 @@ export default function App() {
             <h1>{active === "chat" ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
             <p>{active === "chat" ? "اسأل، أنشئ، تعلّم، وابدأ مشاريعك من مكان واحد." : current.desc}</p>
           </div>
-          {active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
+          {active === "plans" ? <PlansPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p></article>)}</div>}
             {chatError && <div className="chat-error" role="alert">{chatError}</div>}
