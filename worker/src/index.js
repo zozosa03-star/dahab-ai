@@ -216,7 +216,8 @@ export default {
               },
               { role: "user", content: body.prompt.trim() }
             ],
-            chat_template_kwargs: { enable_thinking: false }
+            chat_template_kwargs: { enable_thinking: false },
+            max_completion_tokens: 2048
           });
           const code = result?.response ?? result?.choices?.[0]?.message?.content;
           if (typeof code !== "string" || !code.trim()) {
@@ -269,7 +270,8 @@ export default {
               },
               ...messages
             ],
-            chat_template_kwargs: { enable_thinking: false }
+            chat_template_kwargs: { enable_thinking: false },
+            max_completion_tokens: 1024
           });
           const reply = result?.response ?? result?.choices?.[0]?.message?.content;
           if (typeof reply !== "string" || !reply.trim()) {
