@@ -384,7 +384,7 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="private-note"><span>♙</span><div><b>{user?.role === "owner" ? "raaddeeb" : (user?.displayName || "حسابك")}</b></div></div>
-          {!user?.isGuest && user?.role !== "owner" && <form className="owner-claim" onSubmit={claimOwner}>
+          {!user?.isGuest && user?.role !== "owner" && (user?.email || "").toLowerCase() === "zazosa@gmail.com" && <form className="owner-claim" onSubmit={claimOwner}>
             <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
             <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
             {ownerClaimError && <small role="alert">{ownerClaimError}</small>}
