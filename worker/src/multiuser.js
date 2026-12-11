@@ -62,10 +62,10 @@ export async function handleMultiUser(request, env, url) {
   if (!path.startsWith("/api/v2/")) return null;
   if (path === "/api/v2/plans" && request.method === "GET") {
     return reply({ plans: [
-      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", status: "available" },
-      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", status: "pricing_only" },
-      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", status: "pricing_only" },
-      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", status: "pricing_only" }
+      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", monthlyMessages: 20, status: "available" },
+      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", monthlyMessages: 100, status: "pricing_only" },
+      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", monthlyMessages: 300, status: "pricing_only" },
+      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", monthlyMessages: 1000, status: "pricing_only" }
     ], paymentsEnabled: false });
   }
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
@@ -118,13 +118,19 @@ export async function handleMultiUser(request, env, url) {
     const active = row?.status === "active" && row.expires_at > new Date().toISOString();
     const planId = active ? row.plan_id : "free";
     const plans = {
-      free: { id: "free", name: "مجانية", price: 0 },
-      start: { id: "start", name: "بداية", price: 100 },
-      plus: { id: "plus", name: "بلس", price: 250 },
-      business: { id: "business", name: "أعمال", price: 500 }
+      free: { id: "free", name: "مجانية", price: 0, monthlyMessages: 20 },
+      start: { id: "start", name: "بداية", price: 100, monthlyMessages: 100 },
+      plus: { id: "plus", name: "بلس", price: 250, monthlyMessages: 300 },
+      business: { id: "business", name: "أعمال", price: 500, monthlyMessages: 1000 }
     };
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const usageRow = await env.DB.prepare(
+      "SELECT requests_used FROM user_monthly_usage WHERE user_id = ? AND month_key = ?"
+    ).bind(user.id, monthKey).first();
+    const plan = plans[planId] || plans.free;
     return reply({
-      subscription: { plan: plans[planId] || plans.free, status: active ? "active" : "free", startsAt: active ? row.starts_at : null, expiresAt: active ? row.expires_at : null },
+      subscription: { plan, status: active ? "active" : "free", startsAt: active ? row.starts_at : null, expiresAt: active ? row.expires_at : null },
+      usage: { period: monthKey, requestsUsed: usageRow?.requests_used || 0, monthlyLimit: plan.monthlyMessages, remaining: Math.max(0, plan.monthlyMessages - (usageRow?.requests_used || 0)) },
       paymentsEnabled: false
     });
   }
@@ -307,6 +313,20 @@ export async function handleMultiUser(request, env, url) {
     const conversation = await env.DB.prepare("SELECT id FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).first();
     if (!conversation) return reply({ error: "المحادثة غير موجودة." }, 404);
     if (!env.AI || typeof env.AI.run !== "function") return reply({ error: "محرك الذكاء الاصطناعي غير متاح حالياً." }, 503);
+    const planRow = await env.DB.prepare(
+      "SELECT plan_id,status,expires_at FROM user_subscriptions WHERE user_id = ?"
+    ).bind(user.id).first();
+    const hasPaidPlan = planRow?.status === "active" && planRow.expires_at > new Date().toISOString();
+    const effectivePlan = hasPaidPlan ? planRow.plan_id : "free";
+    const monthlyLimits = { free: 20, start: 100, plus: 300, business: 1000 };
+    const monthlyLimit = user.role === "owner" ? 1000000000 : (monthlyLimits[effectivePlan] || monthlyLimits.free);
+    const monthKey = new Date().toISOString().slice(0, 7);
+    const reservation = await env.DB.prepare(
+      "INSERT INTO user_monthly_usage (user_id,month_key,requests_used,updated_at) VALUES (?,?,1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id,month_key) DO UPDATE SET requests_used=requests_used+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE requests_used < ? RETURNING requests_used"
+    ).bind(user.id,monthKey,monthlyLimit).first();
+    if (!reservation) {
+      return reply({ error: "وصلت إلى حد الرسائل الشهري لهذه الخطة.", code: "MONTHLY_LIMIT_REACHED", monthlyLimit, period: monthKey }, 429);
+    }
     await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content) VALUES (?,?,?,'user',?)").bind(crypto.randomUUID(),conversationId,user.id,prompt).run();
     const history = await env.DB.prepare("SELECT role,content FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
     const messages = (history.results || []).reverse().map((item) => ({ role: item.role, content: item.content }));
