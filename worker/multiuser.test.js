@@ -450,3 +450,29 @@ test("failed AI generation releases the reserved monthly quota", async () => {
   assert.equal(data.usage.requestsUsed,0);
   assert.equal(data.usage.remaining,20);
 });
+
+test("chat enforces private file ownership and supports attachment-only messages", async () => {
+  const e = env();
+  const register = async (email) => {
+    const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"Attachment User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+    return (await response.json()).token;
+  };
+  const ownerToken = await register("attachment-owner@example.com");
+  const otherToken = await register("attachment-other@example.com");
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"مرفق فقط"},ownerToken),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob(["private content"],{type:"text/plain"}),"other.txt");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+otherToken},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const foreignFileId = (await uploaded.json()).file.id;
+  const denied = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"",fileIds:[foreignFileId]},ownerToken),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(denied.status,404);
+  assert.equal(e.AI.aiCalls.length,0);
+  const ownForm = new FormData();
+  ownForm.append("file",new Blob(["own attachment content"],{type:"text/plain"}),"own.txt");
+  const ownUpload = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+ownerToken},body:ownForm}),e,new URL("https://api.example.test/api/v2/files"));
+  const ownFileId = (await ownUpload.json()).file.id;
+  const attachmentOnly = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"",fileIds:[ownFileId]},ownerToken),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(attachmentOnly.status,200);
+  assert.match(e.AI.aiCalls[0].messages.at(-1).content,/own attachment content/);
+});
