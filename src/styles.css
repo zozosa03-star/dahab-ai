@@ -130,3 +130,11 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .payments-list{display:grid;gap:12px}.payment-request{padding:15px;border:1px solid #393225;border-radius:11px;background:#10110e}.payment-request p{font-size:12px;color:#c7c0b2;overflow-wrap:anywhere}.payment-request code{color:#f0d99e}.payment-request-top{display:flex;justify-content:space-between;align-items:center}.payment-status{font-size:10px;padding:5px 9px;border-radius:20px;background:#302b20;color:#e4cc91}.payment-status.approved{background:#193327;color:#9ee0b6}.payment-status.rejected{background:#3b2220;color:#f0aaa0}
 .payment-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}.payment-review-actions button:first-child{background:#d9bb75;color:#21190c}.payment-review-actions button:last-child{background:#32201d;color:#efb0a6;border-color:#69423b}.payment-review-actions button:disabled{opacity:.5}.payments-empty{padding:20px;text-align:center;color:#aaa}
 @media(max-width:600px){.payments-admin{padding:15px}.payments-admin-head{align-items:flex-start}.payments-admin-head h2{font-size:17px}}
+
+/* Secure one-time owner activation */
+.owner-claim{display:grid;gap:7px;margin-top:12px;padding:11px;border:1px solid #51432a;border-radius:9px;background:#15130f}
+.owner-claim label{font-size:10px;color:#dfc47f}
+.owner-claim input{width:100%;min-width:0;padding:9px;border:1px solid #49402d;border-radius:7px;background:#0b0c0a;color:#f4eddf;font:inherit;font-size:10px}
+.owner-claim button{border:0;border-radius:7px;padding:9px;background:#342a19;color:#e8d39b;font:inherit;font-size:10px;cursor:pointer}
+.owner-claim button:disabled{opacity:.5;cursor:wait}
+.owner-claim small{color:#ff9c91;font-size:9px;line-height:1.6}
