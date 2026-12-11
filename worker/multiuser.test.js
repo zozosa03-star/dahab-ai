@@ -309,6 +309,7 @@ test("CORS allows only exact HTTPS origins from the configured allowlist", async
   }), e);
   assert.equal(allowed.status, 204);
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://rebuild-multi-user-platform.dahab-ai.pages.dev");
+  assert.match(allowed.headers.get("access-control-allow-methods") || "", /PUT/);
 
   const blocked = await worker.fetch(new Request("https://api.example.test/api/v2/auth/login", {
     method: "OPTIONS",
