@@ -157,7 +157,7 @@ export async function handleMultiUser(request, env, url) {
     return reply({ user: target, currentSubscription: current || null, history: history.results || [] });
   }
 
-  const subscriptionAction = path.match(/^\\/api\\/v2\\/admin\\/subscriptions\\/([^/]+)\\/(cancel|adjust)$/);
+  const subscriptionAction = path.match(new RegExp("^/api/v2/admin/subscriptions/([^/]+)/(cancel|adjust)$"));
   if (subscriptionAction && request.method === "POST") {
     if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
     const targetUserId = decodeURIComponent(subscriptionAction[1]);
