@@ -162,6 +162,18 @@ export default function App() {
     } catch (error) { setChatError(error.message); }
   }
 
+  async function renameConversation(id, currentTitle) {
+    const proposed = window.prompt("اكتب عنوان المحادثة الجديد", currentTitle || "");
+    if (proposed === null) return;
+    const title = proposed.trim();
+    if (!title) { setChatError("عنوان المحادثة لا يمكن أن يكون فارغاً."); return; }
+    if (title.length > 160) { setChatError("العنوان طويل؛ الحد الأقصى 160 حرفاً."); return; }
+    try {
+      await api("/api/v2/conversations/" + id, { method: "PATCH", body: JSON.stringify({ title }) });
+      setConversations((items) => items.map((item) => item.id === id ? { ...item, title } : item));
+      setChatError("");
+    } catch (error) { setChatError(error.message || "تعذر تعديل عنوان المحادثة."); }
+  }
   async function claimOwner(event) {
     event.preventDefault();
     if (!ownerClaimPassword || ownerClaimBusy) return;
@@ -227,6 +239,7 @@ export default function App() {
         <div className="conversation-list">
           {conversations.map((item) => <div className={conversationId === item.id ? "conversation-row selected" : "conversation-row"} key={item.id}>
             <button onClick={() => openConversation(item.id)}>{item.title || "محادثة جديدة"}</button>
+            <button aria-label="تعديل عنوان المحادثة" title="تعديل العنوان" onClick={() => renameConversation(item.id, item.title)}>✎</button>
             <button aria-label="حذف المحادثة" onClick={() => deleteConversation(item.id)}>×</button>
           </div>)}
         </div>
