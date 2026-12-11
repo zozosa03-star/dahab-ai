@@ -109,6 +109,26 @@ export default function App() {
     } finally { setAuthBusy(false); }
   }
 
+  async function enterAsGuest() {
+    if (authBusy) return;
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      const response = await fetch(API + "/api/v2/auth/guest", { method:"POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token) throw new Error(data.error || "تعذر بدء الزيارة");
+      sessionStorage.setItem("dahab_session",data.token);
+      setToken(data.token);
+      setUser(data.user);
+      setConversations([]);
+      setMessages([]);
+      setConversationId("");
+      setActive("chat");
+    } catch (error) {
+      setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم دهب AI." : (error.message || "تعذر بدء الزيارة"));
+    } finally { setAuthBusy(false); }
+  }
+
   async function refreshConversations() {
     const data = await api("/api/v2/conversations");
     setConversations(data.conversations || []);
@@ -247,7 +267,7 @@ export default function App() {
     setConversationId(""); setPassword(""); setActive("chat");
   }
 
-  const visibleTools = user?.role === "owner" ? [...tools, { id: "subscriptions-admin", title: "إدارة الخطط", icon: "♙", desc: "البحث عن المستخدمين وتعيين الخطط" }, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : tools;
+  const visibleTools = user?.isGuest ? [tools[0]] : user?.role === "owner" ? [...tools, { id: "subscriptions-admin", title: "إدارة الخطط", icon: "♙", desc: "البحث عن المستخدمين وتعيين الخطط" }, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : tools;
   const current = visibleTools.find((item) => item.id === active) || tools[0];
 
   if (checking) return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ تجهيز مساحة العمل...</p></div></div>;
@@ -269,6 +289,8 @@ export default function App() {
         <input id="account-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={mode === "register" ? 10 : 1} required placeholder={mode === "register" ? "10 أحرف على الأقل" : "كلمة المرور"} />
         {authError && <div className="login-error" role="alert">{authError}</div>}
         <button type="submit" disabled={authBusy || !email || !password || (mode === "register" && !displayName.trim())}>{authBusy ? "لحظة..." : mode === "register" ? "إنشاء حساب والبدء" : "دخول"}</button>
+        <div className="auth-divider"><span>أو</span></div>
+        <button type="button" className="guest-button" onClick={enterAsGuest} disabled={authBusy}>{authBusy ? "لحظة..." : "الدخول كزائر ←"}</button>
         <small>حسابك ومحادثاتك وملفاتك خاصة بك.</small>
       </form>
     </div>
@@ -291,17 +313,17 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="private-note"><span>♙</span><div><b>{user?.displayName || "حسابك"}</b><small>{user?.email || ""}</small></div></div>
-          {user?.role !== "owner" && <form className="owner-claim" onSubmit={claimOwner}>
+          {!user?.isGuest && user?.role !== "owner" && <form className="owner-claim" onSubmit={claimOwner}>
             <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
             <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
             {ownerClaimError && <small role="alert">{ownerClaimError}</small>}
             <button type="submit" disabled={ownerClaimBusy || !ownerClaimPassword}>{ownerClaimBusy ? "جارٍ التحقق..." : "تفعيل حساب المالك"}</button>
           </form>}
-          <button className="logout-button sidebar-logout" onClick={logout}>تسجيل الخروج</button>
+          <button className="logout-button sidebar-logout" onClick={logout}>{user?.isGuest ? "إنهاء الزيارة" : "تسجيل الخروج"}</button>
         </div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb">دهب AI <span>/</span> {current.title}</div><div className="owner-pill"><span className="online-dot" /> حساب مستقل</div></header>
+        <header className="topbar"><div className="breadcrumb">دهب AI <span>/</span> {current.title}</div><div className="owner-pill"><span className="online-dot" /> {user?.isGuest ? "وضع الزائر · محادثة مؤقتة" : "حساب مستقل"}</div></header>
         <section className="workspace">
           <div className="welcome">
             <div className="eyebrow"><span /> مساحة الذكاء الاصطناعي</div>
@@ -310,15 +332,16 @@ export default function App() {
           </div>
           {active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
+            {user?.isGuest && <div className="guest-notice">أنت تتصفح كزائر. محادثات الزيارة مؤقتة ولا تُنقل تلقائياً إلى حساب جديد.</div>}
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p>{item.attachments?.length > 0 && <div className="message-attachments">{item.attachments.map((file) => <button type="button" key={file.id} className="attachment-chip" onClick={() => downloadChatAttachment(file)}>▤ {file.file_name} · تنزيل</button>)}</div>}</article>)}</div>}
             {chatError && <div className="chat-error" role="alert">{chatError}</div>}
             <form className="prompt-box" onSubmit={sendMessage}>
               <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} maxLength={12000} placeholder="اكتب رسالتك إلى دهب AI..." aria-label="رسالتك" />
               {pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((file) => <span className="attachment-chip" key={file.id}>{file.file_name}<button type="button" aria-label="إزالة المرفق" onClick={() => setPendingAttachments((items) => items.filter((item) => item.id !== file.id))}>×</button></span>)}</div>}
-              <div className="prompt-actions"><label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label><span>{uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف"}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
+              <div className="prompt-actions">{!user?.isGuest && <label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label>}<span>{user?.isGuest ? (sending ? "دهب AI يجهّز الرد..." : "وضع الزائر · دون مرفقات") : uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف"}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
             </form>
-            <div className="quick-title">ابدأ باستخدام أدواتك</div>
-            <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div>
+            {!user?.isGuest && <><div className="quick-title">ابدأ باستخدام أدواتك</div>
+            <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div></>}
           </div> : active === "video" ? <VideoAccess token={token} /> :
             active === "code" ? <div className="feature-panel"><div className="feature-icon">⌘</div><h2>مساحة البرمجة</h2><p>أنشئ موقعاً وعدّل ملفاته وشاهد النتيجة قبل تنزيلها.</p><ProjectStudio userId={user?.id} token={token} /><BrowserWorkspace userId={user?.id} /></div> :
             active === "projects" ? <div className="feature-panel"><div className="feature-icon">▤</div><h2>مساحة المشاريع</h2><p>مشاريعك محفوظة في حسابك ويمكنك فتحها من أي جهاز بعد تسجيل الدخول.</p><ProjectStudio userId={user?.id} token={token} /></div> :
