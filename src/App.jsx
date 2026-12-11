@@ -227,7 +227,7 @@ export default function App() {
             <div className="quick-title">ابدأ باستخدام أدواتك</div>
             <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div>
           </div> : active === "video" ? <VideoAccess token={token} /> :
-            active === "code" ? <div className="feature-panel"><div className="feature-icon">⌘</div><h2>مساحة البرمجة</h2><p>تجهيز مساحة تنفيذ معزولة لكل مستخدم قيد البناء.</p><BrowserWorkspace /></div> :
+            active === "code" ? <div className="feature-panel"><div className="feature-icon">⌘</div><h2>مساحة البرمجة</h2><p>تجهيز مساحة تنفيذ معزولة لكل مستخدم قيد البناء.</p><BrowserWorkspace userId={user?.id} /></div> :
             <div className="feature-panel"><div className="feature-icon">{current.icon}</div><h2>{current.title}</h2><p>{current.desc}</p><div className="setup-status"><span className="status-dot" /><div><b>هذه الأداة ضمن مراحل البناء</b><small>لن نعرضها كميزة مكتملة قبل ربط محرك حقيقي واختبارها.</small></div></div><button className="back-button" onClick={() => setActive("chat")}>العودة للمحادثة ←</button></div>}
           <footer>دهب AI <span>•</span> حسابك وبياناتك مستقلة</footer>
         </section>
