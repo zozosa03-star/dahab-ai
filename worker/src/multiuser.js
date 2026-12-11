@@ -167,6 +167,25 @@ export async function handleMultiUser(request, env, url) {
     return reply({ user: { id: user.id, email: user.is_guest ? null : user.email, displayName: user.display_name, role: user.role, isGuest: user.is_guest === true } });
   }
 
+  if (path === "/api/v2/video/generate-image" && request.method === "POST") {
+    const body = await readJson(request);
+    const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt || prompt.length > 1800) return reply({ error: "اكتب وصفاً من 1 إلى 1800 حرف." }, 400);
+    if (!env.AI || typeof env.AI.run !== "function") return reply({ error: "محرك الصور غير متاح حالياً." }, 503);
+    try {
+      const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+        prompt: prompt + ", cinematic composition, high detail, widescreen film still, no text, no watermark",
+        steps: 4
+      });
+      if (typeof result?.image !== "string" || !result.image) return reply({ error: "لم يرجع محرك الصور صورة صالحة." }, 502);
+      return reply({ image: result.image, mimeType: "image/jpeg", model: "@cf/black-forest-labs/flux-1-schnell" });
+    } catch (error) {
+      const message = String(error?.message || "");
+      if (/quota|limit|neuron|billing|payment|exceed/i.test(message)) return reply({ error: "وصل محرك الذكاء الاصطناعي إلى حد الاستخدام المجاني اليومي. جرّب بعد إعادة ضبط الحصة." }, 429);
+      return reply({ error: "تعذر توليد الصورة حالياً. حاول مرة أخرى لاحقاً." }, 502);
+    }
+  }
+
   if (user.is_guest) {
     const guestAllowed =
       path === "/api/v2/subscription" ||
