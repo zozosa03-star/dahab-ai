@@ -7,6 +7,7 @@ import SubscriptionAdmin from "./SubscriptionAdmin.jsx";
 import PlansPage from "./PlansPage.jsx";
 import FilesPage from "./FilesPage.jsx";
 import MemoryPage from "./MemoryPage.jsx";
+import { ComplaintsPage, OwnerCommunications } from "./SupportCenter.jsx";
 
 const API = "https://dahab-ai-new.zozosa03.workers.dev";
 const tools = [
@@ -267,7 +268,7 @@ export default function App() {
     setConversationId(""); setPassword(""); setActive("chat");
   }
 
-  const visibleTools = user?.isGuest ? [tools[0]] : user?.role === "owner" ? [...tools, { id: "subscriptions-admin", title: "إدارة الخطط", icon: "♙", desc: "البحث عن المستخدمين وتعيين الخطط" }, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : tools;
+  const visibleTools = user?.isGuest ? [tools[0]] : user?.role === "owner" ? [...tools, { id: "complaints-admin", title: "سجل الشكاوى", icon: "⚑", desc: "مراجعة شكاوى المستخدمين والرد عليها" }, { id: "broadcast-admin", title: "رسالة جماعية", icon: "✉", desc: "إرسال تنبيه إلى جميع المستخدمين" }, { id: "subscriptions-admin", title: "إدارة الخطط", icon: "♙", desc: "البحث عن المستخدمين وتعيين الخطط" }, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : [...tools, { id: "complaints", title: "الشكاوى والدعم", icon: "⚑", desc: "إرسال شكوى ومتابعة الرد" }];
   const current = visibleTools.find((item) => item.id === active) || tools[0];
 
   if (checking) return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ تجهيز مساحة العمل...</p></div></div>;
@@ -330,7 +331,7 @@ export default function App() {
             <h1>{active === "chat" ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
             <p>{active === "chat" ? "اسأل، أنشئ، تعلّم، وابدأ مشاريعك من مكان واحد." : current.desc}</p>
           </div>
-          {active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
+          {active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {user?.isGuest && <div className="guest-notice">أنت تتصفح كزائر. محادثات الزيارة مؤقتة ولا تُنقل تلقائياً إلى حساب جديد.</div>}
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p>{item.attachments?.length > 0 && <div className="message-attachments">{item.attachments.map((file) => <button type="button" key={file.id} className="attachment-chip" onClick={() => downloadChatAttachment(file)}>▤ {file.file_name} · تنزيل</button>)}</div>}</article>)}</div>}
