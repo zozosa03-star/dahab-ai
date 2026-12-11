@@ -21,6 +21,8 @@ export default function SubscriptionAdmin({ token }) {
   const [history, setHistory] = useState([]);
   const [currentSubscription, setCurrentSubscription] = useState(null);
   const [actionNote, setActionNote] = useState("");
+  const [accountDetails, setAccountDetails] = useState(null);
+  const [accountReason, setAccountReason] = useState("");
 
   async function request(path, options = {}) {
     const response = await fetch(API + path, {
@@ -37,10 +39,12 @@ export default function SubscriptionAdmin({ token }) {
   }
 
   async function loadSubscription(item) {
-    setSelected(item); setHistory([]); setCurrentSubscription(null); setError(""); setMessage(""); setBusy(true);
+    setSelected(item); setHistory([]); setCurrentSubscription(null); setAccountDetails(null); setError(""); setMessage(""); setBusy(true);
     try {
       const data = await request("/api/v2/admin/subscriptions?userId=" + encodeURIComponent(item.id));
       setHistory(data.history || []); setCurrentSubscription(data.currentSubscription || null);
+      const account = await request("/api/v2/admin/users/" + encodeURIComponent(item.id));
+      setAccountDetails(account);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -73,12 +77,27 @@ export default function SubscriptionAdmin({ token }) {
     if (!selected || busy) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const data = await request("/api/v2/admin/subscriptions", {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-      setMessage("تم تسجيل الخطة للحساب المحدد حتى " + new Date(data.expiresAt).toLocaleDateString("ar-SY") + ".");
+      const active = currentSubscription?.status === "active" && currentSubscription?.expires_at > new Date().toISOString();
+      const endpoint = active ? "/api/v2/admin/subscriptions/" + encodeURIComponent(selected.id) + "/adjust" : "/api/v2/admin/subscriptions";
+      const payload = active ? { planId, durationDays: Number(durationDays), note } : { userId: selected.id, planId, durationDays: Number(durationDays), note };
+      const data = await request(endpoint, { method: "POST", body: JSON.stringify(payload) });
+      setMessage("تم حفظ الخطة وتوثيق العملية حتى " + new Date(data.expiresAt).toLocaleDateString("ar-SY") + ".");
       setNote("");
+      await loadSubscription(selected);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function changeAccountStatus(status) {
+    if (!selected || busy || accountReason.trim().length < 3) return;
+    if (!window.confirm(status === "suspended" ? "تأكيد إيقاف حساب المستخدم؟" : "تأكيد إعادة تفعيل حساب المستخدم؟")) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await request("/api/v2/admin/users/" + encodeURIComponent(selected.id) + "/status", { method: "POST", body: JSON.stringify({ status, reason: accountReason }) });
+      setMessage(status === "suspended" ? "تم إيقاف الحساب وتسجيل السبب." : "تمت إعادة تفعيل الحساب وتسجيل السبب.");
+      setAccountReason("");
+      await loadSubscription(selected);
+      setUsers(items => items.map(item => item.id === selected.id ? { ...item, status } : item));
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -97,6 +116,20 @@ export default function SubscriptionAdmin({ token }) {
           <b>{item.display_name || "بدون اسم"}</b><span>{item.email}</span><small>{item.status === "active" ? "حساب نشط" : "حساب موقوف"} · {item.id}</small>
         </button>)}
       </div>}
+      {selected && accountDetails && <section className="subscription-history">
+        <h3>مراجعة الحساب</h3>
+        <p><b>{accountDetails.user.display_name}</b> · {accountDetails.user.email}</p>
+        <p>الحالة: {accountDetails.user.status === "active" ? "نشط" : "موقوف"} · الدور: {accountDetails.user.role === "owner" ? "مالك" : accountDetails.user.role}</p>
+        <p>تاريخ التسجيل: {accountDetails.user.created_at ? new Date(accountDetails.user.created_at).toLocaleString("ar-SY") : "—"} · آخر دخول: {accountDetails.user.last_login_at ? new Date(accountDetails.user.last_login_at).toLocaleString("ar-SY") : "لم يسجل دخولاً بعد"}</p>
+        <p>عدد المحادثات: {accountDetails.activity?.conversations_count ?? 0} · آخر نشاط محادثة: {accountDetails.activity?.last_conversation_at ? new Date(accountDetails.activity.last_conversation_at).toLocaleString("ar-SY") : "لا يوجد"}</p>
+        {accountDetails.user.role === "user" && <div className="subscription-cancel">
+          <label htmlFor="account-status-reason">سبب إيقاف الحساب أو إعادة تفعيله</label>
+          <textarea id="account-status-reason" value={accountReason} onChange={e => setAccountReason(e.target.value)} minLength={3} maxLength={300} placeholder="اكتب السبب ليُحفظ في سجل المراجعة" />
+          {accountDetails.user.status === "active" ? <button type="button" className="secondary" disabled={busy || accountReason.trim().length < 3} onClick={() => changeAccountStatus("suspended")}>إيقاف الحساب</button> : <button type="button" disabled={busy || accountReason.trim().length < 3} onClick={() => changeAccountStatus("active")}>إعادة تفعيل الحساب</button>}
+        </div>}
+        <h4>سجل حالة الحساب</h4>
+        {accountDetails.accountEvents?.length ? <ol>{accountDetails.accountEvents.map(event => <li key={event.id}><b>{event.action === "suspend" ? "إيقاف الحساب" : "إعادة تفعيل الحساب"}</b><br /><span>{event.reason}</span><small>{event.actor_name || "المالك"} · {event.created_at ? new Date(event.created_at).toLocaleString("ar-SY") : ""}</small></li>)}</ol> : <p>لا توجد تغييرات سابقة على حالة الحساب.</p>}
+      </section>}
       {selected && <form className="subscription-grant" onSubmit={grant}>
         <h3>{currentSubscription?.status === "active" && currentSubscription.expires_at > new Date().toISOString() ? "تعديل الاشتراك الحالي" : "تعيين خطة للمستخدم"}</h3>
         <p>{selected.display_name} — {selected.email}</p>
