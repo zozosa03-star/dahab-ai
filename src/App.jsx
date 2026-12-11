@@ -22,6 +22,36 @@ const tools = [
   { id: "plans", title: "الباقات والأسعار", icon: "◇", desc: "عرض خطتك وأسعار الباقات" }
 ];
 
+function DevicePermissions() {
+  const [status, setStatus] = useState({ microphone: "غير مفحوص", camera: "غير مفحوص" });
+  const [message, setMessage] = useState("");
+  async function requestDevice(kind) {
+    setMessage("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMessage("المتصفح لا يدعم أذونات الجهاز هنا. استخدم متصفحاً حديثاً واتصال HTTPS.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(kind === "microphone" ? { audio: true } : { video: { facingMode: "environment" } });
+      stream.getTracks().forEach((track) => track.stop());
+      setStatus((old) => ({ ...old, [kind]: "مسموح" }));
+      setMessage("تم منح الإذن والتحقق من الجهاز، ثم أُوقف البث مباشرة.");
+    } catch (error) {
+      const denied = error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError";
+      setStatus((old) => ({ ...old, [kind]: denied ? "مرفوض" : "غير متاح" }));
+      setMessage(denied ? "الإذن مرفوض. يمكنك تغييره من إعدادات الموقع في المتصفح." : "تعذر الوصول إلى الجهاز؛ تحقق من توفره وإعدادات المتصفح.");
+    }
+  }
+  return <div className="device-permissions">
+    <b>أذونات الجهاز</b>
+    <p>لا نطلب الإذن إلا عند الحاجة وباختيارك. نتحقق من الميكروفون والكاميرا ثم نوقف البث فوراً.</p>
+    <div className="permission-row"><span>الميكروفون <small>{status.microphone}</small></span><button type="button" onClick={() => requestDevice("microphone")}>طلب الإذن</button></div>
+    <div className="permission-row"><span>الكاميرا <small>{status.camera}</small></span><button type="button" onClick={() => requestDevice("camera")}>طلب الإذن</button></div>
+    <p>الصور والملفات تُختار يدوياً. رسائل الإدارة تظهر داخل صندوق الإشعارات؛ لا نطلب إذن إشعارات النظام حالياً.</p>
+    {message && <small role="status">{message}</small>}
+  </div>;
+}
+
 export default function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem("dahab_session") || "");
   const [user, setUser] = useState(null);
@@ -377,7 +407,7 @@ export default function App() {
           {settingsOpen && <div className="header-popover" role="dialog" aria-label="الإعدادات">
             <div className="popover-heading"><b>الإعدادات</b><button type="button" onClick={()=>setSettingsOpen(false)}>×</button></div>
             <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدم صوت الجهاز العربي عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)} /></label>
-            <p className="settings-note">الإملاء الصوتي يحتاج السماح للمتصفح باستخدام الميكروفون.</p>
+            <p className="settings-note">الإملاء الصوتي يحتاج السماح للمتصفح باستخدام الميكروفون.</p>\n            <DevicePermissions />
           </div>}
           {accountOpen && <div className="header-popover account-popover" role="dialog" aria-label="الحساب">
             <div className="popover-heading"><b>حسابك</b><button type="button" onClick={()=>setAccountOpen(false)}>×</button></div>
