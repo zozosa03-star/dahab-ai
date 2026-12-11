@@ -258,3 +258,11 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .project-cloud-row select { flex: 1; min-width: 0; border: 1px solid var(--border, #34443e); border-radius: 10px; padding: 10px; background: #0b1411; color: inherit; font: inherit; }
 .project-cloud-row button { border: 0; border-radius: 10px; padding: 10px 14px; background: #d6ad55; color: #17231f; font: inherit; font-weight: 700; cursor: pointer; }
 .project-cloud-row button:disabled { opacity: .5; cursor: not-allowed; }
+
+
+/* Guest entry and temporary-session notice */
+.auth-divider{display:flex;align-items:center;gap:12px;margin:12px 0;color:#9e967f;font-size:12px}
+.auth-divider::before,.auth-divider::after{content:"";height:1px;flex:1;background:rgba(214,173,85,.22)}
+.login-card .guest-button{width:100%;border:1px solid #8a7040;border-radius:12px;padding:12px;background:rgba(214,173,85,.1);color:#f0d99e;font:inherit;font-weight:800;cursor:pointer}
+.login-card .guest-button:disabled{opacity:.55;cursor:wait}
+.guest-notice{margin:12px 0;padding:10px 12px;border:1px solid rgba(214,173,85,.3);border-radius:10px;background:rgba(214,173,85,.08);color:#e8d39b;font-size:12px;line-height:1.7}
