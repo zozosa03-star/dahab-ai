@@ -284,3 +284,25 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .video-export-actions button:disabled{opacity:.55;cursor:wait}
 .video-local-note{margin:15px 0 0;color:#8f8879;font-size:10px;line-height:1.9}
 @media(max-width:600px){.video-editor-fields{grid-template-columns:1fr}.video-editor-fields .video-caption-field{grid-column:auto}.video-export-actions{display:grid;grid-template-columns:1fr}.video-export-actions>*{width:100%}.video-source-preview{max-height:300px}}
+
+
+/* Prompt-to-video studio */
+.prompt-video-studio{margin:0 0 22px;padding:17px;border:1px solid #6b542d;border-radius:16px;background:linear-gradient(145deg,#171710,#0d100e);box-shadow:0 12px 30px #0005}
+.prompt-video-heading{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.prompt-video-icon{display:grid;place-items:center;flex:0 0 39px;height:39px;border-radius:12px;background:#d6ad55;color:#1b160c;font-size:23px}
+.prompt-video-heading h3{margin:0 0 6px;color:#f0d99f;font-size:17px}
+.prompt-video-heading p{margin:0;color:#b9b09e;font-size:11px;line-height:1.8}
+.prompt-video-studio textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:96px;padding:12px;border:1px solid #51432a;border-radius:10px;background:#080b09;color:#f5f0e5;font:inherit;font-size:13px;line-height:1.8}
+.prompt-video-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+.prompt-video-actions button,.prompt-video-result a{border:0;border-radius:9px;padding:12px 17px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;font:inherit;font-size:12px;font-weight:800;text-decoration:none;cursor:pointer}
+.prompt-video-actions button:disabled{opacity:.55;cursor:wait}
+.prompt-video-actions span,.prompt-video-studio small{color:#a99b78;font-size:10px;line-height:1.8}
+.prompt-video-status{color:#e4d3a8;font-size:11px}
+.prompt-video-error{color:#ffaaa0;font-size:11px}
+.prompt-video-still{display:block;width:100%;max-height:320px;object-fit:contain;margin:12px 0;border-radius:10px;background:#050505}
+.prompt-video-result{display:grid;gap:10px;margin-top:12px}
+.prompt-video-result video{width:100%;max-height:360px;border-radius:10px;background:#000}
+.prompt-video-result a{display:inline-flex;justify-content:center}
+.prompt-video-canvas{position:fixed;left:-10000px;top:-10000px;width:1px;height:1px;opacity:0;pointer-events:none}
+.prompt-video-studio small{display:block;margin-top:13px}
+@media(max-width:600px){.prompt-video-studio{padding:13px}.prompt-video-actions{display:grid}.prompt-video-actions button{width:100%}}
