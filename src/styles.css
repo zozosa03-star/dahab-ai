@@ -369,3 +369,6 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .voice-workspace .voice-button{justify-self:start}
 .voice-workspace .setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line,#ddd);border-radius:12px}
 .voice-workspace>small{color:var(--muted,#777);line-height:1.6}
+
+.voice-listening-status{display:inline-flex;align-items:center;gap:7px;color:var(--accent,#0b6b50);font-weight:700}
+.voice-workspace .voice-button.listening{background:#a52a2a;color:#fff}
