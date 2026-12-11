@@ -44,7 +44,7 @@ npm install
 npx wrangler d1 migrations apply dahab-ai-db --remote
 ```
 
-3. أضف إلى Worker `dahab-ai-api` الأسرار التالية من إعدادات Cloudflare، دون وضعها في GitHub:
+3. أضف إلى Worker `dahab-ai-new` الأسرار التالية من إعدادات Cloudflare، دون وضعها في GitHub:
    - `OWNER_PASSWORD`: كلمة مرور قوية للمالك.
    - `SESSION_SECRET`: قيمة عشوائية قوية لا تقل عن 32 حرفاً.
 4. أضف المتغير `APP_ORIGIN` بالقيمة الدقيقة لرابط واجهة دهب AI المنشورة، دون شرطة مائلة إضافية في النهاية.
