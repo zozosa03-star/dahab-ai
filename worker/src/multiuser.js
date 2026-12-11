@@ -100,10 +100,10 @@ export async function handleMultiUser(request, env, url) {
   if (!path.startsWith("/api/v2/")) return null;
   if (path === "/api/v2/plans" && request.method === "GET") {
     return reply({ plans: [
-      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", monthlyMessages: 20, status: "available" },
-      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", monthlyMessages: 100, status: "pricing_only" },
-      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", monthlyMessages: 300, status: "pricing_only" },
-      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", monthlyMessages: 1000, status: "pricing_only" }
+      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", monthlyMessages: 20, monthlyCreationCredits: 2, status: "available" },
+      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", monthlyMessages: 100, monthlyCreationCredits: 10, status: "pricing_only" },
+      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", monthlyMessages: 300, monthlyCreationCredits: 30, status: "pricing_only" },
+      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", monthlyMessages: 1000, monthlyCreationCredits: 80, status: "pricing_only" }
     ], paymentsEnabled: false });
   }
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
@@ -177,8 +177,41 @@ export async function handleMultiUser(request, env, url) {
         prompt: prompt + ", cinematic composition, high detail, widescreen film still, no text, no watermark",
         steps: 4
       });
-      if (typeof result?.image !== "string" || !result.image) return reply({ error: "لم يرجع محرك الصور صورة صالحة." }, 502);
-      return reply({ image: result.image, mimeType: "image/jpeg", model: "@cf/black-forest-labs/flux-1-schnell" });
+      const monthKey = new Date().toISOString().slice(0, 7);
+      const planRow = await env.DB.prepare("SELECT plan_id,status,expires_at FROM user_subscriptions WHERE user_id = ?").bind(user.id).first();
+      const hasPaidPlan = planRow?.status === "active" && planRow.expires_at > new Date().toISOString();
+      const effectivePlan = hasPaidPlan ? planRow.plan_id : "free";
+      const creationLimits = { free: 2, start: 10, plus: 30, business: 80 };
+      const creationLimit = user.role === "owner" ? 1000000000 : (creationLimits[effectivePlan] || creationLimits.free);
+      let reserved = false;
+      if (user.role !== "owner") {
+        const reservation = await env.DB.prepare(
+          "INSERT INTO user_monthly_usage (user_id,month_key,requests_used,creation_credits_used,updated_at) VALUES (?,?,0,1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id,month_key) DO UPDATE SET creation_credits_used=creation_credits_used+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE creation_credits_used < ? RETURNING creation_credits_used"
+        ).bind(user.id,monthKey,creationLimit).first();
+        if (!reservation) return reply({ error: "نفد رصيد إنشاء الصور لهذا الشهر. الفيديو يحتاج 6 وحدات، وكل مشهد يستهلك وحدة واحدة.", code: "CREATION_LIMIT_REACHED", creationLimit, period: monthKey }, 429);
+        reserved = true;
+      }
+      const releaseCreationCredit = async () => {
+        if (!reserved) return;
+        await env.DB.prepare("UPDATE user_monthly_usage SET creation_credits_used=CASE WHEN creation_credits_used > 0 THEN creation_credits_used - 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND month_key=?")
+          .bind(user.id,monthKey).run();
+      };
+      try {
+        const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
+          prompt: prompt + ", cinematic composition, high detail, widescreen film still, no text, no watermark",
+          steps: 4
+        });
+        if (typeof result?.image !== "string" || !result.image) {
+          await releaseCreationCredit();
+          return reply({ error: "لم يرجع محرك الصور صورة صالحة؛ لم يُحتسب الرصيد." }, 502);
+        }
+        return reply({ image: result.image, mimeType: "image/jpeg", model: "@cf/black-forest-labs/flux-1-schnell", creationCreditCost: 1 });
+      } catch (error) {
+        await releaseCreationCredit();
+        const message = String(error?.message || "");
+        if (/quota|limit|neuron|billing|payment|exceed/i.test(message)) return reply({ error: "وصل محرك الذكاء الاصطناعي إلى حد الاستخدام المجاني اليومي. لم يُخصم رصيدك؛ جرّب بعد إعادة ضبط الحصة.", code: "PROVIDER_DAILY_LIMIT" }, 429);
+        return reply({ error: "تعذر توليد الصورة حالياً، ولم يُخصم رصيدك. حاول مرة أخرى لاحقاً." }, 502);
+      }
     } catch (error) {
       const message = String(error?.message || "");
       if (/quota|limit|neuron|billing|payment|exceed/i.test(message)) return reply({ error: "وصل محرك الذكاء الاصطناعي إلى حد الاستخدام المجاني اليومي. جرّب بعد إعادة ضبط الحصة." }, 429);
@@ -204,19 +237,29 @@ export async function handleMultiUser(request, env, url) {
     const active = row?.status === "active" && row.expires_at > new Date().toISOString();
     const planId = active ? row.plan_id : "free";
     const plans = {
-      free: { id: "free", name: "مجانية", price: 0, monthlyMessages: 20 },
-      start: { id: "start", name: "بداية", price: 100, monthlyMessages: 100 },
-      plus: { id: "plus", name: "بلس", price: 250, monthlyMessages: 300 },
-      business: { id: "business", name: "أعمال", price: 500, monthlyMessages: 1000 }
+      free: { id: "free", name: "مجانية", price: 0, monthlyMessages: 20, monthlyCreationCredits: 2 },
+      start: { id: "start", name: "بداية", price: 100, monthlyMessages: 100, monthlyCreationCredits: 10 },
+      plus: { id: "plus", name: "بلس", price: 250, monthlyMessages: 300, monthlyCreationCredits: 30 },
+      business: { id: "business", name: "أعمال", price: 500, monthlyMessages: 1000, monthlyCreationCredits: 80 }
     };
     const monthKey = new Date().toISOString().slice(0, 7);
     const usageRow = await env.DB.prepare(
-      "SELECT requests_used FROM user_monthly_usage WHERE user_id = ? AND month_key = ?"
+      "SELECT requests_used,creation_credits_used FROM user_monthly_usage WHERE user_id = ? AND month_key = ?"
     ).bind(user.id, monthKey).first();
     const plan = plans[planId] || plans.free;
     return reply({
       subscription: { plan, status: active ? "active" : "free", startsAt: active ? row.starts_at : null, expiresAt: active ? row.expires_at : null },
-      usage: { period: monthKey, requestsUsed: usageRow?.requests_used || 0, monthlyLimit: plan.monthlyMessages, remaining: Math.max(0, plan.monthlyMessages - (usageRow?.requests_used || 0)) },
+      usage: {
+        period: monthKey,
+        requestsUsed: usageRow?.requests_used || 0,
+        monthlyLimit: plan.monthlyMessages,
+        remaining: Math.max(0, plan.monthlyMessages - (usageRow?.requests_used || 0)),
+        creationCreditsUsed: usageRow?.creation_credits_used || 0,
+        monthlyCreationCredits: user.role === "owner" ? 1000000000 : plan.monthlyCreationCredits,
+        creationCreditsRemaining: Math.max(0, (user.role === "owner" ? 1000000000 : plan.monthlyCreationCredits) - (usageRow?.creation_credits_used || 0)),
+        oneImageCredits: 1,
+        oneMinuteVideoCredits: 6
+      },
       paymentsEnabled: false
     });
   }
