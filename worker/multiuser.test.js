@@ -226,6 +226,22 @@ test("file uploads fail closed when private R2 storage is not configured", async
   assert.equal((await response.json()).code,"PRIVATE_STORAGE_UNAVAILABLE");
 });
 
+test("chat reads a user's attached text file as model context", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"chat-file@example.com",displayName:"Chat File",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"ملف"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob(["unique attachment text"],{type:"text/plain"}),"context.txt");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"اقرأ الملف",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,200);
+  assert.match(e.aiCalls[0].messages.at(-1).content,/unique attachment text/);
+  assert.equal(JSON.parse(e.DB.messages[0].attachments_json)[0].id,fileId);
+});
+
 test("users can rename only their own conversations", async () => {
   const e = env();
   const first = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-owner@example.com",displayName:"First",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
