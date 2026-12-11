@@ -158,6 +158,7 @@ test('approved CORS preflight returns the required headers', async () => {
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
   assert.match(response.headers.get('access-control-allow-methods') || '', /POST/);
+  assert.match(response.headers.get('access-control-allow-methods') || '', /PATCH/);
   assert.match(response.headers.get('access-control-allow-headers') || '', /authorization/i);
 });
 
