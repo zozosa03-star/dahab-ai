@@ -182,6 +182,50 @@ test("registered user can log in and see only their own conversations", async ()
   assert.equal((await list.json()).conversations.length,1);
 });
 
+test("private file upload, listing, download and deletion are scoped to the owning user", async () => {
+  const e = env();
+  const register = async (email) => {
+    const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"File User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+    return (await response.json()).token;
+  };
+  const tokenA = await register("file-a@example.com");
+  const tokenB = await register("file-b@example.com");
+  const form = new FormData();
+  form.append("file",new Blob(["private document"],{type:"text/plain"}),"notes.txt");
+  const upload = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+tokenA},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  assert.equal(upload.status,201);
+  const uploaded = await upload.json();
+  const id = uploaded.file.id;
+  assert.equal(uploaded.file.file_name,"notes.txt");
+  assert.equal(e.fileObjects.size,1);
+  const listA = await handleMultiUser(request("/api/v2/files","GET",undefined,tokenA),e,new URL("https://api.example.test/api/v2/files"));
+  assert.equal((await listA.json()).files.length,1);
+  const listB = await handleMultiUser(request("/api/v2/files","GET",undefined,tokenB),e,new URL("https://api.example.test/api/v2/files"));
+  assert.equal((await listB.json()).files.length,0);
+  const denied = await handleMultiUser(request("/api/v2/files/"+id+"/content","GET",undefined,tokenB),e,new URL("https://api.example.test/api/v2/files/"+id+"/content"));
+  assert.equal(denied.status,404);
+  const downloaded = await handleMultiUser(request("/api/v2/files/"+id+"/content","GET",undefined,tokenA),e,new URL("https://api.example.test/api/v2/files/"+id+"/content"));
+  assert.equal(downloaded.status,200);
+  assert.equal(await downloaded.text(),"private document");
+  assert.match(downloaded.headers.get("content-disposition"),/attachment/);
+  const deleted = await handleMultiUser(request("/api/v2/files/"+id,"DELETE",undefined,tokenA),e,new URL("https://api.example.test/api/v2/files/"+id));
+  assert.equal(deleted.status,200);
+  assert.equal(e.fileObjects.size,0);
+  assert.equal(e.DB.userFiles.size,0);
+});
+
+test("file uploads fail closed when private R2 storage is not configured", async () => {
+  const e = env();
+  delete e.FILES;
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"no-storage@example.com",displayName:"No Storage",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await register.json()).token;
+  const form = new FormData();
+  form.append("file",new Blob(["x"],{type:"text/plain"}),"x.txt");
+  const response = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).code,"PRIVATE_STORAGE_UNAVAILABLE");
+});
+
 test("users can rename only their own conversations", async () => {
   const e = env();
   const first = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-owner@example.com",displayName:"First",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
