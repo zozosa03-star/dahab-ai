@@ -165,6 +165,17 @@ export async function handleMultiUser(request, env, url) {
     return reply({ user: { id: user.id, email: user.is_guest ? null : user.email, displayName: user.display_name, role: user.role, isGuest: user.is_guest === true } });
   }
 
+  if (user.is_guest) {
+    const guestAllowed =
+      path === "/api/v2/subscription" ||
+      path === "/api/v2/auth/claim-owner" ||
+      (path === "/api/v2/conversations" && ["GET","POST"].includes(request.method)) ||
+      (/^\/api\/v2\/conversations\/[0-9a-f-]{36}$/.test(path) && ["PATCH","DELETE"].includes(request.method)) ||
+      (/^\/api\/v2\/conversations\/[0-9a-f-]{36}\/messages$/.test(path) && request.method === "GET") ||
+      (path === "/api/v2/chat" && request.method === "POST");
+    if (!guestAllowed) return reply({ error: "هذه الميزة تتطلب إنشاء حساب دائم." , code:"GUEST_ACCOUNT_REQUIRED" },403);
+  }
+
   if (path === "/api/v2/subscription" && request.method === "GET") {
     const row = await env.DB.prepare(
       "SELECT plan_id,status,starts_at,expires_at FROM user_subscriptions WHERE user_id = ?"
