@@ -43,7 +43,7 @@ function database() {
           } else if (sql.startsWith("INSERT INTO user_memory") || sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users")) {
             return { meta: { changes: 1 } };
           } else if (sql.startsWith("INSERT INTO user_subscriptions")) {
-            const [user_id,plan_id,_starts,starts_at,expires_at,granted_by] = values;
+            const [user_id,plan_id,starts_at,expires_at,granted_by] = values;
             subscriptions.set(user_id,{user_id,plan_id,status:"active",starts_at,expires_at,granted_by});
           } else if (sql.startsWith("INSERT INTO subscription_events")) {
             subscriptionEvents.push(values);
@@ -185,12 +185,13 @@ test("only owner can manually grant a time-limited plan and the event is audited
   const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(claim.status,200);
   const userRegister = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"plan-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
-  const customer = (await userRegister.json()).user;
+  const customerData = await userRegister.json();
+  const customer = customerData.user;
   const assigned = await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:customer.id,planId:"plus",durationDays:30,note:"تم التحقق من الدفع يدوياً"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
   assert.equal(assigned.status,201);
   assert.equal(e.DB.subscriptions.get(customer.id).plan_id,"plus");
   assert.equal(e.DB.subscriptionEvents.length,1);
-  const customerToken=(await userRegister.json()).token;
+  const customerToken=customerData.token;
   const status=await handleMultiUser(request("/api/v2/subscription","GET",undefined,customerToken),e,new URL("https://api.example.test/api/v2/subscription"));
   assert.equal((await status.json()).subscription.plan.id,"plus");
 });
