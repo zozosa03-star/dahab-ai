@@ -35,7 +35,7 @@ The initial migration is `migrations/0001_initial_schema.sql`. It creates the pr
 
 ## AI provider status
 
-The current frontend still contains a placeholder for chat and the image, video, audio, and code sections are not connected to generation providers. They must remain clearly marked as unavailable until a provider is selected, its secret is configured on the Worker, and each end-to-end workflow is implemented and tested. Do not represent a placeholder as a working AI feature.
+The multi-user chat route currently calls the configured Cloudflare Workers AI model for text responses. The image, video, live audio, and cloud code-execution sections are not connected to complete generation/execution providers. Keep those sections clearly marked as unavailable until each provider or isolated runner is configured and its end-to-end workflow is implemented and tested. Do not represent a placeholder as a working AI feature.
 
 
 ## Private user file storage
