@@ -99,8 +99,8 @@ function database() {
             const c = conversations.get(id);
             if (c && c.user_id === user_id) conversations.delete(id);
           } else if (sql.startsWith("INSERT INTO messages")) {
-            const [id,conversation_id,user_id,content] = values;
-            messages.push({ id,conversation_id,user_id,role:sql.includes("'assistant'") ? "assistant" : "user",content,created_at:"now",attachments_json:"[]" });
+            const [id,conversation_id,user_id,content,attachments_json] = values;
+            messages.push({ id,conversation_id,user_id,role:sql.includes("'assistant'") ? "assistant" : "user",content,created_at:"now",attachments_json:attachments_json || "[]" });
           } else if (sql.startsWith("UPDATE conversations SET title=")) {
             const [title,id,user_id] = values;
             const conversation = conversations.get(id);
@@ -127,13 +127,13 @@ const env = () => {
     DB: database(),
     FILES: {
       async put(key, value, options) { objects.set(key,{value,options}); },
-      async get(key) { const stored=objects.get(key); return stored ? {body:new Blob([stored.value]).stream()} : null; },
+      async get(key) { const stored=objects.get(key); if (!stored) return null; const blob=new Blob([stored.value]); return {body:blob.stream(),text:()=>blob.text()}; },
       async delete(key) { objects.delete(key); }
     },
     fileObjects: objects,
     SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests",
     OWNER_PASSWORD: "owner-secret-password-for-tests",
-    AI: { async run() { return { response: "أهلاً بك" }; } }
+    aiCalls: [], AI: { async run(model, input) { this.aiCalls.push(input); return { response: "أهلاً بك" }; } }
   };
 };
 
