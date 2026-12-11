@@ -100,10 +100,10 @@ export async function handleMultiUser(request, env, url) {
   if (!path.startsWith("/api/v2/")) return null;
   if (path === "/api/v2/plans" && request.method === "GET") {
     return reply({ plans: [
-      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", monthlyMessages: 20, monthlyCreationCredits: 2, status: "available" },
-      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", monthlyMessages: 100, monthlyCreationCredits: 10, status: "pricing_only" },
-      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", monthlyMessages: 300, monthlyCreationCredits: 30, status: "pricing_only" },
-      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", monthlyMessages: 1000, monthlyCreationCredits: 80, status: "pricing_only" }
+      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", monthlyMessages: 20, monthlyCreationCredits: 6, status: "available" },
+      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", monthlyMessages: 100, monthlyCreationCredits: 12, status: "pricing_only" },
+      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", monthlyMessages: 300, monthlyCreationCredits: 24, status: "pricing_only" },
+      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", monthlyMessages: 1000, monthlyCreationCredits: 48, status: "pricing_only" }
     ], paymentsEnabled: false });
   }
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
@@ -176,7 +176,7 @@ export async function handleMultiUser(request, env, url) {
     const planRow = await env.DB.prepare("SELECT plan_id,status,expires_at FROM user_subscriptions WHERE user_id = ?").bind(user.id).first();
     const hasPaidPlan = planRow?.status === "active" && planRow.expires_at > new Date().toISOString();
     const effectivePlan = hasPaidPlan ? planRow.plan_id : "free";
-    const creationLimits = { free: 2, start: 10, plus: 30, business: 80 };
+    const creationLimits = { free: 6, start: 12, plus: 24, business: 48 };
     const creationLimit = user.role === "owner" ? 1000000000 : (creationLimits[effectivePlan] || creationLimits.free);
     let reserved = false;
     if (user.role !== "owner") {
@@ -227,10 +227,10 @@ export async function handleMultiUser(request, env, url) {
     const active = row?.status === "active" && row.expires_at > new Date().toISOString();
     const planId = active ? row.plan_id : "free";
     const plans = {
-      free: { id: "free", name: "مجانية", price: 0, monthlyMessages: 20, monthlyCreationCredits: 2 },
-      start: { id: "start", name: "بداية", price: 100, monthlyMessages: 100, monthlyCreationCredits: 10 },
-      plus: { id: "plus", name: "بلس", price: 250, monthlyMessages: 300, monthlyCreationCredits: 30 },
-      business: { id: "business", name: "أعمال", price: 500, monthlyMessages: 1000, monthlyCreationCredits: 80 }
+      free: { id: "free", name: "مجانية", price: 0, monthlyMessages: 20, monthlyCreationCredits: 6 },
+      start: { id: "start", name: "بداية", price: 100, monthlyMessages: 100, monthlyCreationCredits: 12 },
+      plus: { id: "plus", name: "بلس", price: 250, monthlyMessages: 300, monthlyCreationCredits: 24 },
+      business: { id: "business", name: "أعمال", price: 500, monthlyMessages: 1000, monthlyCreationCredits: 48 }
     };
     const monthKey = new Date().toISOString().slice(0, 7);
     const usageRow = await env.DB.prepare(
