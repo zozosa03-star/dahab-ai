@@ -198,7 +198,7 @@ test("only the first authenticated account with the owner password can claim the
     const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName,password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
     return (await response.json()).token;
   };
-  const tokenOne = await register("owner@example.com","Owner");
+  const tokenOne = await register("zazosa@gmail.com","raaddeeb");
   const wrong = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:"wrong"},tokenOne),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(wrong.status,401);
   const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenOne),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
@@ -208,9 +208,15 @@ test("only the first authenticated account with the owner password can claim the
 
   const tokenTwo = await register("second@example.com","Second");
   const secondClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenTwo),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
-  assert.equal(secondClaim.status,409);
+  assert.equal(secondClaim.status,403);
+  const tokenTwo = await register("second@example.com","Second");
+  const secondClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenTwo),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  assert.equal(secondClaim.status,403);
   const secondMe = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/auth/me"));
   assert.equal((await secondMe.json()).user.role,"user");
+  const wrongEmail = await register("not-owner@example.com","Not Owner");
+  const wrongEmailClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},wrongEmail),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  assert.equal(wrongEmailClaim.status,403);
 });
 
 test("registered user can log in and see only their own conversations", async () => {
