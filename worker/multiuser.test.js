@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [];
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], monthlyUsage = new Map();
   return {
-    users, conversations, messages, subscriptions, subscriptionEvents,
+    users, conversations, messages, subscriptions, subscriptionEvents, monthlyUsage,
     async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
@@ -20,6 +20,18 @@ function database() {
       return {
         bind(...args) { values = args; return this; },
         async first() {
+          if (sql.startsWith("INSERT INTO user_monthly_usage")) {
+            const [user_id,month_key,limit] = values;
+            const key = user_id + ":" + month_key;
+            const current = monthlyUsage.get(key) || 0;
+            if (current >= limit) return null;
+            monthlyUsage.set(key,current + 1);
+            return { requests_used: current + 1 };
+          }
+          if (sql.includes("SELECT requests_used FROM user_monthly_usage")) {
+            const [user_id,month_key] = values;
+            return { requests_used: monthlyUsage.get(user_id + ":" + month_key) || 0 };
+          }
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
           if (sql.includes("FROM user_subscriptions WHERE user_id")) return subscriptions.get(values[0]) || null;
@@ -207,4 +219,30 @@ test("ordinary users cannot grant subscriptions", async () => {
   const token=(await registered.json()).token;
   const response=await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:"someone",planId:"business",durationDays:30,note:"test"},token),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
   assert.equal(response.status,403);
+});
+
+
+test("monthly AI message quotas are enforced on the server for the free plan", async () => {
+  const e = env();
+  let aiCalls = 0;
+  e.AI.run = async () => { aiCalls += 1; return { response: "رد تجريبي" }; };
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"quota-user@example.com",displayName:"Quota User",password:"long-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await registered.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Quota test"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  for (let i = 0; i < 20; i++) {
+    const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"رسالة اختبار "+i},token),e,new URL("https://api.example.test/api/v2/chat"));
+    assert.equal(response.status,200);
+  }
+  const blocked = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"الرسالة رقم 21"},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(blocked.status,429);
+  assert.equal((await blocked.json()).code,"MONTHLY_LIMIT_REACHED");
+  assert.equal(aiCalls,20);
+  const status = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  const data = await status.json();
+  assert.equal(data.usage.monthlyLimit,20);
+  assert.equal(data.usage.requestsUsed,20);
+  assert.equal(data.usage.remaining,0);
 });
