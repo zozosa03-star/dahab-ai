@@ -146,6 +146,53 @@ export async function handleMultiUser(request, env, url) {
     return reply({ users: rows.results || [] });
   }
 
+  if (path === "/api/v2/admin/subscriptions" && request.method === "GET") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const targetUserId = (url.searchParams.get("userId") || "").trim();
+    if (!targetUserId || targetUserId.length > 128) return reply({ error: "معرّف الحساب مطلوب." }, 400);
+    const target = await env.DB.prepare("SELECT id,email,display_name,status FROM users WHERE id = ?").bind(targetUserId).first();
+    if (!target) return reply({ error: "الحساب غير موجود." }, 404);
+    const current = await env.DB.prepare("SELECT user_id,plan_id,status,starts_at,expires_at,granted_by,updated_at FROM user_subscriptions WHERE user_id = ?").bind(targetUserId).first();
+    const history = await env.DB.prepare("SELECT e.id,e.plan_id,e.action,e.note,e.starts_at,e.expires_at,e.created_at,e.actor_user_id,u.display_name AS actor_name FROM subscription_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.user_id = ? ORDER BY e.created_at DESC LIMIT 50").bind(targetUserId).all();
+    return reply({ user: target, currentSubscription: current || null, history: history.results || [] });
+  }
+
+  const subscriptionAction = path.match(/^\\/api\\/v2\\/admin\\/subscriptions\\/([^/]+)\\/(cancel|adjust)$/);
+  if (subscriptionAction && request.method === "POST") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const targetUserId = decodeURIComponent(subscriptionAction[1]);
+    const action = subscriptionAction[2];
+    const body = await readJson(request);
+    const note = typeof body?.note === "string" ? body.note.trim() : "";
+    if (note.length < 3 || note.length > 300) return reply({ error: "اكتب سبباً واضحاً من 3 إلى 300 حرف." }, 400);
+    const current = await env.DB.prepare("SELECT plan_id,status,starts_at,expires_at FROM user_subscriptions WHERE user_id = ?").bind(targetUserId).first();
+    if (!current || current.status !== "active" || current.expires_at <= new Date().toISOString()) {
+      return reply({ error: "لا يوجد اشتراك نشط لهذا الحساب." }, 409);
+    }
+    if (action === "cancel") {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE user_subscriptions SET status='cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND status='active'").bind(targetUserId),
+        env.DB.prepare("INSERT INTO subscription_events (id,user_id,plan_id,action,actor_user_id,note,starts_at,expires_at) VALUES (?,?,?,'cancel',?,?,?,?)")
+          .bind(crypto.randomUUID(),targetUserId,current.plan_id,user.id,note,current.starts_at,current.expires_at)
+      ]);
+      return reply({ cancelled: true, userId: targetUserId });
+    }
+    const planId = typeof body?.planId === "string" ? body.planId : "";
+    const durationDays = Number(body?.durationDays);
+    if (!["start","plus","business"].includes(planId) || !Number.isInteger(durationDays) || durationDays < 1 || durationDays > 365) {
+      return reply({ error: "الخطة أو المدة غير صالحة." }, 400);
+    }
+    const startsAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + durationDays * 86400000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE user_subscriptions SET plan_id=?,status='active',starts_at=?,expires_at=?,granted_by=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND status='active'")
+        .bind(planId,startsAt,expiresAt,user.id,targetUserId),
+      env.DB.prepare("INSERT INTO subscription_events (id,user_id,plan_id,action,actor_user_id,note,starts_at,expires_at) VALUES (?,?,?,'adjust',?,?,?,?)")
+        .bind(crypto.randomUUID(),targetUserId,planId,user.id,note,startsAt,expiresAt)
+    ]);
+    return reply({ adjusted: true, userId: targetUserId, planId, startsAt, expiresAt });
+  }
+
   // Owner-only manual plan assignment. This is for verified offline payments;
   // public payment collection is intentionally not enabled.
   if (path === "/api/v2/admin/subscriptions" && request.method === "POST") {
