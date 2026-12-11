@@ -16,6 +16,7 @@ export default function ProjectStudio({ userId }) {
   const [files, setFiles] = useState(starter);
   const [activeFile, setActiveFile] = useState('html');
   const [saved, setSaved] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [previewKey, setPreviewKey] = useState(0);
 
   useEffect(() => {
@@ -27,17 +28,20 @@ export default function ProjectStudio({ userId }) {
         setName(typeof parsed.name === 'string' ? parsed.name : 'موقعي الأول');
         setFiles(parsed.files);
       }
-    } catch {}
+    } catch {} finally {
+      setLoaded(true);
+    }
   }, [storageKey]);
 
   useEffect(() => {
+    if (!loaded) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify({ name, files }));
       setSaved(true);
     } catch {
       setSaved(false);
     }
-  }, [storageKey, name, files]);
+  }, [loaded, storageKey, name, files]);
 
   const documentSource = useMemo(() => buildDocument(files), [files]);
 
