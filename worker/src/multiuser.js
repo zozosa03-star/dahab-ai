@@ -515,6 +515,10 @@ export async function handleMultiUser(request, env, url) {
     if (!reservation) {
       return reply({ error: "وصلت إلى حد الرسائل الشهري لهذه الخطة.", code: "MONTHLY_LIMIT_REACHED", monthlyLimit, period: monthKey }, 429);
     }
+    const releaseQuotaReservation = async () => {
+      await env.DB.prepare("UPDATE user_monthly_usage SET requests_used=CASE WHEN requests_used > 0 THEN requests_used - 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND month_key=?")
+        .bind(user.id,monthKey).run();
+    };
     await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(crypto.randomUUID(),conversationId,user.id,prompt || "يرجى مراجعة الملفات المرفقة.",JSON.stringify(attachments)).run();
     const history = await env.DB.prepare("SELECT role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
     const messages = [];
@@ -545,11 +549,11 @@ export async function handleMultiUser(request, env, url) {
         chat_template_kwargs: { enable_thinking: false }
       });
       const answer = result?.response ?? result?.choices?.[0]?.message?.content;
-      if (typeof answer !== "string" || !answer.trim()) return reply({ error: "لم يتم إنشاء رد." }, 502);
+      if (typeof answer !== "string" || !answer.trim()) { await releaseQuotaReservation(); return reply({ error: "لم يتم إنشاء رد." }, 502); }
       await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content) VALUES (?,?,?,'assistant',?)").bind(crypto.randomUUID(),conversationId,user.id,answer.trim()).run();
       await env.DB.prepare("UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND user_id = ?").bind(conversationId,user.id).run();
       return reply({ reply: answer.trim(), conversationId, model: "@cf/google/gemma-4-26b-a4b-it" });
-    } catch { return reply({ error: "تعذر الاتصال بمحرك الذكاء الاصطناعي." }, 502); }
+    } catch { await releaseQuotaReservation(); return reply({ error: "تعذر الاتصال بمحرك الذكاء الاصطناعي." }, 502); }
   }
   return reply({ error: "المسار غير موجود." }, 404);
 }
