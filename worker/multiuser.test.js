@@ -17,6 +17,7 @@ function database() {
         async first() {
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
+          if (sql.includes("FROM users WHERE role='owner'")) return [...users.values()].find((u) => u.role === "owner") || null;
           if (sql.includes("FROM conversations WHERE id")) {
             const c = conversations.get(values[0]);
             return c && c.user_id === values[1] ? c : null;
@@ -32,6 +33,11 @@ function database() {
           if (sql.startsWith("INSERT INTO users")) {
             const [id,email,display_name,password_hash,password_salt] = values;
             users.set(id, { id,email,display_name,password_hash,password_salt,role:"user",status:"active" });
+          } else if (sql.startsWith("UPDATE users SET role='owner'")) {
+            const target = users.get(values[0]);
+            const ownerExists = [...users.values()].some((u) => u.role === "owner");
+            if (target && target.role === "user" && target.status === "active" && !ownerExists) target.role = "owner";
+            return { meta: { changes: target?.role === "owner" && !ownerExists ? 1 : 0 } };
           } else if (sql.startsWith("INSERT INTO user_memory") || sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users")) {
             return { meta: { changes: 1 } };
           } else if (sql.startsWith("INSERT INTO conversations")) {
@@ -59,7 +65,7 @@ function request(path, method = "GET", body, token) {
   if (token) headers.authorization = "Bearer " + token;
   return new Request("https://api.example.test" + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
-const env = () => ({ DB: database(), SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests", AI: { async run() { return { response: "أهلاً بك" }; } } });
+const env = () => ({ DB: database(), SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests", OWNER_PASSWORD: "owner-secret-password-for-tests", AI: { async run() { return { response: "أهلاً بك" }; } } });
 
 test("public registration creates a separate user account and session", async () => {
   const e = env();
@@ -69,6 +75,28 @@ test("public registration creates a separate user account and session", async ()
   assert.ok(data.token);
   assert.equal(data.user.role,"user");
   assert.equal(e.DB.users.size,1);
+});
+
+
+test("only the first authenticated account with the owner password can claim the owner role", async () => {
+  const e = env();
+  const register = async (email, displayName) => {
+    const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName,password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+    return (await response.json()).token;
+  };
+  const tokenOne = await register("owner@example.com","Owner");
+  const wrong = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:"wrong"},tokenOne),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  assert.equal(wrong.status,401);
+  const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenOne),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  assert.equal(claim.status,200);
+  const me = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,tokenOne),e,new URL("https://api.example.test/api/v2/auth/me"));
+  assert.equal((await me.json()).user.role,"owner");
+
+  const tokenTwo = await register("second@example.com","Second");
+  const secondClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenTwo),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  assert.equal(secondClaim.status,409);
+  const secondMe = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/auth/me"));
+  assert.equal((await secondMe.json()).user.role,"user");
 });
 
 test("registered user can log in and see only their own conversations", async () => {
