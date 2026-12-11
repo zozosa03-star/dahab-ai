@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import VideoAccess from "./VideoAccess.jsx";
 import VideoPaymentsAdmin from "./VideoPaymentsAdmin.jsx";
 import BrowserWorkspace from "./BrowserWorkspace.jsx";
+import SubscriptionAdmin from "./SubscriptionAdmin.jsx";
 
 const API = "https://dahab-ai-api.zozosa03.workers.dev";
 const tools = [
@@ -186,7 +187,7 @@ export default function App() {
     setConversationId(""); setPassword(""); setActive("chat");
   }
 
-  const visibleTools = user?.role === "owner" ? [...tools, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : tools;
+  const visibleTools = user?.role === "owner" ? [...tools, { id: "subscriptions-admin", title: "إدارة الخطط", icon: "♙", desc: "البحث عن المستخدمين وتعيين الخطط" }, { id: "video-admin", title: "إدارة اشتراكات الفيديو", icon: "◇", desc: "مراجعة دفعات شام كاش" }] : tools;
   const current = visibleTools.find((item) => item.id === active) || tools[0];
 
   if (checking) return <div className="login-screen"><div className="login-card"><span className="brand-mark">ذ</span><h1>دهب AI</h1><p>جارٍ تجهيز مساحة العمل...</p></div></div>;
@@ -246,7 +247,7 @@ export default function App() {
             <h1>{active === "chat" ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
             <p>{active === "chat" ? "اسأل، أنشئ، تعلّم، وابدأ مشاريعك من مكان واحد." : current.desc}</p>
           </div>
-          {active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
+          {active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p></article>)}</div>}
             {chatError && <div className="chat-error" role="alert">{chatError}</div>}
