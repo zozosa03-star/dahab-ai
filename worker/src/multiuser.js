@@ -356,6 +356,75 @@ export async function handleMultiUser(request, env, url) {
     return reply({ deleted: true });
   }
 
+  // Private user files. The FILES binding must be a private Cloudflare R2 bucket.
+  if (path === "/api/v2/files" && request.method === "GET") {
+    const rows = await env.DB.prepare(
+      "SELECT id,file_name,media_type,byte_size,created_at FROM user_files WHERE user_id=? ORDER BY created_at DESC LIMIT 100"
+    ).bind(user.id).all();
+    return reply({ files: rows.results || [], storageConfigured: Boolean(env.FILES) });
+  }
+  if (path === "/api/v2/files" && request.method === "POST") {
+    if (!env.FILES || typeof env.FILES.put !== "function") {
+      return reply({ error: "التخزين الخاص غير مربوط بالخادم بعد. لم يتم رفع الملف.", code: "PRIVATE_STORAGE_UNAVAILABLE" }, 503);
+    }
+    const declaredLength = Number(request.headers.get("content-length") || 0);
+    if (declaredLength > 6 * 1024 * 1024) return reply({ error: "الحد الأقصى لحجم الملف 5 ميغابايت." }, 413);
+    let form;
+    try { form = await request.formData(); } catch { return reply({ error: "صيغة رفع الملف غير صالحة." }, 400); }
+    const file = form.get("file");
+    if (!file || typeof file.arrayBuffer !== "function") return reply({ error: "اختر ملفاً أولاً." }, 400);
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) return reply({ error: "الحد الأقصى لحجم الملف 5 ميغابايت." }, 413);
+    const allowedTypes = new Set(["image/jpeg","image/png","image/webp","application/pdf","text/plain","text/csv","application/json"]);
+    const mediaType = String(file.type || "application/octet-stream").toLowerCase();
+    if (!allowedTypes.has(mediaType)) return reply({ error: "نوع الملف غير مسموح. الأنواع المتاحة: صور JPG/PNG/WEBP وPDF وTXT وCSV وJSON." }, 415);
+    const rawName = String(file.name || "file").replace(/[\\/\\\\\\u0000-\\u001f\\u007f]/g, "_").trim();
+    const fileName = (rawName || "file").slice(0, 240);
+    const id = crypto.randomUUID();
+    const objectKey = "users/" + user.id + "/" + id;
+    const bytes = await file.arrayBuffer();
+    try {
+      await env.FILES.put(objectKey, bytes, {
+        httpMetadata: { contentType: mediaType, contentDisposition: "attachment" },
+        customMetadata: { userId: user.id, fileId: id }
+      });
+      await env.DB.prepare(
+        "INSERT INTO user_files (id,user_id,object_key,file_name,media_type,byte_size) VALUES (?,?,?,?,?,?)"
+      ).bind(id,user.id,objectKey,fileName,mediaType,file.size).run();
+    } catch {
+      try { await env.FILES.delete(objectKey); } catch {}
+      return reply({ error: "تعذر حفظ الملف بأمان. لم يتم تسجيله في حسابك." }, 502);
+    }
+    return reply({ file: { id,file_name:fileName,media_type:mediaType,byte_size:file.size }, storageConfigured: true }, 201);
+  }
+  const filePath = parts[0] === "api" && parts[1] === "v2" && parts[2] === "files" && parts.length === 4;
+  if (filePath) {
+    const fileId = parts[3];
+    if (fileId.length !== 36) return reply({ error: "معرّف الملف غير صالح." }, 400);
+    const file = await env.DB.prepare(
+      "SELECT id,object_key,file_name,media_type,byte_size FROM user_files WHERE id=? AND user_id=?"
+    ).bind(fileId,user.id).first();
+    if (!file) return reply({ error: "الملف غير موجود." }, 404);
+    if (request.method === "GET") {
+      if (!env.FILES || typeof env.FILES.get !== "function") return reply({ error: "التخزين الخاص غير متاح حالياً." }, 503);
+      const object = await env.FILES.get(file.object_key);
+      if (!object) return reply({ error: "محتوى الملف غير موجود في التخزين." }, 404);
+      const safeName = encodeURIComponent(file.file_name).replace(/['()]/g, escape => "%" + escape.charCodeAt(0).toString(16));
+      return new Response(object.body, { status: 200, headers: {
+        "content-type": file.media_type,
+        "content-length": String(file.byte_size),
+        "content-disposition": "attachment; filename*=UTF-8''" + safeName,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff"
+      }});
+    }
+    if (request.method === "DELETE") {
+      if (!env.FILES || typeof env.FILES.delete !== "function") return reply({ error: "التخزين الخاص غير متاح حالياً." }, 503);
+      await env.FILES.delete(file.object_key);
+      await env.DB.prepare("DELETE FROM user_files WHERE id=? AND user_id=?").bind(fileId,user.id).run();
+      return reply({ deleted: true });
+    }
+  }
+
   if (path === "/api/v2/conversations" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT id,title,model,archived,created_at,updated_at FROM conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100").bind(user.id).all();
     return reply({ conversations: rows.results || [] });
