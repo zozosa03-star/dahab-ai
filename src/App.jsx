@@ -169,6 +169,7 @@ export default function App() {
     setSending(true);
     setChatError("");
     let activeConversation = conversationId;
+    let attachedForRetry = pendingAttachments;
     try {
       if (!activeConversation) {
         const created = await api("/api/v2/conversations", { method: "POST", body: JSON.stringify({ title: message.slice(0, 48) }) });
@@ -176,6 +177,7 @@ export default function App() {
         setConversationId(activeConversation);
       }
       const attached = pendingAttachments;
+      attachedForRetry = attached;
       setMessages((items) => [...items, { role: "user", content: message || "يرجى مراجعة الملفات المرفقة.", attachments: attached }]);
       setPrompt("");
       setPendingAttachments([]);
@@ -186,6 +188,11 @@ export default function App() {
       setMessages((items) => [...items, { role: "assistant", content: data.reply }]);
       await refreshConversations();
     } catch (error) {
+      setPendingAttachments(attachedForRetry);
+      setMessages((items) => {
+        const last = items[items.length - 1];
+        return last?.role === "user" && last.content === (message || "يرجى مراجعة الملفات المرفقة.") ? items.slice(0, -1) : items;
+      });
       setChatError(error.message || "تعذر إرسال الرسالة");
     } finally { setSending(false); }
   }
