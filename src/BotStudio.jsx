@@ -219,11 +219,17 @@ binding = "AI"
 - اختبره أولاً على صفحة تجريبية قبل ربط صفحة العملاء.
 `;
 
-  function downloadAll() {
+  function downloadWorker() {
     downloadText("src-index.js", workerSource, "text/javascript;charset=utf-8");
+    setNotice("تم تجهيز ملف البوت. نزّل ملف الإعدادات والتعليمات أيضاً قبل النشر.");
+  }
+  function downloadWrangler() {
     downloadText("wrangler.toml", wrangler);
+    setNotice("تم تجهيز ملف إعداد Cloudflare Worker.");
+  }
+  function downloadReadme() {
     downloadText("README-Messenger-Bot.md", readme);
-    setNotice("جهّزت الملفات الثلاثة للتنزيل. لم يتم نشر البوت أو ربط صفحة فيسبوك بعد.");
+    setNotice("تم تجهيز دليل الربط. لم يتم نشر البوت أو ربط صفحة فيسبوك بعد.");
   }
 
   return <section className="bot-studio" dir="rtl">
@@ -236,8 +242,13 @@ binding = "AI"
       <label>الرد عند عدم الفهم<textarea value={fallback} onChange={e=>setFallback(e.target.value)} rows={2} maxLength={500}/></label>
       <label>معلومات الصفحة والأسئلة الشائعة<textarea value={faq} onChange={e=>setFaq(e.target.value)} rows={6} maxLength={5000} placeholder={"مثال:\nساعات العمل: من 9 صباحاً إلى 6 مساءً\nالعنوان: ...\nالأسعار: ...\nسياسة الاستبدال: ..."}/></label>
     </div>
-    <div className="bot-studio-actions"><button type="button" onClick={downloadAll}>تجهيز وتنزيل ملفات البوت ✦</button><span>لا تكتب مفاتيح Meta هنا؛ ستُحفظ لاحقاً كأسرار في Cloudflare.</span></div>
+    <div className="bot-studio-actions">
+      <button type="button" onClick={downloadWorker}>تنزيل كود البوت</button>
+      <button type="button" onClick={downloadWrangler}>تنزيل إعدادات Cloudflare</button>
+      <button type="button" onClick={downloadReadme}>تنزيل دليل الربط</button>
+      <span>لا تكتب مفاتيح Meta هنا؛ تُضاف كأسرار داخل Cloudflare.</span>
+    </div>
     {notice && <p className="bot-studio-notice" role="status">{notice}</p>}
-    <div className="bot-studio-security"><b>ما الذي يتضمنه القالب؟</b><ul><li>Webhook للتحقق والرد على رسائل الصفحة.</li><li>التحقق من توقيع Meta باستخدام App Secret.</li><li>ردود عربية عبر Workers AI مع معلومات صفحتك.</li><li>ملف إعدادات وتعليمات ربط ونشر.</li></ul><small>القالب جاهز كبداية تقنية، لكن لا يعمل على صفحتك إلا بعد نشره وإضافة أسرار Meta والصلاحيات المطلوبة.</small></div>
+    <div className="bot-studio-security"><b>ما الذي يتضمنه القالب؟</b><ul><li>Webhook للتحقق والرد على رسائل الصفحة.</li><li>التحقق من توقيع Meta باستخدام App Secret.</li><li>ردود عربية عبر Workers AI مع معلومات صفحتك.</li><li>ملف إعدادات وتعليمات ربط ونشر.</li></ul><small>هذه المرحلة تدعم رسائل Messenger وعمليات postback فقط. التعليقات والمنشورات والطلبات وCRM والذاكرة المستمرة لكل عميل ليست مفعّلة بعد. القالب لا يعمل على صفحتك إلا بعد نشره وإضافة أسرار Meta والصلاحيات المطلوبة.</small></div>
   </section>;
 }
