@@ -133,7 +133,7 @@ const env = () => {
     DB: database(),
     FILES: {
       async put(key, value, options) { objects.set(key,{value,options}); },
-      async get(key) { const stored=objects.get(key); if (!stored) return null; const blob=new Blob([stored.value]); return {body:blob.stream(),text:()=>blob.text()}; },
+      async get(key) { const stored=objects.get(key); if (!stored) return null; const blob=new Blob([stored.value]); return {body:blob.stream(),text:()=>blob.text(),arrayBuffer:()=>blob.arrayBuffer()}; },
       async delete(key) { objects.delete(key); }
     },
     fileObjects: objects,
@@ -475,4 +475,38 @@ test("chat enforces private file ownership and supports attachment-only messages
   const attachmentOnly = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"",fileIds:[ownFileId]},ownerToken),e,new URL("https://api.example.test/api/v2/chat"));
   assert.equal(attachmentOnly.status,200);
   assert.match(e.AI.aiCalls[0].messages.at(-1).content,/own attachment content/);
+});
+
+test("chat sends owned image attachments to the vision-capable model", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-file@example.com",displayName:"Vision File",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"صورة"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob([new Uint8Array([137,80,78,71,13,10,26,10])],{type:"image/png"}),"picture.png");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"اشرح الصورة",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,200);
+  const content = e.AI.aiCalls[0].messages.at(-1).content;
+  assert.ok(Array.isArray(content));
+  assert.equal(content[1].type,"image_url");
+  assert.match(content[1].image_url.url,/^data:image\/png;base64,/);
+});
+
+test("chat rejects oversized images before reserving quota", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-limits@example.com",displayName:"Vision Limits",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"حدود الصور"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const form = new FormData();
+  form.append("file",new Blob([new Uint8Array(2 * 1024 * 1024 + 1)],{type:"image/png"}),"large.png");
+  const uploaded = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+token},body:form}),e,new URL("https://api.example.test/api/v2/files"));
+  const fileId = (await uploaded.json()).file.id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"حلل",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,413);
+  const usage = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  assert.equal((await usage.json()).usage.requestsUsed,0);
 });
