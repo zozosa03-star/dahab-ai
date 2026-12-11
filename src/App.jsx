@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import VideoAccess from "./VideoAccess.jsx";
 import ImageStudio from "./ImageStudio.jsx";
 import VideoPaymentsAdmin from "./VideoPaymentsAdmin.jsx";
@@ -79,7 +79,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceSessionActive, setVoiceSessionActive] = useState(false);
   const [voiceError, setVoiceError] = useState("");
+  const voiceSessionRef = useRef(false);
+  const voiceRecognitionRef = useRef(null);
+  const voiceTurnBusyRef = useRef(false);
   const [speakReplies, setSpeakReplies] = useState(() => localStorage.getItem("dahab_speak_replies") === "1");
 
   async function api(path, options = {}) {
@@ -244,15 +248,63 @@ export default function App() {
     try { recognition.start(); } catch { setVoiceListening(false); setVoiceError("تعذر تشغيل الميكروفون."); }
   }
 
+  function stopVoiceConversation() {
+    voiceSessionRef.current = false;
+    setVoiceSessionActive(false);
+    voiceTurnBusyRef.current = false;
+    try { voiceRecognitionRef.current?.stop(); } catch {}
+    voiceRecognitionRef.current = null;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    setVoiceListening(false);
+  }
+
+  function startVoiceRecognition() {
+    if (!voiceSessionRef.current || voiceTurnBusyRef.current) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { setVoiceError("المحادثة الصوتية غير مدعومة في هذا المتصفح. استخدم Chrome حديثاً."); stopVoiceConversation(); return; }
+    const recognition = new SpeechRecognition();
+    voiceRecognitionRef.current = recognition;
+    recognition.lang = "ar";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => setVoiceListening(true);
+    recognition.onresult = (event) => {
+      const spoken = (event.results?.[0]?.[0]?.transcript || "").trim();
+      if (!spoken || !voiceSessionRef.current || voiceTurnBusyRef.current) return;
+      voiceTurnBusyRef.current = true;
+      setVoiceListening(false);
+      sendMessage(null, spoken);
+    };
+    recognition.onerror = (event) => {
+      setVoiceError(event.error === "not-allowed" ? "اسمح للمتصفح باستخدام الميكروفون لمتابعة المحادثة." : "توقف التقاط الصوت. اضغط متابعة لإعادة المحاولة.");
+      setVoiceListening(false);
+      if (event.error === "not-allowed") stopVoiceConversation();
+    };
+    recognition.onend = () => {
+      setVoiceListening(false);
+      if (voiceRecognitionRef.current === recognition) voiceRecognitionRef.current = null;
+    };
+    try { recognition.start(); }
+    catch { setVoiceListening(false); setVoiceError("تعذر تشغيل الميكروفون. حاول مرة أخرى."); }
+  }
+
+  function toggleVoiceConversation() {
+    if (voiceSessionRef.current) { stopVoiceConversation(); return; }
+    setVoiceError("");
+    voiceSessionRef.current = true;
+    setVoiceSessionActive(true);
+    startVoiceRecognition();
+  }
+
   function changeSpeakReplies(value) {
     setSpeakReplies(value);
     localStorage.setItem("dahab_speak_replies", value ? "1" : "0");
     if (!value && window.speechSynthesis) window.speechSynthesis.cancel();
   }
 
-  async function sendMessage(event) {
-    event.preventDefault();
-    const message = prompt.trim();
+  async function sendMessage(event, overrideMessage) {
+    event?.preventDefault?.();
+    const message = (typeof overrideMessage === "string" ? overrideMessage : prompt).trim();
     if ((!message && pendingAttachments.length === 0) || sending || uploadingAttachment) return;
     setSending(true);
     setChatError("");
@@ -274,11 +326,20 @@ export default function App() {
         body: JSON.stringify({ conversationId: activeConversation, message: message || "يرجى مراجعة الملفات المرفقة.", fileIds: attached.map((file) => file.id) })
       });
       setMessages((items) => [...items, { role: "assistant", content: data.reply }]);
-      if (speakReplies && window.speechSynthesis) {
+      if ((speakReplies || voiceSessionRef.current) && window.speechSynthesis) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(data.reply);
         utterance.lang = "ar";
+        utterance.onend = () => {
+          if (voiceSessionRef.current) {
+            voiceTurnBusyRef.current = false;
+            startVoiceRecognition();
+          }
+        };
         window.speechSynthesis.speak(utterance);
+      } else if (voiceSessionRef.current) {
+        voiceTurnBusyRef.current = false;
+        startVoiceRecognition();
       }
       await refreshConversations().catch(() => {});
     } catch (error) {
@@ -288,7 +349,13 @@ export default function App() {
         return last?.role === "user" && last.content === (message || "يرجى مراجعة الملفات المرفقة.") ? items.slice(0, -1) : items;
       });
       setChatError(error.message || "تعذر إرسال الرسالة");
-    } finally { setSending(false); }
+    } finally {
+      setSending(false);
+      if (voiceSessionRef.current && voiceTurnBusyRef.current && !window.speechSynthesis) {
+        voiceTurnBusyRef.current = false;
+        startVoiceRecognition();
+      }
+    }
   }
 
   async function deleteConversation(id) {
@@ -428,13 +495,14 @@ export default function App() {
           {active === "voice" ? <div className="feature-panel voice-workspace" dir="rtl">
               <div className="feature-icon">♫</div><h2>المحادثة الصوتية عبر المتصفح</h2>
               <p>استخدم الميكروفون لتحويل كلامك إلى نص، ثم أرسله لدهب AI. ويمكنك تشغيل قراءة الردود بصوت الجهاز.</p>
-              <button type="button" className={voiceListening ? "voice-button listening" : "voice-button"} onClick={toggleVoiceInput}>{voiceListening ? "■ إيقاف الاستماع" : "🎙 ابدأ التحدث"}</button>
+              <button type="button" className={voiceSessionActive ? "voice-button listening" : "voice-button"} onClick={toggleVoiceConversation}>{voiceSessionActive ? "■ إنهاء المحادثة الصوتية" : "🎙 ابدأ محادثة صوتية"}</button>
+              {voiceListening && <small className="voice-listening-status">دهب يستمع إليك الآن...</small>}
               {voiceError && <p className="chat-error" role="alert">{voiceError}</p>}
               <label htmlFor="voice-draft">النص الملتقط أو المعدّل</label>
               <textarea id="voice-draft" value={prompt} onChange={e=>setPrompt(e.target.value)} rows={4} placeholder="سيظهر الكلام الذي تقوله هنا..."/>
               <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدام صوت الجهاز عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)}/></label>
               <div className="prompt-actions"><button type="button" onClick={()=>setActive("chat")}>العودة للمحادثة</button><button type="button" onClick={()=>{setActive("chat");}}>مراجعة النص في المحادثة</button></div>
-              <small>تنبيه: هذا وضع إملاء صوتي وقراءة نصية، وليس اتصالاً صوتياً مباشراً متواصلاً بعد.</small>
+              <small>تعمل المحادثة الصوتية على شكل أدوار: تستمع لك، ترسل كلامك، ثم تقرأ الرد وتستمع مجدداً. ليست بثاً صوتياً فورياً مفتوحاً.</small>
             </div> : active === "images" ? <ImageStudio token={token} /> : active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {user?.isGuest && <div className="guest-notice">أنت تتصفح كزائر. محادثات الزيارة مؤقتة ولا تُنقل تلقائياً إلى حساب جديد.</div>}
