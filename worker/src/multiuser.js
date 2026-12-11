@@ -509,8 +509,13 @@ export async function handleMultiUser(request, env, url) {
       attachments.push({ id:file.id, file_name:file.file_name, media_type:file.media_type, byte_size:file.byte_size });
     }
     const imageAttachments = attachments.filter((file) => ["image/jpeg","image/png","image/webp"].includes(file.media_type));
+    const pdfAttachments = attachments.filter((file) => file.media_type === "application/pdf");
     if (imageAttachments.length && env.VISION_ENABLED !== "true") return reply({ error: "تحليل الصور غير مفعّل حالياً. يمكن إرفاق الصورة والاحتفاظ بها دون تحليل." }, 503);
     if (imageAttachments.length > 2) return reply({ error: "يمكن تحليل صورتين كحد أقصى في الرسالة الواحدة." }, 400);
+    if (pdfAttachments.length && env.PDF_TEXT_ENABLED !== "true") return reply({ error: "استخراج نص PDF غير مفعّل حالياً؛ يمكنك الاحتفاظ بالملف وتنزيله." }, 503);
+    if (pdfAttachments.length > 1) return reply({ error: "يمكن قراءة ملف PDF واحد في الرسالة الواحدة." }, 400);
+    if (pdfAttachments.some((file) => file.byte_size > 2 * 1024 * 1024)) return reply({ error: "حجم PDF أكبر من حد استخراج النص البالغ 2 ميغابايت." }, 413);
+    if (pdfAttachments.length && typeof env.AI?.toMarkdown !== "function") return reply({ error: "خدمة استخراج نص PDF غير متاحة حالياً." }, 503);
     if (imageAttachments.some((file) => file.byte_size > 2 * 1024 * 1024)) return reply({ error: "حجم الصورة أكبر من حد التحليل البالغ 2 ميغابايت للصورة." }, 413);
     if (!env.AI || typeof env.AI.run !== "function") return reply({ error: "محرك الذكاء الاصطناعي غير متاح حالياً." }, 503);
     const planRow = await env.DB.prepare(
@@ -533,7 +538,7 @@ export async function handleMultiUser(request, env, url) {
     };
     const userMessageId = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(userMessageId,conversationId,user.id,prompt || "يرجى مراجعة الملفات المرفقة.",JSON.stringify(attachments)).run();
-    const history = await env.DB.prepare("SELECT role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
+    const history = await env.DB.prepare("SELECT id,role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
     const messages = [];
     let attachmentContextBytes = 0;
     for (const item of (history.results || []).reverse()) {
@@ -544,13 +549,29 @@ export async function handleMultiUser(request, env, url) {
         try { refs = JSON.parse(item.attachments_json); } catch {}
         for (const ref of refs.slice(0,5)) {
           const isImage = ["image/jpeg","image/png","image/webp"].includes(ref.media_type);
-          if (isImage && item.id === userMessageId) {
+          const isPdf = ref.media_type === "application/pdf";
+          if ((isImage || isPdf) && item.id === userMessageId) {
             const ownedFile = await env.DB.prepare("SELECT object_key FROM user_files WHERE id=? AND user_id=?").bind(ref.id,user.id).first();
             if (!ownedFile) continue;
             const object = await env.FILES.get(ownedFile.object_key);
             if (!object || typeof object.arrayBuffer !== "function") continue;
             const bytes = new Uint8Array(await object.arrayBuffer());
-            imageParts.push({ type:"image_url", image_url:{ url:"data:" + ref.media_type + ";base64," + base64Encode(bytes) } });
+            if (isImage) {
+              imageParts.push({ type:"image_url", image_url:{ url:"data:" + ref.media_type + ";base64," + base64Encode(bytes) } });
+            } else {
+              try {
+                const converted = await env.AI.toMarkdown(
+                  { name:ref.file_name, blob:new Blob([bytes],{type:"application/pdf"}) },
+                  { conversionOptions:{ output:{format:"text"}, pdf:{metadata:false} } }
+                );
+                const result = Array.isArray(converted) ? converted[0] : converted;
+                if (result?.format === "error" || typeof result?.data !== "string") throw new Error("PDF conversion failed");
+                content += "\n\n[النص المستخرج من ملف PDF: " + ref.file_name + "]\n" + result.data.slice(0,20000);
+              } catch {
+                await releaseQuotaReservation();
+                return reply({ error: "تعذر استخراج نص ملف PDF. لم تُحتسب الرسالة من حصتك." }, 502);
+              }
+            }
             continue;
           }
           if (!["text/plain","text/csv","application/json"].includes(ref.media_type)) continue;
