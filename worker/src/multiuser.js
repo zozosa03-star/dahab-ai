@@ -60,6 +60,14 @@ export async function handleMultiUser(request, env, url) {
   const path = url.pathname;
   const parts = path.split("/").filter(Boolean);
   if (!path.startsWith("/api/v2/")) return null;
+  if (path === "/api/v2/plans" && request.method === "GET") {
+    return reply({ plans: [
+      { id: "free", name: "مجانية", price: 0, currency: "SYP", period: "monthly", status: "available" },
+      { id: "start", name: "بداية", price: 100, currency: "SYP", period: "monthly", status: "pricing_only" },
+      { id: "plus", name: "بلس", price: 250, currency: "SYP", period: "monthly", status: "pricing_only" },
+      { id: "business", name: "أعمال", price: 500, currency: "SYP", period: "monthly", status: "pricing_only" }
+    ], paymentsEnabled: false });
+  }
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return reply({ error: "إعداد الجلسات غير مكتمل." }, 503);
 
@@ -101,6 +109,51 @@ export async function handleMultiUser(request, env, url) {
   if (!user) return reply({ error: "يلزم تسجيل الدخول." }, 401);
   if (path === "/api/v2/auth/me" && request.method === "GET") {
     return reply({ user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role } });
+  }
+
+  if (path === "/api/v2/subscription" && request.method === "GET") {
+    const row = await env.DB.prepare(
+      "SELECT plan_id,status,starts_at,expires_at FROM user_subscriptions WHERE user_id = ?"
+    ).bind(user.id).first();
+    const active = row?.status === "active" && row.expires_at > new Date().toISOString();
+    const planId = active ? row.plan_id : "free";
+    const plans = {
+      free: { id: "free", name: "مجانية", price: 0 },
+      start: { id: "start", name: "بداية", price: 100 },
+      plus: { id: "plus", name: "بلس", price: 250 },
+      business: { id: "business", name: "أعمال", price: 500 }
+    };
+    return reply({
+      subscription: { plan: plans[planId] || plans.free, status: active ? "active" : "free", startsAt: active ? row.starts_at : null, expiresAt: active ? row.expires_at : null },
+      paymentsEnabled: false
+    });
+  }
+
+  // Owner-only manual plan assignment. This is for verified offline payments;
+  // public payment collection is intentionally not enabled.
+  if (path === "/api/v2/admin/subscriptions" && request.method === "POST") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const body = await readJson(request);
+    const targetUserId = typeof body?.userId === "string" ? body.userId : "";
+    const planId = typeof body?.planId === "string" ? body.planId : "";
+    const durationDays = Number(body?.durationDays ?? 30);
+    const note = typeof body?.note === "string" ? body.note.trim() : "";
+    const prices = { free: 0, start: 100, plus: 250, business: 500 };
+    if (!targetUserId || !(planId in prices) || !Number.isInteger(durationDays) || durationDays < 1 || durationDays > 365 || note.length < 3 || note.length > 300) {
+      return reply({ error: "بيانات الاشتراك غير صالحة. يلزم حساب وخطة ومدة من يوم إلى 365 يوماً وسبب للمراجعة." }, 400);
+    }
+    const target = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'active'").bind(targetUserId).first();
+    if (!target) return reply({ error: "الحساب المطلوب غير موجود أو موقوف." }, 404);
+    const startsAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const eventId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO user_subscriptions (user_id,plan_id,status,starts_at,expires_at,granted_by,updated_at) VALUES (?,?, 'active',?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(user_id) DO UPDATE SET plan_id=excluded.plan_id,status='active',starts_at=excluded.starts_at,expires_at=excluded.expires_at,granted_by=excluded.granted_by,updated_at=excluded.updated_at")
+        .bind(targetUserId,planId,startsAt,expiresAt,user.id),
+      env.DB.prepare("INSERT INTO subscription_events (id,user_id,plan_id,action,actor_user_id,note,starts_at,expires_at) VALUES (?,?,?,'manual_grant',?,?,?,?)")
+        .bind(eventId,targetUserId,planId,user.id,note,startsAt,expiresAt)
+    ]);
+    return reply({ assigned: true, userId: targetUserId, planId, startsAt, expiresAt, paymentsEnabled: false }, 201);
   }
 
   // One-time owner claim: the caller must already own a normal account and
