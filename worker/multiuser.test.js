@@ -89,6 +89,11 @@ function database() {
           } else if (sql.startsWith("INSERT INTO messages")) {
             const [id,conversation_id,user_id,content] = values;
             messages.push({ id,conversation_id,user_id,role:sql.includes("'assistant'") ? "assistant" : "user",content,created_at:"now",attachments_json:"[]" });
+          } else if (sql.startsWith("UPDATE conversations SET title=")) {
+            const [title,id,user_id] = values;
+            const conversation = conversations.get(id);
+            if (conversation && conversation.user_id === user_id) conversation.title = title;
+            return { meta: { changes: conversation && conversation.user_id === user_id ? 1 : 0 } };
           } else if (sql.startsWith("UPDATE conversations")) {
             return { meta: { changes: 1 } };
           }
@@ -149,6 +154,24 @@ test("registered user can log in and see only their own conversations", async ()
   const data = await login.json();
   const list = await handleMultiUser(request("/api/v2/conversations","GET",undefined,data.token),e,new URL("https://api.example.test/api/v2/conversations"));
   assert.equal((await list.json()).conversations.length,1);
+});
+
+test("users can rename only their own conversations", async () => {
+  const e = env();
+  const first = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-owner@example.com",displayName:"First",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const firstData = await first.json();
+  const second = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-other@example.com",displayName:"Second",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const secondToken = (await second.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"العنوان القديم"},firstData.token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const id = (await created.json()).id;
+  const renamed = await handleMultiUser(request("/api/v2/conversations/"+id,"PATCH",{title:"عنوان جديد"},firstData.token),e,new URL("https://api.example.test/api/v2/conversations/"+id));
+  assert.equal(renamed.status,200);
+  assert.equal(e.DB.conversations.get(id).title,"عنوان جديد");
+  const forbidden = await handleMultiUser(request("/api/v2/conversations/"+id,"PATCH",{title:"محاولة تغيير"},secondToken),e,new URL("https://api.example.test/api/v2/conversations/"+id));
+  assert.equal(forbidden.status,404);
+  assert.equal(e.DB.conversations.get(id).title,"عنوان جديد");
+  const invalid = await handleMultiUser(request("/api/v2/conversations/"+id,"PATCH",{title:"   "},firstData.token),e,new URL("https://api.example.test/api/v2/conversations/"+id));
+  assert.equal(invalid.status,400);
 });
 
 test("another user cannot read or delete a conversation they do not own", async () => {
