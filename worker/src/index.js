@@ -318,7 +318,12 @@ export default {
       return json({ error: "Not found" }, 404, headers);
   
     } catch (error) {
-      // Keep internal database/runtime details out of public responses.
+      // Log diagnostic details for the private Worker logs only; never expose
+      // database errors, credentials, or stack traces to public clients.
+      console.error("[dahab-ai] request failed", {
+        name: error?.name || "Error",
+        message: String(error?.message || "unknown").slice(0, 240)
+      });
       return json(
         { error: "حدث خطأ داخلي في الخادم. حاول مرة أخرى لاحقاً." },
         500,
