@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), userFiles = new Map(), userMemory = new Map();
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), userFiles = new Map(), userMemory = new Map(), projects = new Map();
   return {
-    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, userFiles, userMemory,
+    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, userFiles, userMemory, projects,
     async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
@@ -45,6 +45,7 @@ function database() {
             const c = conversations.get(values[0]);
             return c && c.user_id === values[1] ? c : null;
           }
+          if (sql.includes("FROM projects WHERE id")) { const project = projects.get(values[0]); return project && project.user_id === values[1] ? project : null; }
           if (sql.includes("FROM user_files WHERE id")) {
             const file = userFiles.get(values[0]);
             return file && file.user_id === values[1] ? file : null;
@@ -55,6 +56,7 @@ function database() {
           if (sql.includes("FROM subscription_events")) return { results: subscriptionEvents };
           if (sql.includes("FROM user_account_events")) return { results: accountEvents };
           if (sql.includes("FROM conversations WHERE user_id")) return { results: [...conversations.values()].filter((c) => c.user_id === values[0]) };
+          if (sql.includes("FROM projects WHERE user_id")) return { results: [...projects.values()].filter((p) => p.user_id === values[0]) };
           if (sql.includes("FROM user_files WHERE user_id")) return { results: [...userFiles.values()].filter((f) => f.user_id === values[0]) };
           if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]).map((m) => sql.includes("SELECT id,role") ? m : ({role:m.role,content:m.content,attachments_json:m.attachments_json})) };
           return { results: [] };
@@ -93,6 +95,18 @@ function database() {
             const [plan_id,starts_at,expires_at,granted_by,user_id] = values;
             const row = subscriptions.get(user_id); if (row) Object.assign(row,{plan_id,status:"active",starts_at,expires_at,granted_by});
 
+          } else if (sql.startsWith("INSERT INTO projects")) {
+            const [id,title,description,user_id,project_files_json] = values;
+            projects.set(id,{id,title,description,user_id,project_files_json,created_at:"now",updated_at:"now"});
+          } else if (sql.startsWith("UPDATE projects SET title=")) {
+            const [title,description,project_files_json,id,user_id] = values;
+            const project = projects.get(id);
+            if (project && project.user_id === user_id) Object.assign(project,{title,description,project_files_json,updated_at:"later"});
+            return { meta: { changes: project && project.user_id === user_id ? 1 : 0 } };
+          } else if (sql.startsWith("DELETE FROM projects")) {
+            const [id,user_id] = values;
+            const project = projects.get(id);
+            if (project && project.user_id === user_id) projects.delete(id);
           } else if (sql.startsWith("INSERT INTO user_files")) {
             const [id,user_id,object_key,file_name,media_type,byte_size] = values;
             userFiles.set(id,{id,user_id,object_key,file_name,media_type,byte_size,created_at:"now"});
@@ -608,4 +622,46 @@ test("private memory is isolated per user and included only in that user's AI co
   const systemB = e.AI.aiCalls[1].messages[0].content;
   assert.match(systemA,/مشروعي اسمه مشروع خاص أ/);
   assert.doesNotMatch(systemB,/مشروعي اسمه مشروع خاص أ/);
+});
+
+
+test("project source is saved remotely and isolated from other users", async () => {
+  const e = env();
+  const register = async (email) => {
+    const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"Project User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+    return (await response.json()).token;
+  };
+  const tokenA = await register("project-a@example.com");
+  const tokenB = await register("project-b@example.com");
+  const files = { html:"<h1>مشروع أ خاص</h1>", css:"h1{color:green}", js:"console.log('private')" };
+  const created = await handleMultiUser(request("/api/v2/projects","POST",{title:"موقعي",description:"اختبار",files},tokenA),e,new URL("https://api.example.test/api/v2/projects"));
+  assert.equal(created.status,201);
+  const projectId = (await created.json()).id;
+  const readOwn = await handleMultiUser(request("/api/v2/projects/"+projectId,"GET",undefined,tokenA),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal(readOwn.status,200);
+  assert.equal((await readOwn.json()).project.files.html,files.html);
+  const readOther = await handleMultiUser(request("/api/v2/projects/"+projectId,"GET",undefined,tokenB),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal(readOther.status,404);
+  const deniedUpdate = await handleMultiUser(request("/api/v2/projects/"+projectId,"PUT",{title:"اختراق",files},tokenB),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal(deniedUpdate.status,404);
+  const update = await handleMultiUser(request("/api/v2/projects/"+projectId,"PUT",{title:"نسخة معدلة",description:"تم الحفظ",files:{...files,html:"<h1>تحديث</h1>"}},tokenA),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal(update.status,200);
+  const listOther = await handleMultiUser(request("/api/v2/projects","GET",undefined,tokenB),e,new URL("https://api.example.test/api/v2/projects"));
+  assert.equal((await listOther.json()).projects.length,0);
+  const deniedDelete = await handleMultiUser(request("/api/v2/projects/"+projectId,"DELETE",undefined,tokenB),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal(deniedDelete.status,404);
+  const readUpdated = await handleMultiUser(request("/api/v2/projects/"+projectId,"GET",undefined,tokenA),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal((await readUpdated.json()).project.files.html,"<h1>تحديث</h1>");
+  const deleted = await handleMultiUser(request("/api/v2/projects/"+projectId,"DELETE",undefined,tokenA),e,new URL("https://api.example.test/api/v2/projects/"+projectId));
+  assert.equal(deleted.status,200);
+});
+
+test("project source rejects invalid file shapes and oversized content", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"project-validation@example.com",displayName:"Project",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const invalid = await handleMultiUser(request("/api/v2/projects","POST",{title:"Bad",files:{html:7,css:"",js:""}},token),e,new URL("https://api.example.test/api/v2/projects"));
+  assert.equal(invalid.status,400);
+  const oversized = await handleMultiUser(request("/api/v2/projects","POST",{title:"Too large",files:{html:"x".repeat(100001),css:"",js:""}},token),e,new URL("https://api.example.test/api/v2/projects"));
+  assert.equal(oversized.status,400);
 });
