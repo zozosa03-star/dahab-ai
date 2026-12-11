@@ -716,6 +716,7 @@ test("guest can start an isolated temporary chat session without registration", 
   assert.equal(guestResponse.status,201);
   const guest = await guestResponse.json();
   assert.ok(guest.token);
+  assert.equal(guest.expiresIn,24*60*60);
   assert.equal(guest.user.isGuest,true);
   assert.equal(guest.user.email,null);
   assert.equal(guest.user.role,"user");
