@@ -241,6 +241,7 @@ test('owner chat sends validated conversation to Workers AI and returns the answ
   });
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
+  assert.equal(received.input.max_completion_tokens, 1024);
   assert.equal(received.input.messages[0].role, 'system');
   assert.match(received.input.messages[0].content, /رائد/);
   assert.match(received.input.messages[0].content, /Raaddeeb/);
@@ -306,6 +307,7 @@ test('owner can generate code through the configured AI model', async () => {
   assert.match(data.code, /console\.log/);
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'اكتب برنامج hello world');
+  assert.equal(received.input.max_completion_tokens, 2048);
 });
 
 test('owner can enqueue and inspect a code workspace job without claiming it ran', async () => {
