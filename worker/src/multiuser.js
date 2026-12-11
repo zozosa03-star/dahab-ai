@@ -86,6 +86,13 @@ function validEmail(email) {
     email.lastIndexOf(".") > email.indexOf("@") + 1 && !email.includes(" ");
 }
 
+function validProjectFiles(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return ["html","css","js"].every((key) => typeof value[key] === "string") &&
+    Object.keys(value).every((key) => ["html","css","js"].includes(key)) &&
+    value.html.length + value.css.length + value.js.length <= 100000;
+}
+
 export async function handleMultiUser(request, env, url) {
   const path = url.pathname;
   const parts = path.split("/").filter(Boolean);
@@ -373,17 +380,41 @@ export async function handleMultiUser(request, env, url) {
     const body = await readJson(request);
     const title = typeof body?.title === "string" ? body.title.trim() : "";
     const description = typeof body?.description === "string" ? body.description.slice(0,2000) : "";
+    const files = body?.files ?? { html: "", css: "", js: "" };
     if (!title || title.length > 100) return reply({ error: "اسم المشروع مطلوب ولا يتجاوز 100 حرف." }, 400);
+    if (!validProjectFiles(files)) return reply({ error: "ملفات المشروع غير صالحة أو تتجاوز الحد الأقصى البالغ 100 ألف حرف." }, 400);
     const id = crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO projects (id,title,description,user_id) VALUES (?,?,?,?)").bind(id,title,description,user.id).run();
-    return reply({ id,title,description },201);
+    await env.DB.prepare("INSERT INTO projects (id,title,description,user_id,project_files_json) VALUES (?,?,?,?,?)").bind(id,title,description,user.id,JSON.stringify(files)).run();
+    return reply({ id,title,description,files },201);
   }
-  if (parts[0] === "api" && parts[1] === "v2" && parts[2] === "projects" && parts.length === 4 && request.method === "DELETE") {
+  const projectRoute = parts[0] === "api" && parts[1] === "v2" && parts[2] === "projects" && parts.length === 4;
+  if (projectRoute) {
     const id = parts[3];
-    const owned = await env.DB.prepare("SELECT id FROM projects WHERE id = ? AND user_id = ?").bind(id,user.id).first();
-    if (!owned) return reply({ error: "المشروع غير موجود." },404);
-    await env.DB.prepare("DELETE FROM projects WHERE id = ? AND user_id = ?").bind(id,user.id).run();
-    return reply({ deleted: true });
+    if (id.length !== 36) return reply({ error: "معرّف المشروع غير صالح." },400);
+    const project = await env.DB.prepare("SELECT id,title,description,project_files_json,created_at,updated_at FROM projects WHERE id = ? AND user_id = ?").bind(id,user.id).first();
+    if (!project) return reply({ error: "المشروع غير موجود." },404);
+    if (request.method === "GET") {
+      let files = { html: "", css: "", js: "" };
+      try {
+        const parsed = JSON.parse(project.project_files_json || "{}");
+        if (validProjectFiles(parsed)) files = parsed;
+      } catch {}
+      return reply({ project: { id:project.id,title:project.title,description:project.description,files,created_at:project.created_at,updated_at:project.updated_at } });
+    }
+    if (request.method === "PUT") {
+      const body = await readJson(request);
+      const title = typeof body?.title === "string" ? body.title.trim() : "";
+      const description = typeof body?.description === "string" ? body.description.slice(0,2000) : "";
+      if (!title || title.length > 100) return reply({ error: "اسم المشروع مطلوب ولا يتجاوز 100 حرف." },400);
+      if (!validProjectFiles(body?.files)) return reply({ error: "ملفات المشروع غير صالحة أو تتجاوز الحد الأقصى البالغ 100 ألف حرف." },400);
+      await env.DB.prepare("UPDATE projects SET title=?,description=?,project_files_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND user_id=?")
+        .bind(title,description,JSON.stringify(body.files),id,user.id).run();
+      return reply({ saved:true,id,title,description });
+    }
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM projects WHERE id = ? AND user_id = ?").bind(id,user.id).run();
+      return reply({ deleted: true });
+    }
   }
 
   // Private user files. The FILES binding must be a private Cloudflare R2 bucket.
