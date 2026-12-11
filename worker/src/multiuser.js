@@ -146,6 +146,40 @@ export async function handleMultiUser(request, env, url) {
     return reply({ users: rows.results || [] });
   }
 
+  const accountRoute = path.match(new RegExp("^/api/v2/admin/users/([^/]+)$"));
+  if (accountRoute && request.method === "GET") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const targetUserId = decodeURIComponent(accountRoute[1]);
+    const target = await env.DB.prepare("SELECT id,email,display_name,role,status,created_at,last_login_at FROM users WHERE id = ?").bind(targetUserId).first();
+    if (!target) return reply({ error: "الحساب غير موجود." }, 404);
+    const events = await env.DB.prepare("SELECT e.id,e.action,e.reason,e.created_at,e.actor_user_id,u.display_name AS actor_name FROM user_account_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.user_id=? ORDER BY e.created_at DESC LIMIT 50").bind(targetUserId).all();
+    const activity = await env.DB.prepare("SELECT COUNT(*) AS conversations_count, MAX(updated_at) AS last_conversation_at FROM conversations WHERE user_id=?").bind(targetUserId).first();
+    return reply({ user: target, accountEvents: events.results || [], activity: activity || { conversations_count: 0, last_conversation_at: null } });
+  }
+
+  const accountStatusRoute = path.match(new RegExp("^/api/v2/admin/users/([^/]+)/status$"));
+  if (accountStatusRoute && request.method === "POST") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const targetUserId = decodeURIComponent(accountStatusRoute[1]);
+    if (targetUserId === user.id) return reply({ error: "لا يمكنك إيقاف حساب المالك الذي تستخدمه." }, 409);
+    const body = await readJson(request);
+    const status = body?.status;
+    const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+    if (!["active","suspended"].includes(status) || reason.length < 3 || reason.length > 300) {
+      return reply({ error: "الحالة أو سبب الإجراء غير صالح." }, 400);
+    }
+    const target = await env.DB.prepare("SELECT id,role,status FROM users WHERE id=?").bind(targetUserId).first();
+    if (!target) return reply({ error: "الحساب غير موجود." }, 404);
+    if (target.role !== "user") return reply({ error: "لا يمكن تغيير حالة حساب المالك أو الإدارة من هذه اللوحة." }, 403);
+    if (target.status === status) return reply({ error: "الحساب يحمل هذه الحالة بالفعل." }, 409);
+    const action = status === "suspended" ? "suspend" : "reactivate";
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND role='user'").bind(status,targetUserId),
+      env.DB.prepare("INSERT INTO user_account_events (id,user_id,action,actor_user_id,reason) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),targetUserId,action,user.id,reason)
+    ]);
+    return reply({ updated: true, userId: targetUserId, status, action });
+  }
+
   if (path === "/api/v2/admin/subscriptions" && request.method === "GET") {
     if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
     const targetUserId = (url.searchParams.get("userId") || "").trim();
