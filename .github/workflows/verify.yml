@@ -3,7 +3,7 @@ name: Verify Dahab AI
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/ten-minute-media-lab]
   pull_request:
     branches: [main]
 
@@ -36,3 +36,5 @@ jobs:
           node-version: 22
       - name: Run API tests
         run: npm run test:worker
+      - name: Test safe BrowserPod bundle importer
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v

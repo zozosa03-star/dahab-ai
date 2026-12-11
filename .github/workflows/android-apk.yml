@@ -1,0 +1,286 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [feature/ten-minute-media-lab]
+    paths:
+      - ".github/workflows/android-apk.yml"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "vite.config.*"
+      - "scripts/configure_android_permissions.py"
+  workflow_dispatch:
+    inputs:
+      framework:
+        description: "Build from the Dahab AI web app or an existing native project"
+        required: true
+        default: "capacitor"
+        type: choice
+        options:
+          - capacitor
+          - gradle
+          - flutter
+      project_path:
+        description: "Path to an existing Gradle or Flutter project (ignored for capacitor)"
+        required: false
+        default: "android-project"
+        type: string
+      bundle_path:
+        description: "Optional BrowserPod JSON bundle for an existing project"
+        required: false
+        default: ""
+        type: string
+      build_type:
+        description: "APK build type"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+
+permissions:
+  contents: read
+
+env:
+  BUILD_FRAMEWORK: ${{ inputs.framework || 'capacitor' }}
+  BUILD_PROJECT_PATH: ${{ inputs.project_path || 'android-project' }}
+  BUILD_BUNDLE_PATH: ${{ inputs.bundle_path || '' }}
+  BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+
+concurrency:
+  group: android-apk-${{ github.ref }}-${{ inputs.framework || 'capacitor' }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: env.BUILD_FRAMEWORK == 'capacitor'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build Dahab AI web assets
+        if: env.BUILD_FRAMEWORK == 'capacitor'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund
+          npm run build
+          npx cap add android
+          npx cap sync android
+          python3 scripts/configure_android_permissions.py android/app/src/main/AndroidManifest.xml
+
+      - name: Validate existing native project
+        if: env.BUILD_FRAMEWORK != 'capacitor'
+        id: project
+        shell: bash
+        env:
+          PROJECT_PATH: ${{ env.BUILD_PROJECT_PATH }}
+          BUNDLE_PATH: ${{ env.BUILD_BUNDLE_PATH }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PROJECT_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$PROJECT_PATH" == /* ]] || [[ "$PROJECT_PATH" == *".."* ]] || [[ "$PROJECT_PATH" == *"//"* ]]; then
+            echo "Invalid project path."
+            exit 1
+          fi
+          mkdir -p "$PROJECT_PATH"
+          if [[ -n "$BUNDLE_PATH" ]]; then
+            if [[ ! "$BUNDLE_PATH" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$BUNDLE_PATH" == /* ]] || [[ "$BUNDLE_PATH" == *".."* ]] || [[ ! -f "$BUNDLE_PATH" ]]; then
+              echo "Invalid or missing project bundle path."
+              exit 1
+            fi
+            python3 scripts/import_dahab_project_bundle.py "$BUNDLE_PATH" "$PROJECT_PATH"
+          fi
+          if [[ ! -f "$PROJECT_PATH/gradlew" && ! -f "$PROJECT_PATH/pubspec.yaml" ]]; then
+            echo "No Gradle wrapper or Flutter pubspec found in the selected project directory."
+            exit 1
+          fi
+          echo "path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+        with:
+          # The action accepts one package string; install the remaining SDK packages below.
+          packages: platform-tools
+
+      - name: Install Android platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Flutter
+        if: env.BUILD_FRAMEWORK == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Flutter APK
+        if: env.BUILD_FRAMEWORK == 'flutter'
+        working-directory: ${{ steps.project.outputs.path }}
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ env.BUILD_TYPE }}
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter pub get
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            flutter build apk --release
+          else
+            flutter build apk --debug
+          fi
+
+      - name: Build Gradle or Capacitor APK
+        if: env.BUILD_FRAMEWORK == 'gradle' || env.BUILD_FRAMEWORK == 'capacitor'
+        working-directory: ${{ env.BUILD_FRAMEWORK == 'capacitor' && 'android' || steps.project.outputs.path }}
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ env.BUILD_TYPE }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f ./gradlew ]]; then
+            echo "Gradle wrapper (gradlew) is required."
+            exit 1
+          fi
+          chmod +x ./gradlew
+          if [[ "$BUILD_TYPE" == "release" ]]; then
+            ./gradlew --no-daemon assembleRelease
+          else
+            ./gradlew --no-daemon assembleDebug
+          fi
+
+      - name: Verify packaged APK permissions
+        shell: bash
+        env:
+          FRAMEWORK: ${{ env.BUILD_FRAMEWORK }}
+          PROJECT_PATH: ${{ steps.project.outputs.path }}
+        run: |
+          set -euo pipefail
+          if [[ "$FRAMEWORK" == "capacitor" ]]; then
+            APK_ROOT="android/app/build/outputs/apk"
+          elif [[ "$FRAMEWORK" == "flutter" ]]; then
+            APK_ROOT="$PROJECT_PATH/build/app/outputs/flutter-apk"
+          else
+            APK_ROOT="$PROJECT_PATH"
+          fi
+          mapfile -t APKS < <(find "$APK_ROOT" -type f -name '*.apk' | sort)
+          if [[ ${#APKS[@]} -eq 0 ]]; then
+            echo "No APK found for permission verification under $APK_ROOT"
+            exit 1
+          fi
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          for APK in "${APKS[@]}"; do
+            echo "Checking packaged permissions: $APK"
+            "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"
+            for permission in \
+              android.permission.INTERNET \
+              android.permission.ACCESS_NETWORK_STATE \
+              android.permission.CAMERA \
+              android.permission.RECORD_AUDIO \
+              android.permission.POST_NOTIFICATIONS \
+              android.permission.READ_MEDIA_IMAGES \
+              android.permission.READ_MEDIA_VIDEO \
+              android.permission.READ_MEDIA_AUDIO \
+              android.permission.READ_EXTERNAL_STORAGE; do
+              if ! grep -Fq "$permission" "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
+                echo "Missing packaged permission in $APK: $permission"
+                exit 1
+              fi
+            done
+            if grep -Eq 'android.permission.(MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|READ_CONTACTS|READ_SMS|READ_CALL_LOG)' "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt"; then
+              echo "Unexpected sensitive permission found in APK: $APK"
+              exit 1
+            fi
+          done
+          echo "All packaged APK permissions verified.";
+      - name: Collect APK files
+        shell: bash
+        env:
+          FRAMEWORK: ${{ env.BUILD_FRAMEWORK }}
+          PROJECT_PATH: ${{ steps.project.outputs.path }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dahab-apk"
+          if [[ -f "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt" ]]; then cp "$RUNNER_TEMP/ANDROID_PERMISSIONS.txt" "$RUNNER_TEMP/dahab-apk/"; fi
+          if [[ "$FRAMEWORK" == "flutter" ]]; then
+            find "$PROJECT_PATH/build/app/outputs/flutter-apk" -maxdepth 1 -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+          elif [[ "$FRAMEWORK" == "capacitor" ]]; then
+            find android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+          else
+            find "$PROJECT_PATH" -type f -path "*/build/outputs/apk/*" -name '*.apk' -exec cp {} "$RUNNER_TEMP/dahab-apk/" \;
+          fi
+          if ! compgen -G "$RUNNER_TEMP/dahab-apk/*.apk" > /dev/null; then
+            echo "Build finished but no APK artifact was found."
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/dahab-apk" && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh "$RUNNER_TEMP/dahab-apk"
+
+      - name: Sign and verify release APK
+        if: env.BUILD_TYPE == 'release'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for variable in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!variable:-}" ]]; then
+              echo "Release signing is blocked: configure the four Android signing secrets in GitHub Actions."
+              exit 1
+            fi
+          done
+          KEYSTORE="$RUNNER_TEMP/dahab-ai-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          if [[ ! -s "$KEYSTORE" ]]; then
+            echo "The configured Android keystore is empty or invalid."
+            exit 1
+          fi
+          shopt -s nullglob
+          APKS=("$RUNNER_TEMP"/dahab-apk/*.apk)
+          if [[ ${#APKS[@]} -eq 0 ]]; then
+            echo "No APK artifact is available for signing."
+            exit 1
+          fi
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          for APK in "${APKS[@]}"; do
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "$APK.signed" "$APK"
+            "$APKSIGNER" verify --verbose --print-certs "$APK.signed"
+            mv "$APK.signed" "$APK"
+          done
+          rm -f "$KEYSTORE"
+          (cd "$RUNNER_TEMP/dahab-apk" && sha256sum *.apk > SHA256SUMS.txt)
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dahab-ai-${{ env.BUILD_FRAMEWORK }}-${{ env.BUILD_TYPE }}-apk
+          path: ${{ runner.temp }}/dahab-apk/*
+          if-no-files-found: error
+          retention-days: 14

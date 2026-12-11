@@ -1,0 +1,36 @@
+name: Dahab AI checks
+
+on:
+  push:
+    branches:
+      - main
+      - feature/ten-minute-media-lab
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dahab-ai-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install app dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build web app
+        run: npm run build
+      - name: Test Android permission manifest configuration
+        run: python3 -m unittest discover -s scripts -p 'test_configure_android_permissions.py'
+      - name: Test Cloudflare Worker
+        run: npm run test:worker
