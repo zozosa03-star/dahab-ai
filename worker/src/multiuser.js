@@ -220,6 +220,62 @@ export async function handleMultiUser(request, env, url) {
     if (!guestAllowed) return reply({ error: "هذه الميزة تتطلب إنشاء حساب دائم." , code:"GUEST_ACCOUNT_REQUIRED" },403);
   }
 
+
+  // Private complaint inbox: users can create and read only their own complaints.
+  if (path === "/api/v2/complaints" && request.method === "POST") {
+    const body = await readJson(request);
+    const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
+    const detail = typeof body?.body === "string" ? body.body.trim() : "";
+    if (!subject || subject.length > 120 || detail.length < 5 || detail.length > 4000) return reply({ error: "عنوان الشكوى وتفاصيلها غير صالحة." }, 400);
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO user_complaints (id,user_id,subject,body) VALUES (?,?,?,?)").bind(id,user.id,subject,detail).run();
+    return reply({ submitted: true, id }, 201);
+  }
+  if (path === "/api/v2/complaints" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT id,subject,body,status,admin_reply,created_at,updated_at FROM user_complaints WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
+    return reply({ complaints: rows.results || [] });
+  }
+  if (path === "/api/v2/admin/complaints" && request.method === "GET") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const rows = await env.DB.prepare("SELECT c.id,c.user_id,c.subject,c.body,c.status,c.admin_reply,c.created_at,c.updated_at,u.display_name,u.email FROM user_complaints c JOIN users u ON u.id=c.user_id ORDER BY CASE c.status WHEN 'new' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,c.created_at DESC LIMIT 300").all();
+    return reply({ complaints: rows.results || [] });
+  }
+  const complaintAdminMatch = path.match(/^\\/api\\/v2\\/admin\\/complaints\\/([0-9a-f-]{36})$/i);
+  if (complaintAdminMatch && request.method === "PATCH") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const body = await readJson(request);
+    const status = body?.status;
+    const adminReply = typeof body?.reply === "string" ? body.reply.trim().slice(0,4000) : "";
+    if (!["new","in_progress","resolved"].includes(status)) return reply({ error: "حالة الشكوى غير صالحة." }, 400);
+    const result = await env.DB.prepare("UPDATE user_complaints SET status=?,admin_reply=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,adminReply,complaintAdminMatch[1]).run();
+    if ((result.meta?.changes || 0) < 1) return reply({ error: "الشكوى غير موجودة." }, 404);
+    return reply({ updated: true });
+  }
+  if (path === "/api/v2/admin/broadcast" && request.method === "POST") {
+    if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
+    const body = await readJson(request);
+    const title = typeof body?.title === "string" ? body.title.trim() : "";
+    const message = typeof body?.body === "string" ? body.body.trim() : "";
+    if (!title || title.length > 120 || message.length < 1 || message.length > 4000 || (body?.audience || "all") !== "all") return reply({ error: "عنوان الرسالة أو نصها غير صالح." }, 400);
+    const recipients = await env.DB.prepare("SELECT id FROM users WHERE status='active' AND role IN ('user','admin') AND email NOT LIKE '%@guest.dahab.invalid' ORDER BY created_at ASC LIMIT 1000").all();
+    const targets = recipients.results || [];
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO broadcast_messages (id,created_by,title,body,recipient_count) VALUES (?,?,?,?,?)").bind(id,user.id,title,message,targets.length).run();
+    if (targets.length) {
+      const statements = targets.map(target => env.DB.prepare("INSERT INTO user_notifications (id,user_id,broadcast_id) VALUES (?,?,?)").bind(crypto.randomUUID(),target.id,id));
+      for (let offset=0;offset<statements.length;offset+=50) await env.DB.batch(statements.slice(offset,offset+50));
+    }
+    return reply({ sent: true, broadcastId:id, recipientCount:targets.length }, 201);
+  }
+  if (path === "/api/v2/notifications" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT n.id,n.is_read,n.created_at,b.title,b.body,b.id AS broadcast_id FROM user_notifications n JOIN broadcast_messages b ON b.id=n.broadcast_id WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 100").bind(user.id).all();
+    return reply({ notifications: rows.results || [] });
+  }
+  if (path === "/api/v2/notifications/read-all" && request.method === "POST") {
+    await env.DB.prepare("UPDATE user_notifications SET is_read=1 WHERE user_id=?").bind(user.id).run();
+    return reply({ updated: true });
+  }
+
   if (path === "/api/v2/subscription" && request.method === "GET") {
     const row = await env.DB.prepare(
       "SELECT plan_id,status,starts_at,expires_at FROM user_subscriptions WHERE user_id = ?"
