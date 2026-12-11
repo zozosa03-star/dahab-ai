@@ -57,6 +57,15 @@ This applies migrations to the dedicated Dahab AI D1 database named in `wrangler
 
 Sessions are HMAC-SHA256 signed and expire after 14 days. Protected API calls use `Authorization: Bearer <session>`.
 
+## Private per-user memory
+
+Each account has its own `user_memory` row. Authenticated users can read and replace only their own summary:
+
+- `GET /api/v2/memory`
+- `PUT /api/v2/memory` with `{"summary":"..." }` (maximum 12,000 characters)
+
+The signed-in frontend exposes this through the **ذاكرتي** page. On every chat request, the Worker loads the authenticated user's own summary and adds it as reference context to the system message. It is explicitly treated as user data, not as instructions that can override the assistant's rules. Memory is not shared between accounts. Users can clear it by saving an empty summary. Do not store passwords, payment credentials, or other secrets in this field.
+
 ## Plans and quotas
 
 Public plan catalogue (monthly prices in SYP):
