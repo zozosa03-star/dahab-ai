@@ -44,6 +44,12 @@ export default function App() {
   const [chatError, setChatError] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState([]);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const [speakReplies, setSpeakReplies] = useState(() => localStorage.getItem("dahab_speak_replies") === "1");
 
   async function api(path, options = {}) {
     const response = await fetch(API + path, {
@@ -186,6 +192,32 @@ export default function App() {
     } catch (error) { setChatError(error.message); }
   }
 
+  function toggleVoiceInput() {
+    setVoiceError("");
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) { setVoiceError("الإملاء الصوتي غير مدعوم في هذا المتصفح. جرّب Chrome وحدّثه."); return; }
+    if (voiceListening) { window.__dahabRecognition?.stop(); setVoiceListening(false); return; }
+    const recognition = new SpeechRecognition();
+    window.__dahabRecognition = recognition;
+    recognition.lang = "ar";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => setVoiceListening(true);
+    recognition.onresult = (event) => {
+      const spoken = event.results?.[0]?.[0]?.transcript || "";
+      if (spoken) setPrompt((old) => old ? old + " " + spoken : spoken);
+    };
+    recognition.onerror = (event) => setVoiceError(event.error === "not-allowed" ? "اسمح للمتصفح باستخدام الميكروفون من إعدادات الموقع." : "تعذر التقاط الصوت. حاول مرة أخرى.");
+    recognition.onend = () => { setVoiceListening(false); window.__dahabRecognition = null; };
+    try { recognition.start(); } catch { setVoiceListening(false); setVoiceError("تعذر تشغيل الميكروفون."); }
+  }
+
+  function changeSpeakReplies(value) {
+    setSpeakReplies(value);
+    localStorage.setItem("dahab_speak_replies", value ? "1" : "0");
+    if (!value && window.speechSynthesis) window.speechSynthesis.cancel();
+  }
+
   async function sendMessage(event) {
     event.preventDefault();
     const message = prompt.trim();
@@ -210,6 +242,12 @@ export default function App() {
         body: JSON.stringify({ conversationId: activeConversation, message: message || "يرجى مراجعة الملفات المرفقة.", fileIds: attached.map((file) => file.id) })
       });
       setMessages((items) => [...items, { role: "assistant", content: data.reply }]);
+      if (speakReplies && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(data.reply);
+        utterance.lang = "ar";
+        window.speechSynthesis.speak(utterance);
+      }
       await refreshConversations().catch(() => {});
     } catch (error) {
       setPendingAttachments(attachedForRetry);
@@ -299,7 +337,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <aside className={historyOpen ? "sidebar history-open" : "sidebar"}>
         <div className="brand"><span className="brand-mark">ذ</span><div><strong>دهب AI</strong><small>ذكاء اصطناعي للجميع</small></div></div>
         <button className="new-work" onClick={newConversation}>＋ <span>محادثة جديدة</span></button>
         <div className="side-label">الأدوات</div>
@@ -324,7 +362,30 @@ export default function App() {
         </div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb">دهب AI <span>/</span> {current.title}</div><div style={{display:"flex",alignItems:"center",gap:10}}><NotificationsInbox token={token} /><div className="owner-pill"><span className="online-dot" /> {user?.isGuest ? "وضع الزائر · محادثة مؤقتة" : "حساب مستقل"}</div></div></header>
+        <header className="topbar">
+          <div className="topbar-leading">
+            <button type="button" className="header-action history-toggle" onClick={() => setHistoryOpen(v => !v)} aria-label="المحادثات السابقة" title="المحادثات السابقة">☰</button>
+            <button type="button" className="header-action back-to-chat" onClick={() => { setActive("chat"); setHistoryOpen(true); }} title="العودة للمحادثات">← المحادثات</button>
+            <div className="breadcrumb">دهب AI <span>/</span> {current.title}</div>
+          </div>
+          <div className="topbar-actions">
+            <button type="button" className="header-action" onClick={() => { setSettingsOpen(v=>!v); setAccountOpen(false); }} aria-label="الإعدادات" title="الإعدادات">⚙</button>
+            <button type="button" className="header-action" onClick={() => { setAccountOpen(v=>!v); setSettingsOpen(false); }} aria-label="الحساب" title="الحساب">♙</button>
+            <NotificationsInbox token={token} />
+            <div className="owner-pill"><span className="online-dot" /> {user?.isGuest ? "وضع الزائر · محادثة مؤقتة" : "حساب مستقل"}</div>
+          </div>
+          {settingsOpen && <div className="header-popover" role="dialog" aria-label="الإعدادات">
+            <div className="popover-heading"><b>الإعدادات</b><button type="button" onClick={()=>setSettingsOpen(false)}>×</button></div>
+            <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدم صوت الجهاز العربي عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)} /></label>
+            <p className="settings-note">الإملاء الصوتي يحتاج السماح للمتصفح باستخدام الميكروفون.</p>
+          </div>}
+          {accountOpen && <div className="header-popover account-popover" role="dialog" aria-label="الحساب">
+            <div className="popover-heading"><b>حسابك</b><button type="button" onClick={()=>setAccountOpen(false)}>×</button></div>
+            <b>{user?.displayName || "حسابك"}</b><small>{user?.email || "وضع الزائر"}</small>
+            <small>{user?.role === "owner" ? "المالك" : user?.isGuest ? "زائر" : "حساب مستخدم"}</small>
+            <button type="button" className="logout-button" onClick={logout}>{user?.isGuest ? "إنهاء الزيارة" : "تسجيل الخروج"}</button>
+          </div>}
+        </header>
         <section className="workspace">
           <div className="welcome">
             <div className="eyebrow"><span /> مساحة الذكاء الاصطناعي</div>
@@ -339,7 +400,7 @@ export default function App() {
             <form className="prompt-box" onSubmit={sendMessage}>
               <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} maxLength={12000} placeholder="اكتب رسالتك إلى دهب AI..." aria-label="رسالتك" />
               {pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((file) => <span className="attachment-chip" key={file.id}>{file.file_name}<button type="button" aria-label="إزالة المرفق" onClick={() => setPendingAttachments((items) => items.filter((item) => item.id !== file.id))}>×</button></span>)}</div>}
-              <div className="prompt-actions">{!user?.isGuest && <label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label>}<span>{user?.isGuest ? (sending ? "دهب AI يجهّز الرد..." : "وضع الزائر · دون مرفقات") : uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف"}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
+              <div className="prompt-actions"><button type="button" className={voiceListening ? "voice-button listening" : "voice-button"} onClick={toggleVoiceInput} aria-label="الإملاء الصوتي">{voiceListening ? "■ إيقاف الصوت" : "🎙 صوت"}</button>{!user?.isGuest && <label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label>}<span>{voiceError || (user?.isGuest ? (sending ? "دهب AI يجهّز الرد..." : "وضع الزائر · دون مرفقات") : uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف")}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
             </form>
             {!user?.isGuest && <><div className="quick-title">ابدأ باستخدام أدواتك</div>
             <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div></>}
