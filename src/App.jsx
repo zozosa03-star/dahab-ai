@@ -349,6 +349,10 @@ export default function App() {
         return last?.role === "user" && last.content === (message || "يرجى مراجعة الملفات المرفقة.") ? items.slice(0, -1) : items;
       });
       setChatError(error.message || "تعذر إرسال الرسالة");
+      if (voiceSessionRef.current) {
+        voiceTurnBusyRef.current = false;
+        startVoiceRecognition();
+      }
     } finally {
       setSending(false);
       if (voiceSessionRef.current && voiceTurnBusyRef.current && !window.speechSynthesis) {
@@ -400,6 +404,8 @@ export default function App() {
   }
 
   function logout() {
+    stopVoiceConversation();
+    window.__dahabRecognition?.stop?.();
     sessionStorage.removeItem("dahab_session");
     setToken(""); setUser(null); setConversations([]); setMessages([]);
     setConversationId(""); setPassword(""); setActive("chat");
