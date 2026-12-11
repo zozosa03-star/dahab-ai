@@ -362,3 +362,10 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .image-studio-result img{display:block;width:100%;max-height:620px;object-fit:contain;border-radius:14px;background:#111}
 .image-studio-result a{justify-self:start}
 .image-studio-note{margin-top:16px}
+
+
+.voice-workspace{display:grid;gap:12px}
+.voice-workspace textarea{width:100%;padding:12px;border:1px solid var(--line,#ccc);border-radius:12px;background:var(--surface,#fff);color:inherit;font:inherit;resize:vertical}
+.voice-workspace .voice-button{justify-self:start}
+.voice-workspace .setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--line,#ddd);border-radius:12px}
+.voice-workspace>small{color:var(--muted,#777);line-height:1.6}
