@@ -22,6 +22,9 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [ownerClaimPassword, setOwnerClaimPassword] = useState("");
+  const [ownerClaimBusy, setOwnerClaimBusy] = useState(false);
+  const [ownerClaimError, setOwnerClaimError] = useState("");
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState("chat");
   const [conversations, setConversations] = useState([]);
@@ -156,6 +159,27 @@ export default function App() {
     } catch (error) { setChatError(error.message); }
   }
 
+  async function claimOwner(event) {
+    event.preventDefault();
+    if (!ownerClaimPassword || ownerClaimBusy) return;
+    setOwnerClaimBusy(true);
+    setOwnerClaimError("");
+    try {
+      await api("/api/v2/auth/claim-owner", {
+        method: "POST",
+        body: JSON.stringify({ ownerPassword: ownerClaimPassword })
+      });
+      const data = await api("/api/v2/auth/me");
+      setUser(data.user);
+      setOwnerClaimPassword("");
+      setOwnerClaimError("");
+    } catch (error) {
+      setOwnerClaimError(error.message || "تعذر تفعيل حساب المالك");
+    } finally {
+      setOwnerClaimBusy(false);
+    }
+  }
+
   function logout() {
     sessionStorage.removeItem("dahab_session");
     setToken(""); setUser(null); setConversations([]); setMessages([]);
@@ -205,6 +229,12 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="private-note"><span>♙</span><div><b>{user?.displayName || "حسابك"}</b><small>{user?.email || ""}</small></div></div>
+          {user?.role !== "owner" && <form className="owner-claim" onSubmit={claimOwner}>
+            <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
+            <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
+            {ownerClaimError && <small role="alert">{ownerClaimError}</small>}
+            <button type="submit" disabled={ownerClaimBusy || !ownerClaimPassword}>{ownerClaimBusy ? "جارٍ التحقق..." : "تفعيل حساب المالك"}</button>
+          </form>}
           <button className="logout-button sidebar-logout" onClick={logout}>تسجيل الخروج</button>
         </div>
       </aside>
