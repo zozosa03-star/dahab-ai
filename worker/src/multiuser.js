@@ -124,40 +124,19 @@ export async function handleMultiUser(request, env, url) {
     return reply({ claimed: true, role: "owner" });
   }
 
-  // Annual video access is activated only after an owner/admin verifies the Sham Cash transfer.
-  const shamCashReceiverId = "9731711f46350e9c572ddde3350cb1b5";
-  const videoAnnualPrice = 100000;
-  const videoCurrency = "SYP";
-
+  // Video billing is intentionally paused until a real AI video engine is deployed and tested.
+  // Existing payment records are retained for audit; no new payments are accepted.
   if (path === "/api/v2/video/subscription" && request.method === "GET") {
-    const subscription = await env.DB.prepare(
-      "SELECT starts_at, expires_at FROM video_subscriptions WHERE user_id = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
-    ).bind(user.id).first();
-    const pending = await env.DB.prepare(
-      "SELECT id, status, created_at FROM video_payment_requests WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"
-    ).bind(user.id).first();
     return reply({
-      enabled: Boolean(subscription),
-      subscription: subscription || null,
-      pendingPayment: pending || null,
-      offer: { provider: "sham_cash", receiverId: shamCashReceiverId, amount: videoAnnualPrice, currency: videoCurrency, period: "annual" }
+      enabled: false,
+      subscription: null,
+      pendingPayment: null,
+      offer: { available: false, provider: null, receiverId: null, amount: null, currency: "SYP", period: "annual" }
     });
   }
 
   if (path === "/api/v2/video/payment-requests" && request.method === "POST") {
-    const body = await readJson(request);
-    const reference = typeof body?.senderReference === "string" ? body.senderReference.trim() : "";
-    const senderName = typeof body?.senderName === "string" ? body.senderName.trim().slice(0,100) : "";
-    if (reference.length < 4 || reference.length > 120) return reply({ error: "أدخل رقم أو مرجع عملية شام كاش بشكل صحيح." }, 400);
-    const existing = await env.DB.prepare(
-      "SELECT id FROM video_payment_requests WHERE user_id = ? AND status = 'pending' LIMIT 1"
-    ).bind(user.id).first();
-    if (existing) return reply({ error: "لديك طلب دفع قيد المراجعة بالفعل." }, 409);
-    const id = crypto.randomUUID();
-    await env.DB.prepare(
-      "INSERT INTO video_payment_requests (id,user_id,receiver_id,amount,currency,sender_reference,sender_name) VALUES (?,?,?,?,?,?,?)"
-    ).bind(id,user.id,shamCashReceiverId,videoAnnualPrice,videoCurrency,reference,senderName).run();
-    return reply({ request: { id, status: "pending", amount: videoAnnualPrice, currency: videoCurrency } }, 201);
+    return reply({ error: "الدفع لصناعة الفيديو متوقف حالياً حتى تشغيل محرك فيديو حقيقي واختباره." }, 503);
   }
 
   if (path === "/api/v2/admin/video-payment-requests" && request.method === "GET") {
