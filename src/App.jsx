@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import VideoAccess from "./VideoAccess.jsx";
 import ImageStudio from "./ImageStudio.jsx";
+import BotStudio from "./BotStudio.jsx";
 import VideoPaymentsAdmin from "./VideoPaymentsAdmin.jsx";
 import BrowserWorkspace from "./BrowserWorkspace.jsx";
 import ProjectStudio from "./ProjectStudio.jsx";
@@ -16,6 +17,7 @@ const tools = [
   { id: "images", title: "صناعة الصور", icon: "▧", desc: "إنشاء الصور والتصاميم" },
   { id: "video", title: "صناعة الفيديو", icon: "▶", desc: "استوديو الفيديو" },
   { id: "voice", title: "الصوت المباشر", icon: "♫", desc: "تحدث مع دهب AI" },
+  { id: "bots", title: "استوديو البوتات", icon: "♧", desc: "جهّز بوت Messenger لقناتك" },
   { id: "code", title: "البرمجة", icon: "⌘", desc: "أنشئ مشاريعك وبرامجك" },
   { id: "projects", title: "مساحة المشاريع", icon: "▤", desc: "ملفات ومشاريعك" },
   { id: "files", title: "ملفاتي", icon: "▧", desc: "رفع وتنزيل وإدارة ملفاتك الخاصة" },
@@ -509,7 +511,7 @@ export default function App() {
               <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدام صوت الجهاز عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)}/></label>
               <div className="prompt-actions"><button type="button" onClick={()=>setActive("chat")}>العودة للمحادثة</button><button type="button" onClick={()=>{setActive("chat");}}>مراجعة النص في المحادثة</button></div>
               <small>تعمل المحادثة الصوتية على شكل أدوار: تستمع لك، ترسل كلامك، ثم تقرأ الرد وتستمع مجدداً. ليست بثاً صوتياً فورياً مفتوحاً.</small>
-            </div> : active === "images" ? <ImageStudio token={token} /> : active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
+            </div> : active === "bots" ? <BotStudio /> : active === "images" ? <ImageStudio token={token} /> : active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {user?.isGuest && <div className="guest-notice">أنت تتصفح كزائر. محادثات الزيارة مؤقتة ولا تُنقل تلقائياً إلى حساب جديد.</div>}
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p>{item.attachments?.length > 0 && <div className="message-attachments">{item.attachments.map((file) => <button type="button" key={file.id} className="attachment-chip" onClick={() => downloadChatAttachment(file)}>▤ {file.file_name} · تنزيل</button>)}</div>}</article>)}</div>}
