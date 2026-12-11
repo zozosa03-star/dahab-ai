@@ -703,6 +703,10 @@ test("chat requests have a bounded completion length and user attribution", asyn
   assert.equal(response.status,200);
   assert.equal(e.AI.aiCalls[0].max_completion_tokens,1024);
   assert.equal(e.AI.aiCalls[0].user,[...e.DB.users.keys()][0]);
+  assert.match(e.AI.aiCalls[0].messages[0].content,/رائد/);
+  assert.match(e.AI.aiCalls[0].messages[0].content,/Raaddeeb/);
+  assert.match(e.AI.aiCalls[0].messages[0].content,/Gemma من Google/);
+  assert.match(e.AI.aiCalls[0].messages[0].content,/لا تنسب تطوير دهب AI إلى Google/);
 });
 
 
