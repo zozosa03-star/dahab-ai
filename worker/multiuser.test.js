@@ -209,9 +209,6 @@ test("only the first authenticated account with the owner password can claim the
   const tokenTwo = await register("second@example.com","Second");
   const secondClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenTwo),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(secondClaim.status,403);
-  const tokenTwo = await register("second@example.com","Second");
-  const secondClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenTwo),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
-  assert.equal(secondClaim.status,403);
   const secondMe = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/auth/me"));
   assert.equal((await secondMe.json()).user.role,"user");
   const wrongEmail = await register("not-owner@example.com","Not Owner");
