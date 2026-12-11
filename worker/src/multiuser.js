@@ -66,7 +66,7 @@ async function authenticate(request, env) {
     const payload = JSON.parse(new TextDecoder().decode(base64UrlDecode(encoded)));
     if (!payload.sub || !payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) return null;
     const user = await env.DB.prepare("SELECT id,email,display_name,role,status FROM users WHERE id = ?").bind(payload.sub).first();
-    return user && user.status === "active" ? user : null;
+    return user && user.status === "active" ? { ...user, is_guest: payload.guest === true } : null;
   } catch { return null; }
 }
 async function readJson(request) {
@@ -108,6 +108,23 @@ export async function handleMultiUser(request, env, url) {
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return reply({ error: "إعداد الجلسات غير مكتمل." }, 503);
 
+  if (path === "/api/v2/auth/guest" && request.method === "POST") {
+    // Guest identities are temporary, isolated accounts. They receive the free
+    // quota and cannot claim owner privileges or access another user's data.
+    const id = crypto.randomUUID();
+    const email = "guest-" + id + "@guest.dahab.invalid";
+    const name = "زائر";
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const oneTimePassword = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await passwordHash(oneTimePassword, salt);
+    await env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?,?,?,?,'user','active')")
+      .bind(id,email,name,hash,base64UrlEncode(salt)).run();
+    await env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id).run();
+    await env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id).run();
+    const token = await sign({ sub:id, guest:true, exp:Math.floor(Date.now() / 1000) + SESSION_SECONDS },env.SESSION_SECRET);
+    return reply({ token, expiresIn:SESSION_SECONDS, user:{ id, email:null, displayName:name, role:"user", isGuest:true } },201);
+  }
+
   if (path === "/api/v2/auth/register" && request.method === "POST") {
     const body = await readJson(request);
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -145,7 +162,7 @@ export async function handleMultiUser(request, env, url) {
   const user = await authenticate(request, env);
   if (!user) return reply({ error: "يلزم تسجيل الدخول." }, 401);
   if (path === "/api/v2/auth/me" && request.method === "GET") {
-    return reply({ user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role } });
+    return reply({ user: { id: user.id, email: user.is_guest ? null : user.email, displayName: user.display_name, role: user.role, isGuest: user.is_guest === true } });
   }
 
   if (path === "/api/v2/subscription" && request.method === "GET") {
@@ -295,6 +312,7 @@ export async function handleMultiUser(request, env, url) {
   // prove the existing server-side owner password. The SQL guard prevents
   // a second owner even if two requests arrive at nearly the same time.
   if (path === "/api/v2/auth/claim-owner" && request.method === "POST") {
+    if (user.is_guest) return reply({ error: "يجب إنشاء حساب دائم قبل تفعيل صلاحيات المالك." }, 403);
     if (user.role === "owner") return reply({ claimed: true, role: "owner" });
     const body = await readJson(request);
     const supplied = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
