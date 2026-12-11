@@ -74,10 +74,10 @@ function database() {
             const ownerExists = [...users.values()].some((u) => u.role === "owner");
             if (target && target.role === "user" && target.status === "active" && !ownerExists) target.role = "owner";
             return { meta: { changes: target?.role === "owner" && !ownerExists ? 1 : 0 } };
-          } else if (sql.startsWith("INSERT INTO user_memory") || sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users SET last_login_at")) {
-            return { meta: { changes: 1 } };
           } else if (sql.startsWith("INSERT INTO user_memory")) {
             const [user_id,summary] = values; userMemory.set(user_id,summary);
+          } else if (sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users SET last_login_at")) {
+            return { meta: { changes: 1 } };
           } else if (sql.startsWith("INSERT INTO user_subscriptions")) {
             const [user_id,plan_id,starts_at,expires_at,granted_by] = values;
             subscriptions.set(user_id,{user_id,plan_id,status:"active",starts_at,expires_at,granted_by});
