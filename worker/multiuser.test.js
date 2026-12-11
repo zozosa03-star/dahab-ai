@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), userFiles = new Map(), userMemory = new Map(), projects = new Map();
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), creationUsage = new Map(), userFiles = new Map(), userMemory = new Map(), projects = new Map();
   return {
-    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, userFiles, userMemory, projects,
+    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, creationUsage, userFiles, userMemory, projects,
     async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
@@ -20,6 +20,14 @@ function database() {
       return {
         bind(...args) { values = args; return this; },
         async first() {
+          if (sql.startsWith("INSERT INTO user_monthly_usage") && sql.includes("creation_credits_used")) {
+            const [user_id,month_key,limit] = values;
+            const key = user_id + ":" + month_key;
+            const current = creationUsage.get(key) || 0;
+            if (current >= limit) return null;
+            creationUsage.set(key,current + 1);
+            return { creation_credits_used: current + 1 };
+          }
           if (sql.startsWith("INSERT INTO user_monthly_usage")) {
             const [user_id,month_key,limit] = values;
             const key = user_id + ":" + month_key;
@@ -27,6 +35,11 @@ function database() {
             if (current >= limit) return null;
             monthlyUsage.set(key,current + 1);
             return { requests_used: current + 1 };
+          }
+          if (sql.includes("SELECT requests_used,creation_credits_used FROM user_monthly_usage")) {
+            const [user_id,month_key] = values;
+            const key = user_id + ":" + month_key;
+            return { requests_used: monthlyUsage.get(key) || 0, creation_credits_used: creationUsage.get(key) || 0 };
           }
           if (sql.includes("SELECT requests_used FROM user_monthly_usage")) {
             const [user_id,month_key] = values;
@@ -62,6 +75,12 @@ function database() {
           return { results: [] };
         },
         async run() {
+          if (sql.startsWith("UPDATE user_monthly_usage SET creation_credits_used=CASE")) {
+            const [user_id,month_key] = values;
+            const key = user_id + ":" + month_key;
+            creationUsage.set(key,Math.max(0,(creationUsage.get(key) || 0)-1));
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("UPDATE user_monthly_usage SET requests_used=CASE")) {
             const [user_id,month_key] = values;
             const key = user_id + ":" + month_key;
@@ -341,7 +360,7 @@ test("public plan catalogue shows owner-approved monthly prices without enabling
   const response = await handleMultiUser(request("/api/v2/plans"),env(),new URL("https://api.example.test/api/v2/plans"));
   assert.equal(response.status,200);
   const data = await response.json();
-  assert.deepEqual(data.plans.map((p) => [p.id,p.price]), [["free",0],["start",100],["plus",250],["business",500]]);
+  assert.deepEqual(data.plans.map((p) => [p.id,p.price,p.monthlyMessages,p.monthlyCreationCredits]), [["free",0,20,6],["start",100,100,12],["plus",250,300,24],["business",500,1000,48]]);
   assert.equal(data.paymentsEnabled,false);
 });
 
@@ -452,6 +471,40 @@ test("monthly AI message quotas are enforced on the server for the free plan", a
   assert.equal(data.usage.monthlyLimit,20);
   assert.equal(data.usage.requestsUsed,20);
   assert.equal(data.usage.remaining,0);
+});
+
+test("image generation uses separate monthly creation credits and refunds failures", async () => {
+  const e = env();
+  let imageCalls = 0;
+  e.AI.run = async () => { imageCalls += 1; return { image: "aGVsbG8=" }; };
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"image-credit-user@example.com",displayName:"Image Credit User",password:"long-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await registered.json()).token;
+  for (let i = 0; i < 6; i++) {
+    const response = await handleMultiUser(request("/api/v2/video/generate-image","POST",{prompt:"A cinematic landscape"},token),e,new URL("https://api.example.test/api/v2/video/generate-image"));
+    assert.equal(response.status,200);
+  }
+  const blocked = await handleMultiUser(request("/api/v2/video/generate-image","POST",{prompt:"One more image"},token),e,new URL("https://api.example.test/api/v2/video/generate-image"));
+  assert.equal(blocked.status,429);
+  assert.equal((await blocked.json()).code,"CREATION_LIMIT_REACHED");
+  assert.equal(imageCalls,6);
+  const status = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  const usage = (await status.json()).usage;
+  assert.equal(usage.creationCreditsUsed,6);
+  assert.equal(usage.monthlyCreationCredits,6);
+  assert.equal(usage.creationCreditsRemaining,0);
+
+  const failedEnv = env();
+  failedEnv.AI.run = async () => { throw new Error("provider unavailable"); };
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"image-credit-refund@example.com",displayName:"Image Credit Refund",password:"long-password-123"
+  }),failedEnv,new URL("https://api.example.test/api/v2/auth/register"));
+  const failedToken = (await signup.json()).token;
+  const failed = await handleMultiUser(request("/api/v2/video/generate-image","POST",{prompt:"A mountain"},failedToken),failedEnv,new URL("https://api.example.test/api/v2/video/generate-image"));
+  assert.equal(failed.status,502);
+  const afterFailure = await handleMultiUser(request("/api/v2/subscription","GET",undefined,failedToken),failedEnv,new URL("https://api.example.test/api/v2/subscription"));
+  assert.equal((await afterFailure.json()).usage.creationCreditsUsed,0);
 });
 
 test("failed AI generation releases the reserved monthly quota", async () => {
