@@ -133,7 +133,7 @@ const env = () => {
     fileObjects: objects,
     SESSION_SECRET: "a-secure-session-secret-that-is-long-enough-for-tests",
     OWNER_PASSWORD: "owner-secret-password-for-tests",
-    aiCalls: [], AI: { async run(model, input) { this.aiCalls.push(input); return { response: "أهلاً بك" }; } }
+    aiCalls: [], AI: { aiCalls: [], async run(model, input) { this.aiCalls.push(input); return { response: "أهلاً بك" }; } }
   };
 };
 
@@ -238,7 +238,7 @@ test("chat reads a user's attached text file as model context", async () => {
   const fileId = (await uploaded.json()).file.id;
   const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"اقرأ الملف",fileIds:[fileId]},token),e,new URL("https://api.example.test/api/v2/chat"));
   assert.equal(response.status,200);
-  assert.match(e.aiCalls[0].messages.at(-1).content,/unique attachment text/);
+  assert.match(e.AI.aiCalls[0].messages.at(-1).content,/unique attachment text/);
   assert.equal(JSON.parse(e.DB.messages[0].attachments_json)[0].id,fileId);
 });
 
