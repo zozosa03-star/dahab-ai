@@ -144,3 +144,20 @@ test("CORS allows only exact HTTPS origins from the configured allowlist", async
   assert.equal(blocked.status, 403);
   assert.equal(blocked.headers.get("access-control-allow-origin"), null);
 });
+
+test("video payments stay disabled until a real video engine is available", async () => {
+  const e = env();
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"video-user@example.com",displayName:"Video User",password:"long-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await registered.json()).token;
+  const status = await handleMultiUser(request("/api/v2/video/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/video/subscription"));
+  assert.equal(status.status,200);
+  const offer = (await status.json()).offer;
+  assert.equal(offer.available,false);
+  assert.equal(offer.amount,null);
+  const payment = await handleMultiUser(request("/api/v2/video/payment-requests","POST",{
+    senderReference:"TEST-REFERENCE-1234"
+  },token),e,new URL("https://api.example.test/api/v2/video/payment-requests"));
+  assert.equal(payment.status,503);
+});
