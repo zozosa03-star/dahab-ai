@@ -380,6 +380,13 @@ export async function handleMultiUser(request, env, url) {
       const rows = await env.DB.prepare("SELECT id,role,content,attachments_json,created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at ASC LIMIT 300").bind(conversationId,user.id).all();
       return reply({ messages: rows.results || [] });
     }
+    if (!hasMessagesPath && request.method === "PATCH") {
+      const body = await readJson(request);
+      const title = typeof body?.title === "string" ? body.title.trim() : "";
+      if (!title || title.length > 160) return reply({ error: "عنوان المحادثة مطلوب ولا يتجاوز 160 حرفاً." }, 400);
+      await env.DB.prepare("UPDATE conversations SET title=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND user_id=?").bind(title,conversationId,user.id).run();
+      return reply({ updated: true, id: conversationId, title });
+    }
     if (!hasMessagesPath && request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).run();
       return reply({ deleted: true });
