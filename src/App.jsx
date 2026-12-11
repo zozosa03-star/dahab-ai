@@ -189,6 +189,7 @@ export default function App() {
       setConversationId(id);
       setMessages((data.messages || []).map((item) => ({ role: item.role, content: item.content, attachments: (() => { try { return JSON.parse(item.attachments_json || "[]"); } catch { return []; } })() })));
       setActive("chat");
+      setHistoryOpen(false);
     } catch (error) { setChatError(error.message); }
   }
 
@@ -407,7 +408,8 @@ export default function App() {
           {settingsOpen && <div className="header-popover" role="dialog" aria-label="الإعدادات">
             <div className="popover-heading"><b>الإعدادات</b><button type="button" onClick={()=>setSettingsOpen(false)}>×</button></div>
             <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدم صوت الجهاز العربي عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)} /></label>
-            <p className="settings-note">الإملاء الصوتي يحتاج السماح للمتصفح باستخدام الميكروفون.</p>\n            <DevicePermissions />
+            <p className="settings-note">الإملاء الصوتي يحتاج السماح للمتصفح باستخدام الميكروفون.</p>
+            <DevicePermissions />
           </div>}
           {accountOpen && <div className="header-popover account-popover" role="dialog" aria-label="الحساب">
             <div className="popover-heading"><b>حسابك</b><button type="button" onClick={()=>setAccountOpen(false)}>×</button></div>
