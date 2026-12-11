@@ -10,6 +10,11 @@ function database() {
   const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [];
   return {
     users, conversations, messages, subscriptions, subscriptionEvents,
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      return results;
+    },
     prepare(sql) {
       let values = [];
       return {
