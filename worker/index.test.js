@@ -354,6 +354,14 @@ test("CORS permits only the exact Dahab AI branch preview in addition to configu
   assert.equal(allowed.status,204);
   assert.equal(allowed.headers.get("access-control-allow-origin"),preview);
 
+  const withoutConfiguredOrigin = makeEnv();
+  delete withoutConfiguredOrigin.APP_ORIGIN;
+  const previewWithoutEnv = await worker.fetch(request("/api/v2/auth/guest", {
+    method:"OPTIONS", origin:preview
+  }),withoutConfiguredOrigin);
+  assert.equal(previewWithoutEnv.status,204);
+  assert.equal(previewWithoutEnv.headers.get("access-control-allow-origin"),preview);
+
   const unrelated = await worker.fetch(request("/api/v2/auth/guest", {
     method:"OPTIONS", origin:"https://another-project.pages.dev"
   }),env);
