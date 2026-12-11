@@ -36,3 +36,26 @@ The initial migration is `migrations/0001_initial_schema.sql`. It creates the pr
 ## AI provider status
 
 The current frontend still contains a placeholder for chat and the image, video, audio, and code sections are not connected to generation providers. They must remain clearly marked as unavailable until a provider is selected, its secret is configured on the Worker, and each end-to-end workflow is implemented and tested. Do not represent a placeholder as a working AI feature.
+
+
+## Private user file storage
+
+Private uploads use a Cloudflare R2 bucket bound to the Worker as `FILES`. The API never publishes object URLs: every list, download, and delete request requires a valid user session and checks the owning `user_id` in D1.
+
+Before enabling uploads:
+
+1. Create a **private** R2 bucket in the Cloudflare account, for example `dahab-ai-private-files`.
+2. Add this binding to `wrangler.toml` after the bucket exists:
+
+```toml
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "dahab-ai-private-files"
+```
+
+3. Apply migration `0007_private_user_files.sql` to the dedicated Dahab AI D1 database.
+4. Deploy the Worker, then verify upload, download, and cross-user denial with two separate accounts.
+
+The API currently limits uploads to 5 MiB and accepts JPG, PNG, WEBP, PDF, TXT, CSV, and JSON. Downloads are forced as attachments with `nosniff`. If the R2 binding is absent, uploads return `503 PRIVATE_STORAGE_UNAVAILABLE`; no fake upload success is returned.
+
+Creating the bucket and applying migrations are operational steps and are intentionally not performed automatically. Check current Cloudflare R2 pricing and free-tier allowance before enabling storage; no paid resource should be enabled without approval.
