@@ -20,6 +20,12 @@ function database() {
       return {
         bind(...args) { values = args; return this; },
         async first() {
+          if (sql.startsWith("UPDATE user_monthly_usage SET requests_used=CASE")) {
+            const [user_id,month_key] = values;
+            const key = user_id + ":" + month_key;
+            monthlyUsage.set(key,Math.max(0,(monthlyUsage.get(key) || 0)-1));
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("INSERT INTO user_monthly_usage")) {
             const [user_id,month_key,limit] = values;
             const key = user_id + ":" + month_key;
@@ -426,4 +432,21 @@ test("monthly AI message quotas are enforced on the server for the free plan", a
   assert.equal(data.usage.monthlyLimit,20);
   assert.equal(data.usage.requestsUsed,20);
   assert.equal(data.usage.remaining,0);
+});
+
+test("failed AI generation releases the reserved monthly quota", async () => {
+  const e = env();
+  e.AI.run = async () => { throw new Error("provider unavailable"); };
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"quota-refund@example.com",displayName:"Quota Refund",password:"long-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await registered.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Quota refund"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const failed = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"جرّب"},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(failed.status,502);
+  const status = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  const data = await status.json();
+  assert.equal(data.usage.requestsUsed,0);
+  assert.equal(data.usage.remaining,20);
 });
