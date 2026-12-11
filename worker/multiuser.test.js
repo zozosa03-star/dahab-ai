@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), userFiles = new Map();
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map(), userFiles = new Map(), userMemory = new Map();
   return {
-    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, userFiles,
+    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage, userFiles, userMemory,
     async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
@@ -38,6 +38,7 @@ function database() {
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
           if (sql.includes("FROM user_subscriptions WHERE user_id")) return subscriptions.get(values[0]) || null;
+          if (sql.includes("SELECT summary FROM user_memory")) return userMemory.has(values[0]) ? { summary:userMemory.get(values[0]) } : null;
           if (sql.includes("FROM users WHERE id = ? AND status")) return users.get(values[0]) || null;
           if (sql.includes("FROM users WHERE role='owner'")) return [...users.values()].find((u) => u.role === "owner") || null;
           if (sql.includes("FROM conversations WHERE id")) {
@@ -75,6 +76,8 @@ function database() {
             return { meta: { changes: target?.role === "owner" && !ownerExists ? 1 : 0 } };
           } else if (sql.startsWith("INSERT INTO user_memory") || sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users SET last_login_at")) {
             return { meta: { changes: 1 } };
+          } else if (sql.startsWith("INSERT INTO user_memory")) {
+            const [user_id,summary] = values; userMemory.set(user_id,summary);
           } else if (sql.startsWith("INSERT INTO user_subscriptions")) {
             const [user_id,plan_id,starts_at,expires_at,granted_by] = values;
             subscriptions.set(user_id,{user_id,plan_id,status:"active",starts_at,expires_at,granted_by});
@@ -579,4 +582,30 @@ test("PDF conversion failure releases the reserved message quota", async () => {
   assert.equal(response.status,502);
   const usage = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
   assert.equal((await usage.json()).usage.requestsUsed,0);
+});
+
+test("private memory is isolated per user and included only in that user's AI context", async () => {
+  const e = env();
+  const register = async (email) => {
+    const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"Memory User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+    return (await response.json()).token;
+  };
+  const tokenA = await register("memory-a@example.com");
+  const tokenB = await register("memory-b@example.com");
+  const save = await handleMultiUser(request("/api/v2/memory","PUT",{summary:"أفضل أن تكون الإجابات باللهجة السورية، ومشروعي اسمه مشروع خاص أ."},tokenA),e,new URL("https://api.example.test/api/v2/memory"));
+  assert.equal(save.status,200);
+  const readA = await handleMultiUser(request("/api/v2/memory","GET",undefined,tokenA),e,new URL("https://api.example.test/api/v2/memory"));
+  assert.match((await readA.json()).memory,/مشروعي اسمه مشروع خاص أ/);
+  const readB = await handleMultiUser(request("/api/v2/memory","GET",undefined,tokenB),e,new URL("https://api.example.test/api/v2/memory"));
+  assert.equal((await readB.json()).memory,"");
+  const createdA = await handleMultiUser(request("/api/v2/conversations","POST",{title:"A"},tokenA),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationA = (await createdA.json()).id;
+  const createdB = await handleMultiUser(request("/api/v2/conversations","POST",{title:"B"},tokenB),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationB = (await createdB.json()).id;
+  await handleMultiUser(request("/api/v2/chat","POST",{conversationId:conversationA,message:"مرحبا"},tokenA),e,new URL("https://api.example.test/api/v2/chat"));
+  await handleMultiUser(request("/api/v2/chat","POST",{conversationId:conversationB,message:"مرحبا"},tokenB),e,new URL("https://api.example.test/api/v2/chat"));
+  const systemA = e.AI.aiCalls[0].messages[0].content;
+  const systemB = e.AI.aiCalls[1].messages[0].content;
+  assert.match(systemA,/مشروعي اسمه مشروع خاص أ/);
+  assert.doesNotMatch(systemB,/مشروعي اسمه مشروع خاص أ/);
 });
