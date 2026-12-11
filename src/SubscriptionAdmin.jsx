@@ -18,6 +18,9 @@ export default function SubscriptionAdmin({ token }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [history, setHistory] = useState([]);
+  const [currentSubscription, setCurrentSubscription] = useState(null);
+  const [actionNote, setActionNote] = useState("");
 
   async function request(path, options = {}) {
     const response = await fetch(API + path, {
@@ -31,6 +34,27 @@ export default function SubscriptionAdmin({ token }) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "تعذر تنفيذ الطلب");
     return data;
+  }
+
+  async function loadSubscription(item) {
+    setSelected(item); setHistory([]); setCurrentSubscription(null); setError(""); setMessage(""); setBusy(true);
+    try {
+      const data = await request("/api/v2/admin/subscriptions?userId=" + encodeURIComponent(item.id));
+      setHistory(data.history || []); setCurrentSubscription(data.currentSubscription || null);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function cancelSubscription() {
+    if (!selected || busy || actionNote.trim().length < 3) return;
+    if (!window.confirm("تأكيد إيقاف اشتراك هذا المستخدم؟")) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await request("/api/v2/admin/subscriptions/" + encodeURIComponent(selected.id) + "/cancel", { method: "POST", body: JSON.stringify({ note: actionNote }) });
+      setMessage("تم إيقاف الاشتراك وتوثيق السبب في السجل."); setActionNote("");
+      await loadSubscription(selected);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
   }
 
   async function searchUsers(event) {
@@ -51,7 +75,7 @@ export default function SubscriptionAdmin({ token }) {
     try {
       const data = await request("/api/v2/admin/subscriptions", {
         method: "POST",
-        body: JSON.stringify({ userId: selected.id, planId, durationDays: Number(durationDays), note })
+        body: JSON.stringify(payload)
       });
       setMessage("تم تسجيل الخطة للحساب المحدد حتى " + new Date(data.expiresAt).toLocaleDateString("ar-SY") + ".");
       setNote("");
@@ -69,12 +93,12 @@ export default function SubscriptionAdmin({ token }) {
         <div><input id="subscription-user-search" value={query} onChange={e => setQuery(e.target.value)} minLength={2} placeholder="البريد الإلكتروني أو الاسم أو معرّف الحساب" required /><button disabled={busy || query.trim().length < 2}>{busy ? "..." : "بحث"}</button></div>
       </form>
       {users.length > 0 && <div className="subscription-user-list">
-        {users.map(item => <button type="button" key={item.id} className={selected?.id === item.id ? "subscription-user selected" : "subscription-user"} onClick={() => { setSelected(item); setMessage(""); setError(""); }}>
+        {users.map(item => <button type="button" key={item.id} className={selected?.id === item.id ? "subscription-user selected" : "subscription-user"} onClick={() => loadSubscription(item)}>
           <b>{item.display_name || "بدون اسم"}</b><span>{item.email}</span><small>{item.status === "active" ? "حساب نشط" : "حساب موقوف"} · {item.id}</small>
         </button>)}
       </div>}
       {selected && <form className="subscription-grant" onSubmit={grant}>
-        <h3>تعيين خطة للمستخدم</h3>
+        <h3>{currentSubscription?.status === "active" && currentSubscription.expires_at > new Date().toISOString() ? "تعديل الاشتراك الحالي" : "تعيين خطة للمستخدم"}</h3>
         <p>{selected.display_name} — {selected.email}</p>
         <label htmlFor="subscription-plan">الخطة</label>
         <select id="subscription-plan" value={planId} onChange={e => setPlanId(e.target.value)}>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select>
@@ -82,8 +106,19 @@ export default function SubscriptionAdmin({ token }) {
         <input id="subscription-days" type="number" min="1" max="365" value={durationDays} onChange={e => setDurationDays(e.target.value)} required />
         <label htmlFor="subscription-note">سبب التعيين / مرجع التحقق</label>
         <textarea id="subscription-note" value={note} onChange={e => setNote(e.target.value)} minLength={3} maxLength={300} required placeholder="مثلاً: تم التحقق من استلام المبلغ يدوياً" />
-        <button type="submit" disabled={busy || note.trim().length < 3 || !durationDays}>{busy ? "جارٍ الحفظ..." : "حفظ الخطة وتسجيلها"}</button>
+        <button type="submit" disabled={busy || note.trim().length < 3 || !durationDays}>{busy ? "جارٍ الحفظ..." : currentSubscription?.status === "active" && currentSubscription.expires_at > new Date().toISOString() ? "حفظ التعديل وتوثيقه" : "حفظ الخطة وتسجيلها"}</button>
       </form>}
+      {selected && <div className="subscription-history">
+        <h3>الاشتراك الحالي وسجل العمليات</h3>
+        {currentSubscription ? <p>الخطة: <b>{plans.find(p => p.id === currentSubscription.plan_id)?.name || currentSubscription.plan_id}</b> · الحالة: {currentSubscription.status === "active" && currentSubscription.expires_at > new Date().toISOString() ? "نشط" : currentSubscription.status === "cancelled" ? "ملغى" : "منتهٍ"} · الانتهاء: {new Date(currentSubscription.expires_at).toLocaleDateString("ar-SY")}</p> : <p>لا يوجد اشتراك مسجل لهذا الحساب؛ يستخدم الخطة المجانية.</p>}
+        {currentSubscription?.status === "active" && currentSubscription.expires_at > new Date().toISOString() && <div className="subscription-cancel">
+          <label htmlFor="subscription-action-note">سبب الإيقاف أو التعديل</label>
+          <textarea id="subscription-action-note" value={actionNote} onChange={e => setActionNote(e.target.value)} minLength={3} maxLength={300} placeholder="اكتب سبب الإجراء ليظهر في سجل المراجعة" />
+          <button type="button" className="secondary" disabled={busy || actionNote.trim().length < 3} onClick={cancelSubscription}>إيقاف الاشتراك</button>
+        </div>}
+        <h4>آخر العمليات</h4>
+        {history.length ? <ol>{history.map(event => <li key={event.id}><b>{event.action === "manual_grant" ? "تعيين خطة" : event.action === "adjust" ? "تعديل خطة" : event.action === "cancel" ? "إيقاف اشتراك" : event.action}</b> — {plans.find(p => p.id === event.plan_id)?.name || event.plan_id}<br /><span>{event.note}</span><small>{event.actor_name || "المالك"} · {event.created_at ? new Date(event.created_at).toLocaleString("ar-SY") : ""}</small></li>)}</ol> : <p>لا توجد عمليات سابقة.</p>}
+      </div>}
       {error && <p className="subscription-feedback error" role="alert">{error}</p>}
       {message && <p className="subscription-feedback" role="status">{message}</p>}
       <small className="subscription-caution">لا يتم تحصيل أي مبلغ من هنا. هذه اللوحة تسجّل قرار المالك فقط، وتُحفظ العملية في سجل المراجعة.</small>
