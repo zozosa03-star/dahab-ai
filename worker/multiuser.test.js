@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { handleMultiUser } from "./src/multiuser.js";
+import worker from "./src/index.js";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -96,4 +97,22 @@ test("another user cannot read or delete a conversation they do not own", async 
   const remove = await handleMultiUser(request("/api/v2/conversations/"+id,"DELETE",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/conversations/"+id));
   assert.equal(remove.status,404);
   assert.ok(e.DB.conversations.has(id));
+});
+
+
+test("CORS allows only exact HTTPS origins from the configured allowlist", async () => {
+  const e = { APP_ORIGIN: "https://dahab-ai.pages.dev, https://rebuild-multi-user-platform.dahab-ai.pages.dev" };
+  const allowed = await worker.fetch(new Request("https://api.example.test/api/v2/auth/login", {
+    method: "OPTIONS",
+    headers: { Origin: "https://rebuild-multi-user-platform.dahab-ai.pages.dev" }
+  }), e);
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://rebuild-multi-user-platform.dahab-ai.pages.dev");
+
+  const blocked = await worker.fetch(new Request("https://api.example.test/api/v2/auth/login", {
+    method: "OPTIONS",
+    headers: { Origin: "https://malicious.example" }
+  }), e);
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.headers.get("access-control-allow-origin"), null);
 });
