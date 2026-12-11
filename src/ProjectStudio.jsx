@@ -25,6 +25,12 @@ export default function ProjectStudio({ userId, token }) {
   const [previewKey, setPreviewKey] = useState(0);
 
   useEffect(() => {
+    setLoaded(false);
+    setServerReady(false);
+    setProjectId("");
+    setProjectList([]);
+    setName("موقعي الأول");
+    setFiles(starter);
     try {
       const raw = localStorage.getItem(storageKey);
       if (raw) {
@@ -95,7 +101,7 @@ export default function ProjectStudio({ userId, token }) {
     }
     initialize();
     return () => { cancelled = true; };
-  }, [loaded, token]);
+  }, [loaded, token, userId]);
 
   useEffect(() => {
     if (!serverReady || !projectId || !token) return;
