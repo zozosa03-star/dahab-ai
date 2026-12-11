@@ -382,7 +382,7 @@ export default function App() {
           </div>)}
         </div>
         <div className="sidebar-bottom">
-          <div className="private-note"><span>♙</span><div><b>{user?.displayName || "حسابك"}</b><small>{user?.email || ""}</small></div></div>
+          <div className="private-note"><span>♙</span><div><b>{user?.role === "owner" ? "raaddeeb" : (user?.displayName || "حسابك")}</b></div></div>
           {!user?.isGuest && user?.role !== "owner" && <form className="owner-claim" onSubmit={claimOwner}>
             <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
             <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
@@ -413,7 +413,7 @@ export default function App() {
           </div>}
           {accountOpen && <div className="header-popover account-popover" role="dialog" aria-label="الحساب">
             <div className="popover-heading"><b>حسابك</b><button type="button" onClick={()=>setAccountOpen(false)}>×</button></div>
-            <b>{user?.displayName || "حسابك"}</b><small>{user?.email || "وضع الزائر"}</small>
+            <b>{user?.role === "owner" ? "raaddeeb" : (user?.displayName || "حسابك")}</b>
             <small>{user?.role === "owner" ? "المالك" : user?.isGuest ? "زائر" : "حساب مستخدم"}</small>
             <button type="button" className="logout-button" onClick={logout}>{user?.isGuest ? "إنهاء الزيارة" : "تسجيل الخروج"}</button>
           </div>}
