@@ -2,6 +2,14 @@ const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-cont
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: HEADERS });
 
+function base64Encode(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
 async function readObjectTextLimit(object, maxBytes) {
   if (!object?.body?.getReader) return "";
   const reader = object.body.getReader();
@@ -500,6 +508,9 @@ export async function handleMultiUser(request, env, url) {
       if (!file) return reply({ error: "أحد الملفات المرفقة غير موجود في حسابك." }, 404);
       attachments.push({ id:file.id, file_name:file.file_name, media_type:file.media_type, byte_size:file.byte_size });
     }
+    const imageAttachments = attachments.filter((file) => ["image/jpeg","image/png","image/webp"].includes(file.media_type));
+    if (imageAttachments.length > 2) return reply({ error: "يمكن تحليل صورتين كحد أقصى في الرسالة الواحدة." }, 400);
+    if (imageAttachments.some((file) => file.byte_size > 2 * 1024 * 1024)) return reply({ error: "حجم الصورة أكبر من حد التحليل البالغ 2 ميغابايت للصورة." }, 413);
     if (!env.AI || typeof env.AI.run !== "function") return reply({ error: "محرك الذكاء الاصطناعي غير متاح حالياً." }, 503);
     const planRow = await env.DB.prepare(
       "SELECT plan_id,status,expires_at FROM user_subscriptions WHERE user_id = ?"
@@ -519,16 +530,28 @@ export async function handleMultiUser(request, env, url) {
       await env.DB.prepare("UPDATE user_monthly_usage SET requests_used=CASE WHEN requests_used > 0 THEN requests_used - 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND month_key=?")
         .bind(user.id,monthKey).run();
     };
-    await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(crypto.randomUUID(),conversationId,user.id,prompt || "يرجى مراجعة الملفات المرفقة.",JSON.stringify(attachments)).run();
+    const userMessageId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(userMessageId,conversationId,user.id,prompt || "يرجى مراجعة الملفات المرفقة.",JSON.stringify(attachments)).run();
     const history = await env.DB.prepare("SELECT role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
     const messages = [];
     let attachmentContextBytes = 0;
     for (const item of (history.results || []).reverse()) {
       let content = item.content;
+      const imageParts = [];
       if (item.role === "user" && item.attachments_json && env.FILES?.get) {
         let refs = [];
         try { refs = JSON.parse(item.attachments_json); } catch {}
         for (const ref of refs.slice(0,5)) {
+          const isImage = ["image/jpeg","image/png","image/webp"].includes(ref.media_type);
+          if (isImage && item.id === userMessageId) {
+            const ownedFile = await env.DB.prepare("SELECT object_key FROM user_files WHERE id=? AND user_id=?").bind(ref.id,user.id).first();
+            if (!ownedFile) continue;
+            const object = await env.FILES.get(ownedFile.object_key);
+            if (!object || typeof object.arrayBuffer !== "function") continue;
+            const bytes = new Uint8Array(await object.arrayBuffer());
+            imageParts.push({ type:"image_url", image_url:{ url:"data:" + ref.media_type + ";base64," + base64Encode(bytes) } });
+            continue;
+          }
           if (!["text/plain","text/csv","application/json"].includes(ref.media_type)) continue;
           const ownedFile = await env.DB.prepare("SELECT object_key FROM user_files WHERE id=? AND user_id=?").bind(ref.id,user.id).first();
           if (!ownedFile) continue;
@@ -541,7 +564,7 @@ export async function handleMultiUser(request, env, url) {
           content += "\n\n[محتوى الملف المرفق: " + ref.file_name + "]\n" + extracted;
         }
       }
-      messages.push({ role:item.role, content });
+      messages.push(imageParts.length ? { role:item.role, content:[{ type:"text", text:content }, ...imageParts] } : { role:item.role, content });
     }
     try {
       const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
