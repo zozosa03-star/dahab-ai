@@ -122,3 +122,11 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .video-payment-form{display:grid;gap:9px;text-align:right;margin-top:20px}.video-payment-form label{font-size:11px;color:#c7b98e}.video-payment-form input{width:100%;padding:12px;border:1px solid #51432a;border-radius:9px;background:#0d0e0c;color:#f4f0e7;font:inherit}
 .video-payment-form button{margin-top:8px}.video-payment-form button:disabled{opacity:.5;cursor:not-allowed}
 .video-access-error{color:#ff9c91;font-size:11px}.video-access-notice{color:#d9c58d;font-size:11px;line-height:1.8}.video-access-footnote{display:block;margin-top:18px;color:#817b70;font-size:9px;line-height:1.9}
+
+
+.payments-admin{max-width:850px;margin:0 auto;padding:24px;border:1px solid #51432a;border-radius:16px;background:#14140f;color:#eee9dc}
+.payments-admin-head{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:20px}.payments-admin-head span{font-size:10px;letter-spacing:1px;color:#d7b96f}.payments-admin-head h2{font-size:20px;margin:7px 0}.payments-admin-head p,.payments-admin small{font-size:11px;color:#a79e8b}
+.payments-admin button{border:1px solid #68532d;border-radius:8px;padding:10px 13px;background:#2b2417;color:#e8d29c;cursor:pointer}
+.payments-list{display:grid;gap:12px}.payment-request{padding:15px;border:1px solid #393225;border-radius:11px;background:#10110e}.payment-request p{font-size:12px;color:#c7c0b2;overflow-wrap:anywhere}.payment-request code{color:#f0d99e}.payment-request-top{display:flex;justify-content:space-between;align-items:center}.payment-status{font-size:10px;padding:5px 9px;border-radius:20px;background:#302b20;color:#e4cc91}.payment-status.approved{background:#193327;color:#9ee0b6}.payment-status.rejected{background:#3b2220;color:#f0aaa0}
+.payment-review-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}.payment-review-actions button:first-child{background:#d9bb75;color:#21190c}.payment-review-actions button:last-child{background:#32201d;color:#efb0a6;border-color:#69423b}.payment-review-actions button:disabled{opacity:.5}.payments-empty{padding:20px;text-align:center;color:#aaa}
+@media(max-width:600px){.payments-admin{padding:15px}.payments-admin-head{align-items:flex-start}.payments-admin-head h2{font-size:17px}}
