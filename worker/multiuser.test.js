@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], monthlyUsage = new Map();
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [], accountEvents = [], monthlyUsage = new Map();
   return {
-    users, conversations, messages, subscriptions, subscriptionEvents, monthlyUsage,
+    users, conversations, messages, subscriptions, subscriptionEvents, accountEvents, monthlyUsage,
     async batch(statements) {
       const results = [];
       for (const statement of statements) results.push(await statement.run());
@@ -33,6 +33,8 @@ function database() {
             return { requests_used: monthlyUsage.get(user_id + ":" + month_key) || 0 };
           }
           if (sql.includes("SELECT id,email,display_name,status FROM users WHERE id")) return users.get(values[0]) || null;
+          if (sql.includes("SELECT id,email,display_name,role,status,created_at,last_login_at FROM users")) return users.get(values[0]) || null;
+          if (sql.includes("SELECT COUNT(*) AS conversations_count")) return { conversations_count: [...conversations.values()].filter(x => x.user_id === values[0]).length, last_conversation_at: null };
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
           if (sql.includes("FROM user_subscriptions WHERE user_id")) return subscriptions.get(values[0]) || null;
@@ -46,6 +48,7 @@ function database() {
         },
         async all() {
           if (sql.includes("FROM subscription_events")) return { results: subscriptionEvents };
+          if (sql.includes("FROM user_account_events")) return { results: accountEvents };
           if (sql.includes("FROM conversations WHERE user_id")) return { results: [...conversations.values()].filter((c) => c.user_id === values[0]) };
           if (sql.includes("FROM messages WHERE conversation_id")) return { results: messages.filter((m) => m.conversation_id === values[0] && m.user_id === values[1]) };
           return { results: [] };
@@ -64,6 +67,10 @@ function database() {
           } else if (sql.startsWith("INSERT INTO user_subscriptions")) {
             const [user_id,plan_id,starts_at,expires_at,granted_by] = values;
             subscriptions.set(user_id,{user_id,plan_id,status:"active",starts_at,expires_at,granted_by});
+          } else if (sql.startsWith("INSERT INTO user_account_events")) {
+            accountEvents.push({ id: values[0], user_id: values[1], action: values[2], actor_user_id: values[3], reason: values[4], created_at: "now" });
+          } else if (sql.startsWith("UPDATE users SET status=")) {
+            const [status,id] = values; const target=users.get(id); if(target) target.status=status;
           } else if (sql.startsWith("INSERT INTO subscription_events")) {
             subscriptionEvents.push({ id: values[0], user_id: values[1], plan_id: values[2], action: sql.includes("'cancel'") ? "cancel" : sql.includes("'adjust'") ? "adjust" : "manual_grant", actor_user_id: values[3], note: values[4], starts_at: values[5], expires_at: values[6], created_at: "now" });
           } else if (sql.startsWith("UPDATE user_subscriptions SET status='cancelled'")) {
@@ -255,6 +262,36 @@ test("ordinary users cannot read subscription administration history", async () 
   const token = (await registered.json()).token;
   const response = await handleMultiUser(request("/api/v2/admin/subscriptions?userId=abc","GET",undefined,token),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
   assert.equal(response.status,403);
+});
+
+
+test("owner can suspend and reactivate a user with audited reasons", async () => {
+  const e = env();
+  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"account-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerToken = (await ownerReg.json()).token;
+  await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"account-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const customer = await userReg.json();
+  const suspend = await handleMultiUser(request("/api/v2/admin/users/"+customer.user.id+"/status","POST",{status:"suspended",reason:"مخالفة شروط الاستخدام"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/users/"+customer.user.id+"/status"));
+  assert.equal(suspend.status,200);
+  assert.equal(e.DB.users.get(customer.user.id).status,"suspended");
+  const oldSession = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,customer.token),e,new URL("https://api.example.test/api/v2/auth/me"));
+  assert.equal(oldSession.status,401);
+  const reactivate = await handleMultiUser(request("/api/v2/admin/users/"+customer.user.id+"/status","POST",{status:"active",reason:"تمت مراجعة البلاغ"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/users/"+customer.user.id+"/status"));
+  assert.equal(reactivate.status,200);
+  assert.equal(e.DB.users.get(customer.user.id).status,"active");
+  assert.equal(e.DB.accountEvents.length,2);
+  assert.equal(e.DB.accountEvents[0].action,"suspend");
+  assert.equal(e.DB.accountEvents[1].action,"reactivate");
+});
+
+test("owner cannot suspend their own account or another owner", async () => {
+  const e = env();
+  const reg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"protected-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const owner = await reg.json();
+  await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},owner.token),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  const self = await handleMultiUser(request("/api/v2/admin/users/"+owner.user.id+"/status","POST",{status:"suspended",reason:"سبب اختباري"},owner.token),e,new URL("https://api.example.test/api/v2/admin/users/"+owner.user.id+"/status"));
+  assert.equal(self.status,409);
 });
 
 test("monthly AI message quotas are enforced on the server for the free plan", async () => {
