@@ -115,9 +115,10 @@ export async function handleMultiUser(request, env, url) {
     const id = crypto.randomUUID();
     const email = "guest-" + id + "@guest.dahab.invalid";
     const name = "زائر";
+    // Guests never authenticate with a password; use an unguessable random
+    // credential instead of spending the PBKDF2 budget on a throwaway account.
     const salt = crypto.getRandomValues(new Uint8Array(16));
-    const oneTimePassword = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
-    const hash = await passwordHash(oneTimePassword, salt);
+    const hash = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
     await env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?,?,?,?,'user','active')")
       .bind(id,email,name,hash,base64UrlEncode(salt)).run();
     await env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id).run();
