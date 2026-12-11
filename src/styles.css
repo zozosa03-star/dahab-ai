@@ -266,3 +266,21 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .login-card .guest-button{width:100%;border:1px solid #8a7040;border-radius:12px;padding:12px;background:rgba(214,173,85,.1);color:#f0d99e;font:inherit;font-weight:800;cursor:pointer}
 .login-card .guest-button:disabled{opacity:.55;cursor:wait}
 .guest-notice{margin:12px 0;padding:10px 12px;border:1px solid rgba(214,173,85,.3);border-radius:10px;background:rgba(214,173,85,.08);color:#e8d39b;font-size:12px;line-height:1.7}
+
+
+/* Browser-local video editor */
+.video-file-input{display:block;width:100%;margin:8px 0 14px;padding:12px;border:1px dashed #766039;border-radius:10px;background:#17140e;color:#e8d39b;font:inherit;font-size:11px}
+.video-file-meta{display:flex;justify-content:space-between;gap:12px;margin:8px 0 14px;padding:10px 12px;border:1px solid #393225;border-radius:9px;color:#d9c99f;font-size:10px;overflow-wrap:anywhere}
+.video-file-meta span{flex-shrink:0;color:#9b9384}
+.video-source-preview{display:block;width:100%;max-height:420px;margin:12px 0;border:1px solid #51432a;border-radius:11px;background:#050505}
+.video-editor-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin:15px 0}
+.video-editor-fields label{display:grid;gap:7px;margin:0;color:#d9c99f;font-size:10px}
+.video-editor-fields input{width:100%;min-width:0;padding:11px;border:1px solid #49402d;border-radius:8px;background:#0b0c0a;color:#f4eddf;font:inherit;font-size:11px}
+.video-editor-fields .video-caption-field{grid-column:1/-1}
+.video-duration-note{margin:8px 0 13px;color:#a99b78;font-size:10px}
+.video-export-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.video-export-actions button,.video-download-link{display:inline-flex;justify-content:center;align-items:center;min-height:42px;border:0;border-radius:9px;padding:10px 15px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;font:inherit;font-size:11px;font-weight:700;text-decoration:none;cursor:pointer}
+.video-export-actions .video-cancel-button{border:1px solid #69423b;background:#32201d;color:#efb0a6}
+.video-export-actions button:disabled{opacity:.55;cursor:wait}
+.video-local-note{margin:15px 0 0;color:#8f8879;font-size:10px;line-height:1.9}
+@media(max-width:600px){.video-editor-fields{grid-template-columns:1fr}.video-editor-fields .video-caption-field{grid-column:auto}.video-export-actions{display:grid;grid-template-columns:1fr}.video-export-actions>*{width:100%}.video-source-preview{max-height:300px}}
