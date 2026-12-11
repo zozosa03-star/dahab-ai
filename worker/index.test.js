@@ -343,3 +343,19 @@ test('code workspace jobs reject invalid requests and require owner authenticati
   }), env);
   assert.equal(invalid.status, 400);
 });
+
+
+test("CORS permits only the exact Dahab AI branch preview in addition to configured origins", async () => {
+  const env = makeEnv();
+  const preview = "https://rebuild-multi-user-platform.dahab-ai.pages.dev";
+  const allowed = await worker.fetch(request("/api/v2/auth/guest", {
+    method:"OPTIONS", origin:preview
+  }),env);
+  assert.equal(allowed.status,204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"),preview);
+
+  const unrelated = await worker.fetch(request("/api/v2/auth/guest", {
+    method:"OPTIONS", origin:"https://another-project.pages.dev"
+  }),env);
+  assert.equal(unrelated.status,403);
+});
