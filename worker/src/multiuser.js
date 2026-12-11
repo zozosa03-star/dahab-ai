@@ -2,6 +2,28 @@ const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-cont
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: HEADERS });
 
+async function readObjectTextLimit(object, maxBytes) {
+  if (!object?.body?.getReader) return "";
+  const reader = object.body.getReader();
+  const decoder = new TextDecoder();
+  let remaining = maxBytes;
+  let result = "";
+  try {
+    while (remaining > 0) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const chunk = value.subarray(0, remaining);
+      result += decoder.decode(chunk, { stream: true });
+      remaining -= chunk.byteLength;
+      if (chunk.byteLength < value.byteLength) break;
+    }
+    result += decoder.decode();
+  } finally {
+    try { await reader.cancel(); } catch {}
+  }
+  return result;
+}
+
 function base64UrlEncode(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -510,7 +532,7 @@ export async function handleMultiUser(request, env, url) {
           if (!object) continue;
           const remaining = Math.max(0, 30000 - attachmentContextBytes);
           if (!remaining) break;
-          const extracted = (await object.text()).slice(0,remaining);
+          const extracted = await readObjectTextLimit(object,remaining);
           attachmentContextBytes += extracted.length;
           content += "\\n\\n[محتوى الملف المرفق: " + ref.file_name + "]\\n" + extracted;
         }
