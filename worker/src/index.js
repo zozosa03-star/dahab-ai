@@ -81,13 +81,13 @@ async function verifySession(request, env) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("origin");
-  if (!origin || !env.APP_ORIGIN) return {};
+  if (!origin) return {};
 
   // APP_ORIGIN accepts a comma-separated allowlist of exact HTTPS origins.
   // This lets the stable branch preview and the production frontend use the
   // same API without opening CORS to arbitrary websites.
   const allowedOrigins = [
-    ...env.APP_ORIGIN.split(",").map((value) => {
+    ...(env.APP_ORIGIN || "").split(",").filter(Boolean).map((value) => {
       try {
         const parsed = new URL(value.trim());
         return parsed.protocol === "https:" ? parsed.origin : "";
