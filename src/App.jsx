@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import VideoAccess from "./VideoAccess.jsx";
+import ImageStudio from "./ImageStudio.jsx";
 import VideoPaymentsAdmin from "./VideoPaymentsAdmin.jsx";
 import BrowserWorkspace from "./BrowserWorkspace.jsx";
 import ProjectStudio from "./ProjectStudio.jsx";
@@ -424,7 +425,7 @@ export default function App() {
             <h1>{active === "chat" ? <>أهلاً بك في <em>دهب AI</em></> : current.title}</h1>
             <p>{active === "chat" ? "اسأل، أنشئ، تعلّم، وابدأ مشاريعك من مكان واحد." : current.desc}</p>
           </div>
-          {active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
+          {active === "images" ? <ImageStudio token={token} /> : active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
             {user?.isGuest && <div className="guest-notice">أنت تتصفح كزائر. محادثات الزيارة مؤقتة ولا تُنقل تلقائياً إلى حساب جديد.</div>}
             {messages.length > 0 && <div className="chat-messages" aria-live="polite">{messages.map((item, index) => <article key={index} className={item.role === "user" ? "chat-message user-message" : "chat-message assistant-message"}><b>{item.role === "user" ? "أنت" : "دهب AI"}</b><p>{item.content}</p>{item.attachments?.length > 0 && <div className="message-attachments">{item.attachments.map((file) => <button type="button" key={file.id} className="attachment-chip" onClick={() => downloadChatAttachment(file)}>▤ {file.file_name} · تنزيل</button>)}</div>}</article>)}</div>}
