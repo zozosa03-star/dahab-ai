@@ -34,6 +34,8 @@ export default function PromptVideoStudio({ token }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [creditsRemaining, setCreditsRemaining] = useState(null);
+  const [creditsLoading, setCreditsLoading] = useState(true);
 
   useEffect(() => () => {
     cancelAnimationFrame(frameRef.current);
@@ -41,8 +43,35 @@ export default function PromptVideoStudio({ token }) {
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    async function loadCredits() {
+      setCreditsLoading(true);
+      try {
+        const response = await fetch(API + "/api/v2/subscription", { headers: { Authorization: "Bearer " + token } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "تعذر تحميل رصيد الإنشاء.");
+        if (active) setCreditsRemaining(Number(data.usage?.creationCreditsRemaining ?? 0));
+      } catch {
+        if (active) setCreditsRemaining(null);
+      } finally {
+        if (active) setCreditsLoading(false);
+      }
+    }
+    if (token) loadCredits();
+    return () => { active = false; };
+  }, [token]);
+
   async function createFromText() {
     if (!prompt.trim() || busy) return;
+    if (creditsLoading || creditsRemaining === null) {
+      setError("انتظر حتى نتحقق من رصيد الإنشاء قبل البدء.");
+      return;
+    }
+    if (creditsRemaining < 6) {
+      setError("فيديو الدقيقة يحتاج 6 وحدات إنشاء. رصيدك المتبقي: " + creditsRemaining + ". يمكنك استخدامه للصور أو الانتظار حتى تجدد الحصة.");
+      return;
+    }
     setBusy(true); setError(""); setVideoUrl(""); setImageUrls([]);
     imageUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
     imageUrlsRef.current = [];
@@ -63,6 +92,7 @@ export default function PromptVideoStudio({ token }) {
         if (!response.ok) throw new Error(data.error || "تعذر توليد المشهد " + (i + 1) + ".");
         const loaded = await imageFromBase64(data.image, data.mimeType);
         scenes.push(loaded.image);
+        setCreditsRemaining(current => Math.max(0, (current ?? 0) - 1));
         imageUrlsRef.current.push(loaded.url);
         setImageUrls([...imageUrlsRef.current]);
       }
@@ -138,9 +168,10 @@ export default function PromptVideoStudio({ token }) {
     </div>
     <textarea value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1800} rows={4} placeholder="مثال: أسد يمشي في غابة خضراء وقت الغروب، ثم يركض بين الأشجار ويصل إلى شلال…" disabled={busy}/>
     <div className="prompt-video-actions">
-      <button type="button" onClick={createFromText} disabled={busy || !prompt.trim()}>{busy ? "جارٍ إنشاء المشاهد والفيديو…" : "✦ إنشاء فيديو دقيقة من الوصف"}</button>
-      <span>6 مشاهد • 60 ثانية • ضمن الحصة المجانية</span>
+      <button type="button" onClick={createFromText} disabled={busy || !prompt.trim() || creditsLoading || creditsRemaining === null || creditsRemaining < 6}>{busy ? "جارٍ إنشاء المشاهد والفيديو…" : creditsLoading ? "جارٍ التحقق من الرصيد…" : "✦ إنشاء فيديو دقيقة من الوصف"}</button>
+      <span>6 مشاهد • 60 ثانية • 6 وحدات إنشاء</span>
     </div>
+    <p className="prompt-video-status" role="status">{creditsLoading ? "جارٍ التحقق من رصيد الإنشاء…" : creditsRemaining === null ? "تعذر تحميل رصيد الإنشاء." : "رصيدك المتبقي: " + creditsRemaining + " وحدة إنشاء (الصورة 1، فيديو الدقيقة 6)."}</p>
     {status && <p className="prompt-video-status" role="status">{status}</p>}
     {error && <p className="prompt-video-error" role="alert">{error}</p>}
     {imageUrls.length > 0 && <div className="prompt-video-scenes">{imageUrls.map((url,i)=><img key={url} src={url} alt={"المشهد "+(i+1)}/>)}</div>}
