@@ -140,10 +140,14 @@ export async function handleMultiUser(request, env, url) {
     const id = crypto.randomUUID();
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const hash = await passwordHash(password, salt);
-    await env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?,?,?,?,'user','active')")
-      .bind(id, email, name, hash, base64UrlEncode(salt)).run();
-    await env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id).run();
-    await env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id).run();
+    // Create the account and its private defaults atomically. A failed
+    // registration must not leave a half-created account behind.
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?,?,?,?,'user','active')")
+        .bind(id, email, name, hash, base64UrlEncode(salt)),
+      env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id),
+      env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id)
+    ]);
     const token = await sign({ sub: id, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
     return reply({ token, expiresIn: SESSION_SECONDS, user: { id, email, displayName: name, role: "user" } }, 201);
   }
@@ -434,7 +438,14 @@ export async function handleMultiUser(request, env, url) {
   // a second owner even if two requests arrive at nearly the same time.
   if (path === "/api/v2/auth/claim-owner" && request.method === "POST") {
     if (user.is_guest) return reply({ error: "يجب إنشاء حساب دائم قبل تفعيل صلاحيات المالك." }, 403);
-    if (user.role === "owner") return reply({ claimed: true, role: "owner" });
+    if ((user.email || "").toLowerCase() !== "zazosa@gmail.com") {
+      return reply({ error: "هذا الحساب ليس حساب المالك المعتمد." }, 403);
+    }
+    if (user.role === "owner") {
+      await env.DB.prepare("UPDATE users SET display_name='raaddeeb',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+        .bind(user.id).run();
+      return reply({ claimed: true, role: "owner", displayName: "raaddeeb" });
+    }
     const body = await readJson(request);
     const supplied = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
     if (!env.OWNER_PASSWORD || supplied.length > 256 ||
@@ -442,13 +453,13 @@ export async function handleMultiUser(request, env, url) {
       return reply({ error: "كلمة مرور المالك غير صحيحة." }, 401);
     }
     const result = await env.DB.prepare(
-      "UPDATE users SET role='owner', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND role='user' AND status='active' AND NOT EXISTS (SELECT 1 FROM users WHERE role='owner')"
+      "UPDATE users SET role='owner',display_name='raaddeeb',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND role='user' AND status='active' AND NOT EXISTS (SELECT 1 FROM users WHERE role='owner')"
     ).bind(user.id).run();
     if ((result.meta?.changes || 0) !== 1) {
       const owner = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
       return reply({ error: owner ? "تم إعداد حساب المالك مسبقاً." : "تعذر تفعيل حساب المالك؛ تحقق من حالة الحساب." }, 409);
     }
-    return reply({ claimed: true, role: "owner" });
+    return reply({ claimed: true, role: "owner", displayName: "raaddeeb" });
   }
 
   // Video billing is intentionally paused until a real AI video engine is deployed and tested.
