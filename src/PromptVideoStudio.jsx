@@ -5,6 +5,8 @@ const API = "https://dahab-ai-new.zozosa03.workers.dev";
 export default function PromptVideoStudio({ token }) {
   const canvasRef = useRef(null);
   const frameRef = useRef(0);
+  const imageUrlRef = useRef("");
+  const videoUrlRef = useRef("");
   const [prompt, setPrompt] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -14,13 +16,16 @@ export default function PromptVideoStudio({ token }) {
 
   useEffect(() => () => {
     cancelAnimationFrame(frameRef.current);
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
-    if (videoUrl) URL.revokeObjectURL(videoUrl);
-  }, [imageUrl, videoUrl]);
+    if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
+    if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+  }, []);
 
   async function createFromText() {
     if (!prompt.trim() || busy) return;
     setBusy(true); setError(""); setStatus("يرسم دهب المشهد من وصفك…");
+    if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
+    if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
+    imageUrlRef.current = ""; videoUrlRef.current = "";
     setVideoUrl(""); setImageUrl("");
     try {
       const response = await fetch(API + "/api/v2/video/generate-image", {
@@ -35,6 +40,7 @@ export default function PromptVideoStudio({ token }) {
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       const blob = new Blob([bytes], { type: data.mimeType || "image/jpeg" });
       const url = URL.createObjectURL(blob);
+      imageUrlRef.current = url;
       setImageUrl(url);
       setStatus("تم إنشاء المشهد. جهّز الفيديو المتحرك…");
       const image = new Image();
@@ -76,6 +82,7 @@ export default function PromptVideoStudio({ token }) {
       stream.getTracks().forEach(track => track.stop());
       if (!output.size) throw new Error("ملف الفيديو الناتج فارغ. جرّب مرة أخرى.");
       const resultUrl = URL.createObjectURL(output);
+      videoUrlRef.current = resultUrl;
       setVideoUrl(resultUrl);
       setStatus("اكتمل الفيديو! يمكنك معاينته وحفظه على جهازك.");
     } catch (e) {
