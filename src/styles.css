@@ -138,3 +138,29 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .owner-claim button{border:0;border-radius:7px;padding:9px;background:#342a19;color:#e8d39b;font:inherit;font-size:10px;cursor:pointer}
 .owner-claim button:disabled{opacity:.5;cursor:wait}
 .owner-claim small{color:#ff9c91;font-size:9px;line-height:1.6}
+
+
+/* Owner subscription management */
+.subscription-admin{max-width:850px;margin:0 auto;padding:24px;border:1px solid #51432a;border-radius:16px;background:#14140f;color:#eee9dc}
+.subscription-admin-head span{font-size:10px;letter-spacing:1px;color:#d7b96f}
+.subscription-admin-head h2{font-size:20px;margin:7px 0}
+.subscription-admin-head p,.subscription-caution{font-size:11px;color:#a79e8b;line-height:1.8}
+.subscription-search,.subscription-grant{display:grid;gap:9px;margin-top:20px;padding:17px;border:1px solid #393225;border-radius:11px;background:#10110e}
+.subscription-admin label{font-size:11px;color:#d9c99f}
+.subscription-search>div{display:flex;gap:8px}
+.subscription-admin input,.subscription-admin select,.subscription-admin textarea{width:100%;min-width:0;padding:11px;border:1px solid #49402d;border-radius:8px;background:#0b0c0a;color:#f4eddf;font:inherit;font-size:11px}
+.subscription-admin textarea{min-height:75px;resize:vertical}
+.subscription-admin button{border:1px solid #68532d;border-radius:8px;padding:10px 13px;background:#2b2417;color:#e8d29c;font:inherit;font-size:11px;cursor:pointer}
+.subscription-admin button:disabled{opacity:.5;cursor:wait}
+.subscription-search button{flex-shrink:0;min-width:75px}
+.subscription-user-list{display:grid;gap:8px;margin-top:12px}
+.subscription-user{display:grid;gap:4px;text-align:right}
+.subscription-user span,.subscription-user small{color:#aaa18f;font-size:10px;overflow-wrap:anywhere}
+.subscription-user.selected{border-color:#c6a45c;background:#292315}
+.subscription-grant h3{margin:0;font-size:15px}
+.subscription-grant p{margin:0 0 8px;color:#b9a36e;font-size:11px;overflow-wrap:anywhere}
+.subscription-grant>button{margin-top:5px;background:linear-gradient(110deg,#e5c77f,#b98939);color:#211809;font-weight:700}
+.subscription-feedback{padding:11px;border-radius:8px;background:#1c1912;color:#d9c58d;font-size:11px;line-height:1.8}
+.subscription-feedback.error{background:#321d1b;color:#ffaaa0}
+.subscription-caution{display:block;margin-top:15px}
+@media(max-width:600px){.subscription-admin{padding:15px}.subscription-admin-head h2{font-size:17px}.subscription-search,.subscription-grant{padding:13px}.subscription-search>div{flex-direction:column}.subscription-search button{width:100%}}
