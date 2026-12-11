@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 
-const API = "https://dahab-ai-api.zozosa03.workers.dev";
+const API = "https://dahab-ai-new.zozosa03.workers.dev";
 const ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json";
 const MAX_BYTES = 5 * 1024 * 1024;
 
