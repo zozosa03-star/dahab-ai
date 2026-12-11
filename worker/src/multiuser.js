@@ -138,7 +138,7 @@ export async function handleMultiUser(request, env, url) {
     return reply({ requests: rows.results || [] });
   }
 
-  const paymentReview = path.match(/^\\/api\\/v2\\/admin\\/video-payment-requests\\/([0-9a-f-]{36})\\/(approve|reject)$/i);
+  const paymentReview = path.match(/^\/api\/v2\/admin\/video-payment-requests\/([0-9a-f-]{36})\/(approve|reject)$/i);
   if (paymentReview && request.method === "POST") {
     if (!["owner","admin"].includes(user.role)) return reply({ error: "غير مصرح." }, 403);
     const paymentId = paymentReview[1];
