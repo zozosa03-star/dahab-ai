@@ -666,3 +666,41 @@ test("project source rejects invalid file shapes and oversized content", async (
   const oversized = await handleMultiUser(request("/api/v2/projects","POST",{title:"Too large",files:{html:"x".repeat(100001),css:"",js:""}},token),e,new URL("https://api.example.test/api/v2/projects"));
   assert.equal(oversized.status,400);
 });
+
+
+test("chat refunds its quota if a database read fails before Workers AI is called", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"preparation-failure@example.com",displayName:"Preparation Failure",password:"long-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Failure"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const originalPrepare = e.DB.prepare.bind(e.DB);
+  e.DB.prepare = (sql) => {
+    if (sql.includes("FROM user_memory WHERE user_id")) {
+      return { bind() { return this; }, async first() { throw new Error("simulated D1 read failure"); } };
+    }
+    return originalPrepare(sql);
+  };
+
+  const response = await worker.fetch(request("/api/v2/chat","POST",{conversationId,message:"مرحبا"},token),e);
+  assert.equal(response.status,502);
+  const usage = await handleMultiUser(request("/api/v2/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/subscription"));
+  assert.equal((await usage.json()).usage.requestsUsed,0);
+  assert.equal(e.AI.aiCalls.length,0);
+});
+
+test("chat requests have a bounded completion length and user attribution", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"bounded-output@example.com",displayName:"Bounded Output",password:"long-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Bounded"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"مرحبا"},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,200);
+  assert.equal(e.AI.aiCalls[0].max_completion_tokens,1024);
+  assert.equal(e.AI.aiCalls[0].user,USER_ID);
+});
