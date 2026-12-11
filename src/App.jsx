@@ -186,7 +186,7 @@ export default function App() {
         body: JSON.stringify({ conversationId: activeConversation, message: message || "يرجى مراجعة الملفات المرفقة.", fileIds: attached.map((file) => file.id) })
       });
       setMessages((items) => [...items, { role: "assistant", content: data.reply }]);
-      await refreshConversations();
+      await refreshConversations().catch(() => {});
     } catch (error) {
       setPendingAttachments(attachedForRetry);
       setMessages((items) => {
