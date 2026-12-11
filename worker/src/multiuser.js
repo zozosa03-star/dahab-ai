@@ -1,5 +1,6 @@
 const HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
+const GUEST_SESSION_SECONDS = 60 * 60 * 24;
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: HEADERS });
 
 function base64Encode(bytes) {
@@ -121,8 +122,8 @@ export async function handleMultiUser(request, env, url) {
       .bind(id,email,name,hash,base64UrlEncode(salt)).run();
     await env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id).run();
     await env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id).run();
-    const token = await sign({ sub:id, guest:true, exp:Math.floor(Date.now() / 1000) + SESSION_SECONDS },env.SESSION_SECRET);
-    return reply({ token, expiresIn:SESSION_SECONDS, user:{ id, email:null, displayName:name, role:"user", isGuest:true } },201);
+    const token = await sign({ sub:id, guest:true, exp:Math.floor(Date.now() / 1000) + GUEST_SESSION_SECONDS },env.SESSION_SECRET);
+    return reply({ token, expiresIn:GUEST_SESSION_SECONDS, user:{ id, email:null, displayName:name, role:"user", isGuest:true } },201);
   }
 
   if (path === "/api/v2/auth/register" && request.method === "POST") {
