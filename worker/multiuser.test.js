@@ -752,4 +752,19 @@ test("guest can start an isolated temporary chat session without registration", 
   );
   assert.equal(ownerClaim.status,403);
   assert.equal([...e.DB.users.values()][0].role,"user");
+
+  const privateFiles = await handleMultiUser(
+    request("/api/v2/files","GET",undefined,guest.token),
+    e,
+    new URL("https://api.example.test/api/v2/files")
+  );
+  assert.equal(privateFiles.status,403);
+  assert.equal((await privateFiles.json()).code,"GUEST_ACCOUNT_REQUIRED");
+
+  const privateMemory = await handleMultiUser(
+    request("/api/v2/memory","GET",undefined,guest.token),
+    e,
+    new URL("https://api.example.test/api/v2/memory")
+  );
+  assert.equal(privateMemory.status,403);
 });
