@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 
-const API = "https://dahab-ai-api.zozosa03.workers.dev";
+const API = "https://dahab-ai-new.zozosa03.workers.dev";
 
 export default function PlansPage({ token }) {
   const [plans, setPlans] = useState([]);
