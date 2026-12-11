@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-const API = "https://dahab-ai-api.zozosa03.workers.dev";
+const API = "https://dahab-ai-new.zozosa03.workers.dev";
 const starter = {
   html: '<main class="hero">\n  <span class="eyebrow">مشروع جديد</span>\n  <h1>أهلاً بك في موقعي</h1>\n  <p>ابدأ بتعديل النصوص والألوان، وشاهد النتيجة مباشرة.</p>\n  <a class="cta" href="#about">اكتشف المزيد</a>\n</main>\n<section id="about"><h2>عن المشروع</h2><p>اكتب هنا نبذة قصيرة عن فكرتك أو نشاطك.</p></section>',
   css: 'body { margin: 0; font-family: system-ui, sans-serif; color: #17231f; background: #f5f4ef; }\n.hero { min-height: 70vh; display: grid; align-content: center; justify-items: center; text-align: center; padding: 32px 20px; background: linear-gradient(135deg,#073d32,#14634f); color: white; }\n.eyebrow { color: #e7c778; letter-spacing: .12em; }\nh1 { font-size: clamp(2rem,7vw,4rem); margin: 16px 0; }\np { line-height: 1.8; }\n.cta { margin-top: 18px; padding: 12px 22px; border-radius: 999px; background: #d6ad55; color: #17231f; text-decoration: none; font-weight: 700; }\nsection { max-width: 760px; margin: 50px auto; padding: 0 22px; }',
