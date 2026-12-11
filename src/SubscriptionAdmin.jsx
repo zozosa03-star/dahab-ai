@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 
-const API = "https://dahab-ai-api.zozosa03.workers.dev";
+const API = "https://dahab-ai-new.zozosa03.workers.dev";
 const plans = [
   { id: "free", name: "مجانية" },
   { id: "start", name: "بداية — 100 ل.س" },
