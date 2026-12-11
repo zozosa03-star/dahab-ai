@@ -240,7 +240,7 @@ export async function handleMultiUser(request, env, url) {
     const rows = await env.DB.prepare("SELECT c.id,c.user_id,c.subject,c.body,c.status,c.admin_reply,c.created_at,c.updated_at,u.display_name,u.email FROM user_complaints c JOIN users u ON u.id=c.user_id ORDER BY CASE c.status WHEN 'new' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,c.created_at DESC LIMIT 300").all();
     return reply({ complaints: rows.results || [] });
   }
-  const complaintAdminMatch = path.match(/^\\/api\\/v2\\/admin\\/complaints\\/([0-9a-f-]{36})$/i);
+  const complaintAdminMatch = path.match(new RegExp("^/api/v2/admin/complaints/([0-9a-f-]{36})$", "i"));
   if (complaintAdminMatch && request.method === "PATCH") {
     if (user.role !== "owner") return reply({ error: "غير مصرح." }, 403);
     const body = await readJson(request);
