@@ -94,6 +94,77 @@ export async function handleMultiUser(request, env, url) {
     return reply({ user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role } });
   }
 
+  // Annual video access is activated only after an owner/admin verifies the Sham Cash transfer.
+  const shamCashReceiverId = "9731711f46350e9c572ddde3350cb1b5";
+  const videoAnnualPrice = 100000;
+  const videoCurrency = "SYP";
+
+  if (path === "/api/v2/video/subscription" && request.method === "GET") {
+    const subscription = await env.DB.prepare(
+      "SELECT starts_at, expires_at FROM video_subscriptions WHERE user_id = ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    ).bind(user.id).first();
+    const pending = await env.DB.prepare(
+      "SELECT id, status, created_at FROM video_payment_requests WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"
+    ).bind(user.id).first();
+    return reply({
+      enabled: Boolean(subscription),
+      subscription: subscription || null,
+      pendingPayment: pending || null,
+      offer: { provider: "sham_cash", receiverId: shamCashReceiverId, amount: videoAnnualPrice, currency: videoCurrency, period: "annual" }
+    });
+  }
+
+  if (path === "/api/v2/video/payment-requests" && request.method === "POST") {
+    const body = await readJson(request);
+    const reference = typeof body?.senderReference === "string" ? body.senderReference.trim() : "";
+    const senderName = typeof body?.senderName === "string" ? body.senderName.trim().slice(0,100) : "";
+    if (reference.length < 4 || reference.length > 120) return reply({ error: "أدخل رقم أو مرجع عملية شام كاش بشكل صحيح." }, 400);
+    const existing = await env.DB.prepare(
+      "SELECT id FROM video_payment_requests WHERE user_id = ? AND status = 'pending' LIMIT 1"
+    ).bind(user.id).first();
+    if (existing) return reply({ error: "لديك طلب دفع قيد المراجعة بالفعل." }, 409);
+    const id = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO video_payment_requests (id,user_id,receiver_id,amount,currency,sender_reference,sender_name) VALUES (?,?,?,?,?,?,?)"
+    ).bind(id,user.id,shamCashReceiverId,videoAnnualPrice,videoCurrency,reference,senderName).run();
+    return reply({ request: { id, status: "pending", amount: videoAnnualPrice, currency: videoCurrency } }, 201);
+  }
+
+  if (path === "/api/v2/admin/video-payment-requests" && request.method === "GET") {
+    if (!["owner","admin"].includes(user.role)) return reply({ error: "غير مصرح." }, 403);
+    const rows = await env.DB.prepare(
+      "SELECT id,user_id,receiver_id,amount,currency,sender_reference,sender_name,status,created_at FROM video_payment_requests ORDER BY created_at DESC LIMIT 100"
+    ).all();
+    return reply({ requests: rows.results || [] });
+  }
+
+  const paymentReview = path.match(/^\\/api\\/v2\\/admin\\/video-payment-requests\\/([0-9a-f-]{36})\\/(approve|reject)$/i);
+  if (paymentReview && request.method === "POST") {
+    if (!["owner","admin"].includes(user.role)) return reply({ error: "غير مصرح." }, 403);
+    const paymentId = paymentReview[1];
+    const decision = paymentReview[2];
+    const payment = await env.DB.prepare(
+      "SELECT id,user_id,status FROM video_payment_requests WHERE id = ?"
+    ).bind(paymentId).first();
+    if (!payment) return reply({ error: "طلب الدفع غير موجود." }, 404);
+    if (payment.status !== "pending") return reply({ error: "تمت مراجعة هذا الطلب مسبقاً." }, 409);
+    if (decision === "reject") {
+      await env.DB.prepare(
+        "UPDATE video_payment_requests SET status='rejected',reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'"
+      ).bind(user.id,paymentId).run();
+      return reply({ rejected: true });
+    }
+    const startsAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare(
+      "UPDATE video_payment_requests SET status='approved',reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'"
+    ).bind(user.id,paymentId).run();
+    await env.DB.prepare(
+      "INSERT INTO video_subscriptions (user_id,starts_at,expires_at,payment_request_id) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET starts_at=excluded.starts_at,expires_at=excluded.expires_at,payment_request_id=excluded.payment_request_id,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+    ).bind(payment.user_id,startsAt,expiresAt,paymentId).run();
+    return reply({ approved: true, userId: payment.user_id, expiresAt });
+  }
+
   if (path === "/api/v2/memory" && request.method === "GET") {
     const row = await env.DB.prepare("SELECT summary,updated_at FROM user_memory WHERE user_id = ?").bind(user.id).first();
     return reply({ memory: row?.summary || "", updatedAt: row?.updated_at || null });
