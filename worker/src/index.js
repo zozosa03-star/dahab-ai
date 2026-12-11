@@ -124,7 +124,7 @@ export default {
       if (url.pathname === "/api/health" && request.method === "GET") {
         return json({
           ok: true,
-          service: "dahab-ai-api",
+          service: "dahab-ai-new",
           status: "online",
           databaseConfigured: Boolean(env.DB),
           authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
