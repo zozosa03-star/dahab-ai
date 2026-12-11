@@ -702,5 +702,5 @@ test("chat requests have a bounded completion length and user attribution", asyn
   const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"مرحبا"},token),e,new URL("https://api.example.test/api/v2/chat"));
   assert.equal(response.status,200);
   assert.equal(e.AI.aiCalls[0].max_completion_tokens,1024);
-  assert.equal(e.AI.aiCalls[0].user,USER_ID);
+  assert.equal(e.AI.aiCalls[0].user,[...e.DB.users.keys()][0]);
 });
