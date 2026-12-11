@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import PromptVideoStudio from "./PromptVideoStudio.jsx";
 
 const formatTime = (value) => {
   if (!Number.isFinite(value)) return "0:00";
@@ -6,7 +7,7 @@ const formatTime = (value) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
-export default function VideoAccess() {
+export default function VideoAccess({ token }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const recorderRef = useRef(null);
@@ -182,6 +183,7 @@ export default function VideoAccess() {
 
   return (
     <section className="video-studio" dir="rtl">
+      <PromptVideoStudio token={token} />
       <div className="video-intro">
         <div className="video-intro-mark">▶</div>
         <div>
