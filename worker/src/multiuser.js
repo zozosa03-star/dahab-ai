@@ -396,15 +396,17 @@ export async function handleMultiUser(request, env, url) {
     }
     return reply({ file: { id,file_name:fileName,media_type:mediaType,byte_size:file.size }, storageConfigured: true }, 201);
   }
-  const filePath = parts[0] === "api" && parts[1] === "v2" && parts[2] === "files" && parts.length === 4;
+  const filePath = parts[0] === "api" && parts[1] === "v2" && parts[2] === "files" && (parts.length === 4 || parts.length === 5);
   if (filePath) {
     const fileId = parts[3];
+    const contentPath = parts.length === 5 && parts[4] === "content";
+    if (parts.length === 5 && !contentPath) return reply({ error: "المسار غير صالح." }, 404);
     if (fileId.length !== 36) return reply({ error: "معرّف الملف غير صالح." }, 400);
     const file = await env.DB.prepare(
       "SELECT id,object_key,file_name,media_type,byte_size FROM user_files WHERE id=? AND user_id=?"
     ).bind(fileId,user.id).first();
     if (!file) return reply({ error: "الملف غير موجود." }, 404);
-    if (request.method === "GET") {
+    if (request.method === "GET" && contentPath) {
       if (!env.FILES || typeof env.FILES.get !== "function") return reply({ error: "التخزين الخاص غير متاح حالياً." }, 503);
       const object = await env.FILES.get(file.object_key);
       if (!object) return reply({ error: "محتوى الملف غير موجود في التخزين." }, 404);
