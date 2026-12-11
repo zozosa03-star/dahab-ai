@@ -7,9 +7,9 @@ import worker from "./src/index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 function database() {
-  const users = new Map(), conversations = new Map(), messages = [];
+  const users = new Map(), conversations = new Map(), messages = [], subscriptions = new Map(), subscriptionEvents = [];
   return {
-    users, conversations, messages,
+    users, conversations, messages, subscriptions, subscriptionEvents,
     prepare(sql) {
       let values = [];
       return {
@@ -17,6 +17,8 @@ function database() {
         async first() {
           if (sql.includes("FROM users WHERE email")) return [...users.values()].find((u) => u.email === values[0]) || null;
           if (sql.includes("FROM users WHERE id")) return users.get(values[0]) || null;
+          if (sql.includes("FROM user_subscriptions WHERE user_id")) return subscriptions.get(values[0]) || null;
+          if (sql.includes("FROM users WHERE id = ? AND status")) return users.get(values[0]) || null;
           if (sql.includes("FROM users WHERE role='owner'")) return [...users.values()].find((u) => u.role === "owner") || null;
           if (sql.includes("FROM conversations WHERE id")) {
             const c = conversations.get(values[0]);
@@ -40,6 +42,11 @@ function database() {
             return { meta: { changes: target?.role === "owner" && !ownerExists ? 1 : 0 } };
           } else if (sql.startsWith("INSERT INTO user_memory") || sql.startsWith("INSERT INTO user_settings") || sql.startsWith("UPDATE users")) {
             return { meta: { changes: 1 } };
+          } else if (sql.startsWith("INSERT INTO user_subscriptions")) {
+            const [user_id,plan_id,_starts,starts_at,expires_at,granted_by] = values;
+            subscriptions.set(user_id,{user_id,plan_id,status:"active",starts_at,expires_at,granted_by});
+          } else if (sql.startsWith("INSERT INTO subscription_events")) {
+            subscriptionEvents.push(values);
           } else if (sql.startsWith("INSERT INTO conversations")) {
             const [id,user_id,title] = values;
             conversations.set(id,{ id,user_id,title,model:null,archived:0,created_at:"now",updated_at:"now" });
@@ -160,4 +167,38 @@ test("video payments stay disabled until a real video engine is available", asyn
     senderReference:"TEST-REFERENCE-1234"
   },token),e,new URL("https://api.example.test/api/v2/video/payment-requests"));
   assert.equal(payment.status,503);
+});
+
+
+test("public plan catalogue shows owner-approved monthly prices without enabling payments", async () => {
+  const response = await handleMultiUser(request("/api/v2/plans"),env(),new URL("https://api.example.test/api/v2/plans"));
+  assert.equal(response.status,200);
+  const data = await response.json();
+  assert.deepEqual(data.plans.map((p) => [p.id,p.price]), [["free",0],["start",100],["plus",250],["business",500]]);
+  assert.equal(data.paymentsEnabled,false);
+});
+
+test("only owner can manually grant a time-limited plan and the event is audited", async () => {
+  const e = env();
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"plan-owner@example.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerToken = (await register.json()).token;
+  const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
+  assert.equal(claim.status,200);
+  const userRegister = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"plan-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const customer = (await userRegister.json()).user;
+  const assigned = await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:customer.id,planId:"plus",durationDays:30,note:"تم التحقق من الدفع يدوياً"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
+  assert.equal(assigned.status,201);
+  assert.equal(e.DB.subscriptions.get(customer.id).plan_id,"plus");
+  assert.equal(e.DB.subscriptionEvents.length,1);
+  const customerToken=(await userRegister.json()).token;
+  const status=await handleMultiUser(request("/api/v2/subscription","GET",undefined,customerToken),e,new URL("https://api.example.test/api/v2/subscription"));
+  assert.equal((await status.json()).subscription.plan.id,"plus");
+});
+
+test("ordinary users cannot grant subscriptions", async () => {
+  const e=env();
+  const registered=await handleMultiUser(request("/api/v2/auth/register","POST",{email:"regular@example.com",displayName:"Regular",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token=(await registered.json()).token;
+  const response=await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:"someone",planId:"business",durationDays:30,note:"test"},token),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
+  assert.equal(response.status,403);
 });
