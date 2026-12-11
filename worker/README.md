@@ -59,3 +59,8 @@ bucket_name = "dahab-ai-private-files"
 The API currently limits uploads to 5 MiB and accepts JPG, PNG, WEBP, PDF, TXT, CSV, and JSON. Downloads are forced as attachments with `nosniff`. If the R2 binding is absent, uploads return `503 PRIVATE_STORAGE_UNAVAILABLE`; no fake upload success is returned.
 
 Creating the bucket and applying migrations are operational steps and are intentionally not performed automatically. Check current Cloudflare R2 pricing and free-tier allowance before enabling storage; no paid resource should be enabled without approval.
+
+
+## Chat attachments
+
+The chat endpoint accepts an optional `fileIds` array (up to five IDs). Each ID is resolved against the authenticated user's own `user_files` rows; foreign or missing files are rejected. Attachment metadata is stored in the message's existing `attachments_json` column and returned with conversation history. TXT, CSV, and JSON file contents are read from the private R2 object and added to model context, with a 30,000-character aggregate cap per request. Image and PDF files are retained and shown as attachments, but this text-only chat model does not perform OCR or image understanding on them.
