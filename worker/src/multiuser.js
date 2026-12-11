@@ -42,6 +42,15 @@ async function authenticate(request, env) {
 async function readJson(request) {
   try { return await request.json(); } catch { return null; }
 }
+function constantTimeSecretEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const left = new TextEncoder().encode(a);
+  const right = new TextEncoder().encode(b);
+  let diff = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) diff |= (left[i] || 0) ^ (right[i] || 0);
+  return diff === 0;
+}
 function validEmail(email) {
   return typeof email === "string" && email.length <= 254 && email.includes("@") &&
     email.lastIndexOf(".") > email.indexOf("@") + 1 && !email.includes(" ");
@@ -92,6 +101,27 @@ export async function handleMultiUser(request, env, url) {
   if (!user) return reply({ error: "يلزم تسجيل الدخول." }, 401);
   if (path === "/api/v2/auth/me" && request.method === "GET") {
     return reply({ user: { id: user.id, email: user.email, displayName: user.display_name, role: user.role } });
+  }
+
+  // One-time owner claim: the caller must already own a normal account and
+  // prove the existing server-side owner password. The SQL guard prevents
+  // a second owner even if two requests arrive at nearly the same time.
+  if (path === "/api/v2/auth/claim-owner" && request.method === "POST") {
+    if (user.role === "owner") return reply({ claimed: true, role: "owner" });
+    const body = await readJson(request);
+    const supplied = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
+    if (!env.OWNER_PASSWORD || supplied.length > 256 ||
+        !constantTimeSecretEqual(supplied, env.OWNER_PASSWORD)) {
+      return reply({ error: "كلمة مرور المالك غير صحيحة." }, 401);
+    }
+    const result = await env.DB.prepare(
+      "UPDATE users SET role='owner', updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND role='user' AND status='active' AND NOT EXISTS (SELECT 1 FROM users WHERE role='owner')"
+    ).bind(user.id).run();
+    if ((result.meta?.changes || 0) !== 1) {
+      const owner = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
+      return reply({ error: owner ? "تم إعداد حساب المالك مسبقاً." : "تعذر تفعيل حساب المالك؛ تحقق من حالة الحساب." }, 409);
+    }
+    return reply({ claimed: true, role: "owner" });
   }
 
   // Annual video access is activated only after an owner/admin verifies the Sham Cash transfer.
