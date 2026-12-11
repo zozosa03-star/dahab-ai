@@ -191,3 +191,14 @@ button,textarea{font:inherit}.app-shell{min-height:100vh;display:flex}.sidebar{w
 .usage-track{height:7px;border-radius:99px;overflow:hidden;background:#383124}
 .usage-track i{display:block;height:100%;border-radius:99px;background:#d7b96f;transition:width .2s ease}
 .usage-meter>small{font-size:10px;color:#b8a77f}
+
+
+/* Chat file attachments */
+.prompt-actions{flex-wrap:wrap}
+.attach-button{display:inline-flex;align-items:center;gap:6px;padding:9px 12px;border:1px solid #66522e;border-radius:9px;background:#211c12;color:#e4cf98;font-size:11px;cursor:pointer}
+.attach-button input{display:none}
+.attach-button:has(input:disabled){opacity:.55;cursor:wait}
+.pending-attachments,.message-attachments{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.attachment-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:7px 10px;border:1px solid #51432a;border-radius:9px;background:#211c12;color:#e8d39b;font:inherit;font-size:10px;overflow-wrap:anywhere;cursor:pointer}
+.pending-attachments .attachment-chip{cursor:default}
+.attachment-chip button{border:0;background:transparent;color:#f0b4a7;font-size:15px;cursor:pointer}
