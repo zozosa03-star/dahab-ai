@@ -22,7 +22,7 @@ The Worker is configured by `wrangler.toml` in this directory:
 
 - D1 binding: `DB`, dedicated database `dahab-ai-db`.
 - Workers AI binding: `AI`.
-- Secrets: `OWNER_PASSWORD` and `SESSION_SECRET` (at least 32 characters).
+- Secrets: `OWNER_PASSWORD` and `SESSION_SECRET` (at least 32 characters). Optional variable: `VISION_ENABLED=true` to explicitly enable image inference; if absent, image analysis remains disabled.
 - Plain variable: `APP_ORIGIN`, exact HTTPS origin(s) allowed by CORS.
 
 Never put secrets, passwords, provider keys, or Cloudflare tokens in Git or frontend code.
@@ -86,9 +86,9 @@ bucket_name = "dahab-ai-private-files"
 3. Apply migration `0007_private_user_files.sql` to the dedicated Dahab AI D1 database.
 4. Deploy the Worker, then verify upload, download, delete, and cross-user denial using two separate accounts.
 
-The API limits uploads to 5 MiB and accepts JPG, PNG, WEBP, PDF, TXT, CSV, and JSON. Chat accepts up to five file IDs. TXT, CSV, and JSON contents are added to model context with a 30,000-character aggregate cap per request. Up to two current-message images (JPG, PNG, WEBP), each no larger than 2 MiB, are sent as image inputs to the configured vision-capable Gemma 4 model. Older image attachments remain visible/downloadable but are not repeatedly resent in later turns. PDF files remain downloadable attachments only; PDF text extraction and OCR are not implemented.
+The API limits uploads to 5 MiB and accepts JPG, PNG, WEBP, PDF, TXT, CSV, and JSON. Chat accepts up to five file IDs. TXT, CSV, and JSON contents are added to model context with a 30,000-character aggregate cap per request. If and only if `VISION_ENABLED=true` is explicitly configured, up to two current-message images (JPG, PNG, WEBP), each no larger than 2 MiB, are sent as image inputs to the configured vision-capable Gemma 4 model. Without that opt-in, image uploads remain stored but image analysis returns 503 without calling the model. Older image attachments remain visible/downloadable but are not repeatedly resent in later turns. PDF files remain downloadable attachments only; PDF text extraction and OCR are not implemented.
 
-If the R2 binding is absent, uploads return `503 PRIVATE_STORAGE_UNAVAILABLE`; no fake upload success is returned. Check current Cloudflare R2 pricing and free-tier allowance before enabling storage. No paid resource should be enabled without explicit approval.
+If the R2 binding is absent, uploads return `503 PRIVATE_STORAGE_UNAVAILABLE`; no fake upload success is returned. Cloudflare Workers AI currently documents a 10,000-Neuron daily free allocation; usage above it requires a Workers Paid plan and is billed. The Gemma 4 model also has published per-token pricing. Check the current account plan, daily usage, and model pricing before setting `VISION_ENABLED=true`. Keep it unset unless the owner explicitly approves enabling image inference after reviewing possible charges. Check current Cloudflare R2 pricing and free-tier allowance before enabling storage. No paid resource should be enabled without explicit approval.
 
 ## Deploying
 
