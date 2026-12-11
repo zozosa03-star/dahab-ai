@@ -5,7 +5,7 @@ The API powers the public multi-user Dahab AI platform. It is separate from Daha
 ## Current implementation status
 
 - Multi-user registration and login with PBKDF2 password hashing and signed 14-day sessions.
-- Per-user conversations, messages, subscription quota accounting, and private-file ownership checks.
+- Per-user conversations, messages, cloud-synced private project source files, subscription quota accounting, and private-file ownership checks.
 - Owner-only account and subscription administration.
 - Text chat through the configured Cloudflare Workers AI binding.
 - Browser workspace execution is local to the user's browser; it is not server-side cloud execution or website hosting.
