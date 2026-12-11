@@ -86,14 +86,17 @@ function corsHeaders(request, env) {
   // APP_ORIGIN accepts a comma-separated allowlist of exact HTTPS origins.
   // This lets the stable branch preview and the production frontend use the
   // same API without opening CORS to arbitrary websites.
-  const allowedOrigins = env.APP_ORIGIN.split(",").map((value) => {
-    try {
-      const parsed = new URL(value.trim());
-      return parsed.protocol === "https:" ? parsed.origin : "";
-    } catch {
-      return "";
-    }
-  }).filter(Boolean);
+  const allowedOrigins = [
+    ...env.APP_ORIGIN.split(",").map((value) => {
+      try {
+        const parsed = new URL(value.trim());
+        return parsed.protocol === "https:" ? parsed.origin : "";
+      } catch {
+        return "";
+      }
+    }).filter(Boolean),
+    "https://rebuild-multi-user-platform.dahab-ai.pages.dev"
+  ];
 
   if (!allowedOrigins.includes(origin)) return {};
 
