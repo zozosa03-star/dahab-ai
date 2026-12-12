@@ -87,6 +87,8 @@ function corsHeaders(request, env) {
   // This lets the stable branch preview and the production frontend use the
   // same API without opening CORS to arbitrary websites.
   const allowedOrigins = [
+    "https://dahab-ai.pages.dev",
+    "https://rebuild-multi-user-platform.dahab-ai.pages.dev",
     ...(env.APP_ORIGIN || "").split(",").filter(Boolean).map((value) => {
       try {
         const parsed = new URL(value.trim());
@@ -94,11 +96,20 @@ function corsHeaders(request, env) {
       } catch {
         return "";
       }
-    }).filter(Boolean),
-    "https://rebuild-multi-user-platform.dahab-ai.pages.dev"
+    }).filter(Boolean)
   ];
 
-  if (!allowedOrigins.includes(origin)) return {};
+  // Cloudflare Pages creates immutable preview hosts such as
+  // https://34e41a70.dahab-ai.pages.dev. Allow only HTTPS origins that
+  // belong to this exact Pages project; never use a wildcard CORS header.
+  let isDahabPagesPreview = false;
+  try {
+    const parsedOrigin = new URL(origin);
+    isDahabPagesPreview = parsedOrigin.protocol === "https:" &&
+      parsedOrigin.hostname.endsWith(".dahab-ai.pages.dev");
+  } catch {}
+
+  if (!allowedOrigins.includes(origin) && !isDahabPagesPreview) return {};
 
   return {
     "access-control-allow-origin": origin,
