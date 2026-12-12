@@ -151,7 +151,7 @@ export async function handleMultiUser(request, env, url) {
     if (user && user.status !== "active") return reply({ error: "هذا الحساب موقوف. تواصل مع الإدارة." }, 403);
     if (isOwnerEmail) {
       const otherOwner = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
-      if (otherOwner && user && otherOwner.id !== user.id) return reply({ error: "يوجد حساب مالك آخر؛ لم نغيّر أي صلاحية." }, 409);
+      if (otherOwner && (!user || otherOwner.id !== user.id)) return reply({ error: "يوجد حساب مالك آخر؛ لم نغيّر أي صلاحية." }, 409);
       if (user && user.role !== "owner") {
         if (otherOwner) return reply({ error: "تعذر تفعيل صلاحيات المالك بأمان." }, 409);
         await env.DB.prepare("UPDATE users SET role='owner',display_name='raaddeeb',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND role='user'").bind(user.id).run();
