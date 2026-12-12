@@ -68,6 +68,8 @@ export default function App() {
   const [ownerClaimBusy, setOwnerClaimBusy] = useState(false);
   const [ownerClaimError, setOwnerClaimError] = useState("");
   const [ownerRecoveryMode, setOwnerRecoveryMode] = useState(false);
+  const googleButtonRef = useRef(null);
+  const googleNonceRef = useRef("");
   const [ownerRecoverySecret, setOwnerRecoverySecret] = useState("");
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState("chat");
@@ -133,40 +135,71 @@ export default function App() {
     return () => { alive = false; };
   }, []);
 
-  async function authenticate(event) {
-    event.preventDefault();
-    setAuthError("");
+  async function authenticateWithGoogle(credential, nonce) {
+    if (!credential || authBusy) return;
     setAuthBusy(true);
+    setAuthError("");
     try {
-      const path = mode === "register" ? "/api/v2/auth/register" : "/api/v2/auth/login";
-      const body = mode === "register" ? { email, displayName, password } : { email, password };
-      const response = await fetch(API + path, {
+      const response = await fetch(API + "/api/v2/auth/google", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ credential, nonce })
       });
-      const data = await response.json();
-      if (!response.ok || !data.token) throw new Error(data.error || "تعذر إنشاء الجلسة");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token || !data.user) throw new Error(data.error || "تعذر التحقق من حساب Google");
       sessionStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
       setMessages([]);
       setConversationId("");
-      setPassword("");
       try {
         const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + data.token } });
         const list = await history.json().catch(() => ({}));
         if (history.ok) setConversations(list.conversations || []);
         else setChatError(list.error || "تم الدخول، لكن تعذر تحميل المحادثات.");
       } catch {
-        setChatError("تم الدخول بنجاح، لكن تعذر تحميل المحادثات حالياً. أعد المحاولة من سجل المحادثات.");
+        setChatError("تم الدخول بنجاح، لكن تعذر تحميل المحادثات حالياً.");
       }
     } catch (error) {
-      setAuthError(error instanceof TypeError
-        ? "تعذر الوصول إلى خادم الحسابات. لم يتم التحقق من كلمة المرور."
-        : (error.message || "تعذر تسجيل الدخول"));
+      setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم الحسابات." : (error.message || "تعذر تسجيل الدخول عبر Google"));
     } finally { setAuthBusy(false); }
   }
+
+  useEffect(() => {
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    if (!clientId || !googleButtonRef.current) return;
+    let cancelled = false;
+    const nonce = crypto.randomUUID();
+    googleNonceRef.current = nonce;
+    const initialize = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        nonce,
+        callback: (response) => authenticateWithGoogle(response.credential, nonce),
+        auto_select: false,
+        cancel_on_tap_outside: true
+      });
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        type: "standard", theme: "filled_black", size: "large",
+        text: "continue_with", shape: "pill", width: 320, locale: "ar"
+      });
+    };
+    if (window.google?.accounts?.id) initialize();
+    else {
+      let script = document.querySelector('script[data-google-identity="true"]');
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.dataset.googleIdentity = "true";
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", initialize);
+    }
+    return () => { cancelled = true; };
+  }, []);
 
   async function recoverOwner(event) {
     event.preventDefault();
@@ -479,23 +512,13 @@ export default function App() {
         <span className="brand-mark">ذ</span>
         <h1>دهب AI</h1>
         <p>ذكاء اصطناعي للجميع، ومساحة مستقلة لكل حساب</p>
-        <div className="auth-switch">
-          <button type="button" className={mode === "login" ? "selected" : ""} onClick={() => { setMode("login"); setAuthError(""); }}>تسجيل الدخول</button>
-          <button type="button" className={mode === "register" ? "selected" : ""} onClick={() => { setMode("register"); setAuthError(""); }}>إنشاء حساب</button>
+        <div className="google-auth-area">
+          <div ref={googleButtonRef} className="google-signin-button" />
+          {!import.meta.env.VITE_GOOGLE_CLIENT_ID && <div className="login-error" role="status">تسجيل Google غير مهيأ بعد على الخادم.</div>}
+          {authBusy && <small role="status">جارٍ التحقق من حساب Google...</small>}
+          {authError && <div className="login-error" role="alert">{authError}</div>}
+          {email.trim().toLowerCase() === "zazosa@gmail.com" && <small>حساب المالك يدخل عبر Google بنفس الطريقة، وتبقى صلاحيات المالك محفوظة.</small>}
         </div>
-        {mode === "register" && <><label htmlFor="display-name">الاسم</label><input id="display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" maxLength={80} required placeholder="اسمك" /></>}
-        <label htmlFor="account-email">البريد الإلكتروني</label>
-        <input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="name@example.com" />
-        <label htmlFor="account-password">{ownerRecoveryMode ? "كلمة مرور جديدة للحساب" : "كلمة المرور"}</label>
-        <input id="account-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={ownerRecoveryMode || mode === "register" ? "new-password" : "current-password"} minLength={ownerRecoveryMode || mode === "register" ? 10 : 1} required placeholder={ownerRecoveryMode || mode === "register" ? "10 أحرف على الأقل" : "كلمة المرور"} />
-        {ownerRecoveryMode && <>
-          <label htmlFor="owner-recovery-secret">رمز المالك المحفوظ في Cloudflare</label>
-          <input id="owner-recovery-secret" type="password" value={ownerRecoverySecret} onChange={(e) => setOwnerRecoverySecret(e.target.value)} autoComplete="off" required placeholder="أدخل رمز المالك هنا فقط" />
-          <small>لن يظهر الرمز أو يُحفظ في الموقع بعد نجاح الاستعادة.</small>
-        </>}
-        {authError && <div className="login-error" role="alert">{authError}</div>}
-        <button type="submit" disabled={authBusy || !email || !password || (mode === "register" && !displayName.trim()) || (ownerRecoveryMode && !ownerRecoverySecret)}>{authBusy ? "لحظة..." : ownerRecoveryMode ? "استعادة حساب المالك وتسجيل الدخول" : mode === "register" ? "إنشاء حساب والبدء" : "دخول"}</button>
-        {email.trim().toLowerCase() === "zazosa@gmail.com" && mode === "login" && <button type="button" className="guest-button" onClick={() => { setOwnerRecoveryMode(v => !v); setPassword(""); setOwnerRecoverySecret(""); setAuthError(""); }}>{ownerRecoveryMode ? "العودة إلى تسجيل الدخول" : "استعادة حساب المالك"}</button>}
         <div className="auth-divider"><span>أو</span></div>
         <button type="button" className="guest-button" onClick={enterAsGuest} disabled={authBusy}>{authBusy ? "لحظة..." : "الدخول كزائر ←"}</button>
         <small>حسابك ومحادثاتك وملفاتك خاصة بك.</small>
@@ -520,12 +543,7 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="private-note"><span>♙</span><div><b>{user?.role === "owner" ? "raaddeeb" : (user?.displayName || "حسابك")}</b></div></div>
-          {!user?.isGuest && user?.role !== "owner" && (user?.email || "").toLowerCase() === "zazosa@gmail.com" && <form className="owner-claim" onSubmit={claimOwner}>
-            <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
-            <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
-            {ownerClaimError && <small role="alert">{ownerClaimError}</small>}
-            <button type="submit" disabled={ownerClaimBusy || !ownerClaimPassword}>{ownerClaimBusy ? "جارٍ التحقق..." : "تفعيل حساب المالك"}</button>
-          </form>}
+
           <button className="logout-button sidebar-logout" onClick={logout}>{user?.isGuest ? "إنهاء الزيارة" : "تسجيل الخروج"}</button>
         </div>
       </aside>
