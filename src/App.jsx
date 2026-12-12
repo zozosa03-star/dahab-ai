@@ -171,25 +171,34 @@ export default function App() {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
     if (!clientId || !googleButtonRef.current) return;
     let cancelled = false;
-    const nonce = crypto.randomUUID();
-    googleNonceRef.current = nonce;
-    const initialize = () => {
+    let script = null;
+    const initialize = async () => {
       if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) return;
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        nonce,
-        callback: (response) => authenticateWithGoogle(response.credential, nonce),
-        auto_select: false,
-        cancel_on_tap_outside: true
-      });
-      window.google.accounts.id.renderButton(googleButtonRef.current, {
-        type: "standard", theme: "filled_black", size: "large",
-        text: "continue_with", shape: "pill", width: 320, locale: "ar"
-      });
+      try {
+        const challengeResponse = await fetch(API + "/api/v2/auth/google/challenge", { method: "POST" });
+        const challenge = await challengeResponse.json().catch(() => ({}));
+        if (!challengeResponse.ok || !challenge.nonce) throw new Error(challenge.error || "تعذر تجهيز التحقق الآمن من Google.");
+        if (cancelled) return;
+        const nonce = challenge.nonce;
+        googleNonceRef.current = nonce;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          nonce,
+          callback: (response) => authenticateWithGoogle(response.credential, nonce),
+          auto_select: false,
+          cancel_on_tap_outside: true
+        });
+        window.google.accounts.id.renderButton(googleButtonRef.current, {
+          type: "standard", theme: "filled_black", size: "large",
+          text: "continue_with", shape: "pill", width: 320, locale: "ar"
+        });
+      } catch (error) {
+        if (!cancelled) setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم الحسابات." : (error.message || "تعذر تجهيز تسجيل Google."));
+      }
     };
     if (window.google?.accounts?.id) initialize();
     else {
-      let script = document.querySelector('script[data-google-identity="true"]');
+      script = document.querySelector('script[data-google-identity="true"]');
       if (!script) {
         script = document.createElement("script");
         script.src = "https://accounts.google.com/gsi/client";
@@ -200,7 +209,10 @@ export default function App() {
       }
       script.addEventListener("load", initialize);
     }
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (script) script.removeEventListener("load", initialize);
+    };
   }, []);
 
   async function recoverOwner(event) {
