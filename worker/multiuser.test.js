@@ -858,6 +858,7 @@ test("guest can start an isolated temporary chat session without registration", 
 
 test("Google sign-in nonce challenges are server-signed and expire", async () => {
   const e = env();
+  e.GOOGLE_CLIENT_ID = "test-google-client-id";
   const challengeResponse = await handleMultiUser(
     request("/api/v2/auth/google/challenge","POST"),
     e,
