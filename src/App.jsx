@@ -508,7 +508,7 @@ export default function App() {
 
   if (!token) return (
     <div className="login-screen">
-      <form className="login-card" onSubmit={ownerRecoveryMode ? recoverOwner : authenticate}>
+      <div className="login-card">
         <span className="brand-mark">ذ</span>
         <h1>دهب AI</h1>
         <p>ذكاء اصطناعي للجميع، ومساحة مستقلة لكل حساب</p>
@@ -599,7 +599,7 @@ export default function App() {
               <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} maxLength={12000} placeholder="اكتب رسالتك إلى دهب AI..." aria-label="رسالتك" />
               {pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((file) => <span className="attachment-chip" key={file.id}>{file.file_name}<button type="button" aria-label="إزالة المرفق" onClick={() => setPendingAttachments((items) => items.filter((item) => item.id !== file.id))}>×</button></span>)}</div>}
               <div className="prompt-actions"><button type="button" className={voiceListening ? "voice-button listening" : "voice-button"} onClick={toggleVoiceInput} aria-label="الإملاء الصوتي">{voiceListening ? "■ إيقاف الصوت" : "🎙 صوت"}</button>{!user?.isGuest && <label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label>}<span>{voiceError || (user?.isGuest ? (sending ? "دهب AI يجهّز الرد..." : "وضع الزائر · دون مرفقات") : uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف")}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
-            </form>
+            </div>
             {!user?.isGuest && <><div className="quick-title">ابدأ باستخدام أدواتك</div>
             <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div></>}
           </div> : active === "video" ? <VideoAccess token={token} /> :
