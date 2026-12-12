@@ -127,6 +127,55 @@ export async function handleMultiUser(request, env, url) {
     return reply({ token, expiresIn:GUEST_SESSION_SECONDS, user:{ id, email:null, displayName:name, role:"user", isGuest:true } },201);
   }
 
+  // Owner-only recovery: permits the verified owner to recover an existing
+  // partial account or create the dedicated owner account without public signup.
+  // The owner secret is checked server-side and is never returned to the client.
+  if (path === "/api/v2/auth/owner-recover" && request.method === "POST") {
+    const body = await readJson(request);
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const supplied = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
+    const password = typeof body?.newPassword === "string" ? body.newPassword : "";
+    if (email !== "zazosa@gmail.com") return reply({ error: "هذا المسار مخصص لحساب المالك المعتمد فقط." }, 403);
+    if (!env.OWNER_PASSWORD || supplied.length > 256 ||
+        !constantTimeSecretEqual(supplied, env.OWNER_PASSWORD)) {
+      return reply({ error: "رمز المالك غير صحيح." }, 401);
+    }
+    if (password.length < 10 || password.length > 256) {
+      return reply({ error: "كلمة المرور الجديدة يجب ألا تقل عن 10 أحرف." }, 400);
+    }
+
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const hash = await passwordHash(password, salt);
+    const existing = await env.DB.prepare("SELECT id,email,role,status FROM users WHERE email = ?").bind(email).first();
+
+    if (existing) {
+      const otherOwner = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
+      if (otherOwner && otherOwner.id !== existing.id) {
+        return reply({ error: "يوجد حساب مالك آخر مُفعّل؛ لم نغيّر أي حساب." }, 409);
+      }
+      const result = await env.DB.prepare(
+        "UPDATE users SET password_hash=?,password_salt=?,display_name='raaddeeb',role='owner',status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (role='owner' OR (role='user' AND NOT EXISTS (SELECT 1 FROM users WHERE role='owner' AND id<>?)))"
+      ).bind(hash,base64UrlEncode(salt),existing.id,existing.id).run();
+      if ((result.meta?.changes || 0) !== 1) {
+        return reply({ error: "تعذر استعادة الحساب بأمان؛ لم يتم تغيير كلمة المرور." }, 409);
+      }
+      const token = await sign({ sub: existing.id, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
+      return reply({ token, expiresIn: SESSION_SECONDS, user: { id: existing.id, email, displayName: "raaddeeb", role: "owner" }, recovered: true });
+    }
+
+    const owner = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
+    if (owner) return reply({ error: "يوجد حساب مالك مُفعّل مسبقاً؛ لم ننشئ حساباً ثانياً." }, 409);
+    const id = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?, 'raaddeeb',?,?,'owner','active')")
+        .bind(id,email,hash,base64UrlEncode(salt)),
+      env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id),
+      env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id)
+    ]);
+    const token = await sign({ sub: id, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
+    return reply({ token, expiresIn: SESSION_SECONDS, user: { id, email, displayName: "raaddeeb", role: "owner" }, recovered: true }, 201);
+  }
+
   if (path === "/api/v2/auth/register" && request.method === "POST") {
     const body = await readJson(request);
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
