@@ -67,6 +67,8 @@ export default function App() {
   const [ownerClaimPassword, setOwnerClaimPassword] = useState("");
   const [ownerClaimBusy, setOwnerClaimBusy] = useState(false);
   const [ownerClaimError, setOwnerClaimError] = useState("");
+  const [ownerRecoveryMode, setOwnerRecoveryMode] = useState(false);
+  const [ownerRecoverySecret, setOwnerRecoverySecret] = useState("");
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState("chat");
   const [conversations, setConversations] = useState([]);
@@ -150,6 +152,35 @@ export default function App() {
       setAuthError(error instanceof TypeError
         ? "تعذر الوصول إلى خادم الحسابات. لم يتم التحقق من كلمة المرور."
         : (error.message || "تعذر تسجيل الدخول"));
+    } finally { setAuthBusy(false); }
+  }
+
+  async function recoverOwner(event) {
+    event.preventDefault();
+    if (authBusy || ownerRecoverySecret.length === 0 || password.length < 10) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      const response = await fetch(API + "/api/v2/auth/owner-recover", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), ownerPassword: ownerRecoverySecret, newPassword: password })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token || data.user?.role !== "owner") throw new Error(data.error || "تعذرت استعادة حساب المالك");
+      sessionStorage.setItem("dahab_session", data.token);
+      setToken(data.token);
+      setUser(data.user);
+      setConversations([]);
+      setMessages([]);
+      setConversationId("");
+      setPassword("");
+      setOwnerRecoverySecret("");
+      setOwnerRecoveryMode(false);
+    } catch (error) {
+      setAuthError(error instanceof TypeError
+        ? "تعذر الوصول إلى خادم الحسابات. لم يتم تغيير كلمة المرور."
+        : (error.message || "تعذرت استعادة حساب المالك"));
     } finally { setAuthBusy(false); }
   }
 
@@ -420,7 +451,7 @@ export default function App() {
 
   if (!token) return (
     <div className="login-screen">
-      <form className="login-card" onSubmit={authenticate}>
+      <form className="login-card" onSubmit={ownerRecoveryMode ? recoverOwner : authenticate}>
         <span className="brand-mark">ذ</span>
         <h1>دهب AI</h1>
         <p>ذكاء اصطناعي للجميع، ومساحة مستقلة لكل حساب</p>
@@ -431,10 +462,16 @@ export default function App() {
         {mode === "register" && <><label htmlFor="display-name">الاسم</label><input id="display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" maxLength={80} required placeholder="اسمك" /></>}
         <label htmlFor="account-email">البريد الإلكتروني</label>
         <input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="name@example.com" />
-        <label htmlFor="account-password">كلمة المرور</label>
-        <input id="account-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={mode === "register" ? 10 : 1} required placeholder={mode === "register" ? "10 أحرف على الأقل" : "كلمة المرور"} />
+        <label htmlFor="account-password">{ownerRecoveryMode ? "كلمة مرور جديدة للحساب" : "كلمة المرور"}</label>
+        <input id="account-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={ownerRecoveryMode || mode === "register" ? "new-password" : "current-password"} minLength={ownerRecoveryMode || mode === "register" ? 10 : 1} required placeholder={ownerRecoveryMode || mode === "register" ? "10 أحرف على الأقل" : "كلمة المرور"} />
+        {ownerRecoveryMode && <>
+          <label htmlFor="owner-recovery-secret">رمز المالك المحفوظ في Cloudflare</label>
+          <input id="owner-recovery-secret" type="password" value={ownerRecoverySecret} onChange={(e) => setOwnerRecoverySecret(e.target.value)} autoComplete="off" required placeholder="أدخل رمز المالك هنا فقط" />
+          <small>لن يظهر الرمز أو يُحفظ في الموقع بعد نجاح الاستعادة.</small>
+        </>}
         {authError && <div className="login-error" role="alert">{authError}</div>}
-        <button type="submit" disabled={authBusy || !email || !password || (mode === "register" && !displayName.trim())}>{authBusy ? "لحظة..." : mode === "register" ? "إنشاء حساب والبدء" : "دخول"}</button>
+        <button type="submit" disabled={authBusy || !email || !password || (mode === "register" && !displayName.trim()) || (ownerRecoveryMode && !ownerRecoverySecret)}>{authBusy ? "لحظة..." : ownerRecoveryMode ? "استعادة حساب المالك وتسجيل الدخول" : mode === "register" ? "إنشاء حساب والبدء" : "دخول"}</button>
+        {email.trim().toLowerCase() === "zazosa@gmail.com" && mode === "login" && <button type="button" className="guest-button" onClick={() => { setOwnerRecoveryMode(v => !v); setPassword(""); setOwnerRecoverySecret(""); setAuthError(""); }}>{ownerRecoveryMode ? "العودة إلى تسجيل الدخول" : "استعادة حساب المالك"}</button>}
         <div className="auth-divider"><span>أو</span></div>
         <button type="button" className="guest-button" onClick={enterAsGuest} disabled={authBusy}>{authBusy ? "لحظة..." : "الدخول كزائر ←"}</button>
         <small>حسابك ومحادثاتك وملفاتك خاصة بك.</small>
