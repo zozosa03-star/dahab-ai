@@ -110,17 +110,23 @@ export default function App() {
       if (!token) { setChecking(false); return; }
       try {
         const response = await fetch(API + "/api/v2/auth/me", { headers: { Authorization: "Bearer " + token } });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "انتهت الجلسة");
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.user) throw new Error(data.error || "انتهت الجلسة");
         if (!alive) return;
         setUser(data.user);
-        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + token } });
-        const list = await history.json();
-        if (!history.ok) throw new Error(list.error || "تعذر تحميل المحادثات");
-        if (alive) setConversations(list.conversations || []);
       } catch {
         sessionStorage.removeItem("dahab_session");
-        if (alive) { setToken(""); setUser(null); }
+        if (alive) { setToken(""); setUser(null); setConversations([]); }
+        return;
+      }
+      // A history/network failure must not invalidate a valid account session.
+      try {
+        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + token } });
+        const list = await history.json().catch(() => ({}));
+        if (!history.ok) throw new Error(list.error || "تعذر تحميل المحادثات");
+        if (alive) { setConversations(list.conversations || []); setChatError(""); }
+      } catch (error) {
+        if (alive) setChatError(error.message || "تعذر تحميل المحادثات. يمكنك إعادة المحاولة لاحقاً.");
       } finally { if (alive) setChecking(false); }
     }
     boot();
@@ -144,10 +150,17 @@ export default function App() {
       sessionStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
-      setConversations([]);
       setMessages([]);
       setConversationId("");
       setPassword("");
+      try {
+        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + data.token } });
+        const list = await history.json().catch(() => ({}));
+        if (history.ok) setConversations(list.conversations || []);
+        else setChatError(list.error || "تم الدخول، لكن تعذر تحميل المحادثات.");
+      } catch {
+        setChatError("تم الدخول بنجاح، لكن تعذر تحميل المحادثات حالياً. أعد المحاولة من سجل المحادثات.");
+      }
     } catch (error) {
       setAuthError(error instanceof TypeError
         ? "تعذر الوصول إلى خادم الحسابات. لم يتم التحقق من كلمة المرور."
@@ -171,11 +184,15 @@ export default function App() {
       sessionStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
-      setConversations([]);
       setMessages([]);
       setConversationId("");
       setPassword("");
       setOwnerRecoverySecret("");
+      try {
+        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + data.token } });
+        const list = await history.json().catch(() => ({}));
+        setConversations(history.ok ? (list.conversations || []) : []);
+      } catch { setConversations([]); }
       setOwnerRecoveryMode(false);
     } catch (error) {
       setAuthError(error instanceof TypeError
@@ -202,6 +219,13 @@ export default function App() {
     } catch (error) {
       setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم دهب AI." : (error.message || "تعذر بدء الزيارة"));
     } finally { setAuthBusy(false); }
+  }
+
+  function navigateTo(toolId) {
+    setActive(toolId);
+    setHistoryOpen(false);
+    setAccountOpen(false);
+    setSettingsOpen(false);
   }
 
   async function refreshConversations() {
@@ -485,7 +509,7 @@ export default function App() {
         <div className="brand"><span className="brand-mark">ذ</span><div><strong>دهب AI</strong><small>ذكاء اصطناعي للجميع</small></div></div>
         <button className="new-work" onClick={newConversation}>＋ <span>محادثة جديدة</span></button>
         <div className="side-label">الأدوات</div>
-        <nav>{visibleTools.map((item) => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span></button>)}</nav>
+        <nav>{visibleTools.map((item) => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => navigateTo(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span></button>)}</nav>
         <div className="side-label history-label">محادثاتك</div>
         <div className="conversation-list">
           {conversations.map((item) => <div className={conversationId === item.id ? "conversation-row selected" : "conversation-row"} key={item.id}>
@@ -546,7 +570,7 @@ export default function App() {
               <label htmlFor="voice-draft">النص الملتقط أو المعدّل</label>
               <textarea id="voice-draft" value={prompt} onChange={e=>setPrompt(e.target.value)} rows={4} placeholder="سيظهر الكلام الذي تقوله هنا..."/>
               <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدام صوت الجهاز عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)}/></label>
-              <div className="prompt-actions"><button type="button" onClick={()=>setActive("chat")}>العودة للمحادثة</button><button type="button" onClick={()=>{setActive("chat");}}>مراجعة النص في المحادثة</button></div>
+              <div className="prompt-actions"><button type="button" onClick={()=>navigateTo("chat")}>العودة للمحادثة</button><button type="button" onClick={()=>navigateTo("chat")}>مراجعة النص في المحادثة</button></div>
               <small>تعمل المحادثة الصوتية على شكل أدوار: تستمع لك، ترسل كلامك، ثم تقرأ الرد وتستمع مجدداً. ليست بثاً صوتياً فورياً مفتوحاً.</small>
             </div> : active === "bots" ? <BotStudio /> : active === "images" ? <ImageStudio token={token} /> : active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
@@ -563,7 +587,7 @@ export default function App() {
           </div> : active === "video" ? <VideoAccess token={token} /> :
             active === "code" ? <div className="feature-panel"><div className="feature-icon">⌘</div><h2>مساحة البرمجة</h2><p>أنشئ موقعاً وعدّل ملفاته وشاهد النتيجة قبل تنزيلها.</p><ProjectStudio userId={user?.id} token={token} /><BrowserWorkspace userId={user?.id} /></div> :
             active === "projects" ? <div className="feature-panel"><div className="feature-icon">▤</div><h2>مساحة المشاريع</h2><p>مشاريعك محفوظة في حسابك ويمكنك فتحها من أي جهاز بعد تسجيل الدخول.</p><ProjectStudio userId={user?.id} token={token} /></div> :
-            <div className="feature-panel"><div className="feature-icon">{current.icon}</div><h2>{current.title}</h2><p>{current.desc}</p><div className="setup-status"><span className="status-dot" /><div><b>هذه الأداة ضمن مراحل البناء</b><small>لن نعرضها كميزة مكتملة قبل ربط محرك حقيقي واختبارها.</small></div></div><button className="back-button" onClick={() => setActive("chat")}>العودة للمحادثة ←</button></div>}
+            <div className="feature-panel"><div className="feature-icon">{current.icon}</div><h2>{current.title}</h2><p>{current.desc}</p><div className="setup-status"><span className="status-dot" /><div><b>هذه الأداة ضمن مراحل البناء</b><small>لن نعرضها كميزة مكتملة قبل ربط محرك حقيقي واختبارها.</small></div></div><button className="back-button" onClick={() => navigateTo("chat")}>العودة للمحادثة ←</button></div>}
           <footer>دهب AI <span>•</span> حسابك وبياناتك مستقلة</footer>
         </section>
       </main>
