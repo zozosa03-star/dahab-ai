@@ -82,6 +82,37 @@ function constantTimeSecretEqual(a, b) {
   for (let i = 0; i < length; i++) diff |= (left[i] || 0) ^ (right[i] || 0);
   return diff === 0;
 }
+async function verifyGoogleCredential(credential, nonce, clientId) {
+  if (typeof credential !== "string" || credential.length > 12000 || !nonce) return null;
+  const parts = credential.split(".");
+  if (parts.length !== 3) return null;
+  let header, claims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[0])));
+    claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(parts[1])));
+  } catch { return null; }
+  if (header.alg !== "RS256" || typeof header.kid !== "string") return null;
+  const now = Math.floor(Date.now() / 1000);
+  if (!["accounts.google.com", "https://accounts.google.com"].includes(claims.iss) ||
+      claims.aud !== clientId || !claims.sub || !claims.email ||
+      !(claims.email_verified === true || claims.email_verified === "true") ||
+      claims.nonce !== nonce || !Number.isFinite(claims.exp) || claims.exp <= now ||
+      (claims.iat && claims.iat > now + 60)) return null;
+  const keysResponse = await fetch("https://www.googleapis.com/oauth2/v3/certs", { cf: { cacheTtl: 300, cacheEverything: true } });
+  if (!keysResponse.ok) return null;
+  const keys = await keysResponse.json();
+  const jwk = keys.keys?.find((key) => key.kid === header.kid && key.kty === "RSA" && key.alg === "RS256");
+  if (!jwk) return null;
+  const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, base64UrlDecode(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!valid) return null;
+  return {
+    sub: claims.sub,
+    email: claims.email.trim().toLowerCase(),
+    name: typeof claims.name === "string" ? claims.name.trim().slice(0, 80) : ""
+  };
+}
+
 function validEmail(email) {
   return typeof email === "string" && email.length <= 254 && email.includes("@") &&
     email.lastIndexOf(".") > email.indexOf("@") + 1 && !email.includes(" ");
@@ -108,6 +139,49 @@ export async function handleMultiUser(request, env, url) {
   }
   if (!env.DB) return reply({ error: "قاعدة البيانات غير مهيأة." }, 503);
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) return reply({ error: "إعداد الجلسات غير مكتمل." }, 503);
+
+  if (path === "/api/v2/auth/google" && request.method === "POST") {
+    if (!env.GOOGLE_CLIENT_ID) return reply({ error: "تسجيل Google غير مهيأ على الخادم بعد." }, 503);
+    const body = await readJson(request);
+    const identity = await verifyGoogleCredential(body?.credential, body?.nonce, env.GOOGLE_CLIENT_ID);
+    if (!identity) return reply({ error: "تعذر التحقق من حساب Google. أعد اختيار الحساب وحاول مجدداً." }, 401);
+    const email = identity.email;
+    const isOwnerEmail = email === "zazosa@gmail.com";
+    let user = await env.DB.prepare("SELECT id,email,display_name,role,status FROM users WHERE email = ?").bind(email).first();
+    if (user && user.status !== "active") return reply({ error: "هذا الحساب موقوف. تواصل مع الإدارة." }, 403);
+    if (isOwnerEmail) {
+      const otherOwner = await env.DB.prepare("SELECT id FROM users WHERE role='owner' LIMIT 1").first();
+      if (otherOwner && user && otherOwner.id !== user.id) return reply({ error: "يوجد حساب مالك آخر؛ لم نغيّر أي صلاحية." }, 409);
+      if (user && user.role !== "owner") {
+        if (otherOwner) return reply({ error: "تعذر تفعيل صلاحيات المالك بأمان." }, 409);
+        await env.DB.prepare("UPDATE users SET role='owner',display_name='raaddeeb',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND role='user'").bind(user.id).run();
+        user = { ...user, role: "owner", display_name: "raaddeeb" };
+      }
+    }
+    if (!user) {
+      const id = crypto.randomUUID();
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const randomPassword = crypto.getRandomValues(new Uint8Array(48));
+      const hash = base64UrlEncode(randomPassword);
+      const role = isOwnerEmail ? "owner" : "user";
+      const displayName = isOwnerEmail ? "raaddeeb" : (identity.name || email.split("@")[0]);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO users (id,email,display_name,password_hash,password_salt,role,status) VALUES (?,?,?,?,?,?, 'active')")
+            .bind(id,email,displayName,hash,base64UrlEncode(salt),role),
+          env.DB.prepare("INSERT INTO user_memory (user_id,summary) VALUES (?, '')").bind(id),
+          env.DB.prepare("INSERT INTO user_settings (user_id,settings_json) VALUES (?, '{}')").bind(id)
+        ]);
+      } catch {
+        user = await env.DB.prepare("SELECT id,email,display_name,role,status FROM users WHERE email = ?").bind(email).first();
+        if (!user || user.status !== "active") return reply({ error: "تعذر إنشاء الحساب. حاول مرة أخرى." }, 409);
+      }
+      if (!user) user = { id,email,display_name:displayName,role,status:"active" };
+    }
+    await env.DB.prepare("UPDATE users SET last_login_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").bind(user.id).run();
+    const token = await sign({ sub:user.id, exp:Math.floor(Date.now() / 1000) + SESSION_SECONDS }, env.SESSION_SECRET);
+    return reply({ token, expiresIn:SESSION_SECONDS, user:{ id:user.id, email:user.email, displayName:user.display_name, role:user.role } });
+  }
 
   if (path === "/api/v2/auth/guest" && request.method === "POST") {
     // Guest identities are temporary, isolated accounts. They receive the free
