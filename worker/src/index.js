@@ -95,7 +95,8 @@ function corsHeaders(request, env) {
         return "";
       }
     }).filter(Boolean),
-    "https://rebuild-multi-user-platform.dahab-ai.pages.dev"
+    "https://rebuild-multi-user-platform.dahab-ai.pages.dev",
+    "https://fix-login-and-button-reliabi.dahab-ai.pages.dev"
   ];
 
   if (!allowedOrigins.includes(origin)) return {};
