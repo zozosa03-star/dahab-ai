@@ -70,6 +70,7 @@ export default function App() {
   const [ownerRecoveryMode, setOwnerRecoveryMode] = useState(false);
   const googleButtonRef = useRef(null);
   const googleNonceRef = useRef("");
+  const googleAuthBusyRef = useRef(false);
   const [ownerRecoverySecret, setOwnerRecoverySecret] = useState("");
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState("chat");
@@ -136,7 +137,8 @@ export default function App() {
   }, []);
 
   async function authenticateWithGoogle(credential, nonce) {
-    if (!credential || authBusy) return;
+    if (!credential || googleAuthBusyRef.current) return;
+    googleAuthBusyRef.current = true;
     setAuthBusy(true);
     setAuthError("");
     try {
@@ -162,7 +164,7 @@ export default function App() {
       }
     } catch (error) {
       setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم الحسابات." : (error.message || "تعذر تسجيل الدخول عبر Google"));
-    } finally { setAuthBusy(false); }
+    } finally { googleAuthBusyRef.current = false; setAuthBusy(false); }
   }
 
   useEffect(() => {
@@ -517,12 +519,12 @@ export default function App() {
           {!import.meta.env.VITE_GOOGLE_CLIENT_ID && <div className="login-error" role="status">تسجيل Google غير مهيأ بعد على الخادم.</div>}
           {authBusy && <small role="status">جارٍ التحقق من حساب Google...</small>}
           {authError && <div className="login-error" role="alert">{authError}</div>}
-          {email.trim().toLowerCase() === "zazosa@gmail.com" && <small>حساب المالك يدخل عبر Google بنفس الطريقة، وتبقى صلاحيات المالك محفوظة.</small>}
+          <small>حساب المالك والمستخدمون يدخلون عبر Google؛ لا توجد كلمة مرور لدهب AI.</small>
         </div>
         <div className="auth-divider"><span>أو</span></div>
         <button type="button" className="guest-button" onClick={enterAsGuest} disabled={authBusy}>{authBusy ? "لحظة..." : "الدخول كزائر ←"}</button>
         <small>حسابك ومحادثاتك وملفاتك خاصة بك.</small>
-      </form>
+      </div>
     </div>
   );
 
