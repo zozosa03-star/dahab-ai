@@ -3,7 +3,7 @@ name: Verify Dahab AI
 on:
   workflow_dispatch:
   push:
-    branches: [main, rebuild/multi-user-platform-v2, fix/login-and-button-reliability]
+    branches: [main, rebuild/multi-user-platform-v2]
   pull_request:
     branches: [main, rebuild/multi-user-platform-v2]
 
