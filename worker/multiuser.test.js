@@ -87,7 +87,12 @@ function database() {
             monthlyUsage.set(key,Math.max(0,(monthlyUsage.get(key) || 0)-1));
             return { meta: { changes: 1 } };
           }
-          if (sql.startsWith("INSERT INTO users")) {
+          if (sql.startsWith("UPDATE users SET password_hash=")) {
+            const [password_hash,password_salt,id] = values;
+            const target = users.get(id);
+            if (target) Object.assign(target,{password_hash,password_salt,display_name:"raaddeeb",role:"owner",status:"active"});
+            return { meta: { changes: target ? 1 : 0 } };
+          } else if (sql.startsWith("INSERT INTO users")) {
             const [id,email,display_name,password_hash,password_salt] = values;
             users.set(id, { id,email,display_name,password_hash,password_salt,role:"user",status:"active" });
           } else if (sql.startsWith("UPDATE users SET role='owner'")) {
@@ -191,6 +196,26 @@ test("public registration creates a separate user account and session", async ()
   assert.equal(e.DB.users.size,1);
 });
 
+
+test("owner recovery repairs the approved existing account and issues an owner session", async () => {
+  const e = env();
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
+    email:"zazosa@gmail.com",displayName:"Old Name",password:"old-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  assert.equal(registered.status,201);
+  const recovered = await handleMultiUser(request("/api/v2/auth/owner-recover","POST",{
+    email:"zazosa@gmail.com",ownerPassword:e.OWNER_PASSWORD,newPassword:"new-owner-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/owner-recover"));
+  assert.equal(recovered.status,200);
+  const recoveredData = await recovered.json();
+  assert.equal(recoveredData.user.role,"owner");
+  assert.equal(recoveredData.user.displayName,"raaddeeb");
+  const login = await handleMultiUser(request("/api/v2/auth/login","POST",{
+    email:"zazosa@gmail.com",password:"new-owner-password-123"
+  }),e,new URL("https://api.example.test/api/v2/auth/login"));
+  assert.equal(login.status,200);
+  assert.equal((await login.json()).user.role,"owner");
+});
 
 test("only the first authenticated account with the owner password can claim the owner role", async () => {
   const e = env();
