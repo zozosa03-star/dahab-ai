@@ -68,6 +68,9 @@ export default function App() {
   const [ownerClaimBusy, setOwnerClaimBusy] = useState(false);
   const [ownerClaimError, setOwnerClaimError] = useState("");
   const [ownerRecoveryMode, setOwnerRecoveryMode] = useState(false);
+  const googleButtonRef = useRef(null);
+  const googleNonceRef = useRef("");
+  const googleAuthBusyRef = useRef(false);
   const [ownerRecoverySecret, setOwnerRecoverySecret] = useState("");
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState("chat");
@@ -110,50 +113,107 @@ export default function App() {
       if (!token) { setChecking(false); return; }
       try {
         const response = await fetch(API + "/api/v2/auth/me", { headers: { Authorization: "Bearer " + token } });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "انتهت الجلسة");
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.user) throw new Error(data.error || "انتهت الجلسة");
         if (!alive) return;
         setUser(data.user);
-        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + token } });
-        const list = await history.json();
-        if (!history.ok) throw new Error(list.error || "تعذر تحميل المحادثات");
-        if (alive) setConversations(list.conversations || []);
       } catch {
         sessionStorage.removeItem("dahab_session");
-        if (alive) { setToken(""); setUser(null); }
+        if (alive) { setToken(""); setUser(null); setConversations([]); }
+        return;
+      }
+      // A history/network failure must not invalidate a valid account session.
+      try {
+        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + token } });
+        const list = await history.json().catch(() => ({}));
+        if (!history.ok) throw new Error(list.error || "تعذر تحميل المحادثات");
+        if (alive) { setConversations(list.conversations || []); setChatError(""); }
+      } catch (error) {
+        if (alive) setChatError(error.message || "تعذر تحميل المحادثات. يمكنك إعادة المحاولة لاحقاً.");
       } finally { if (alive) setChecking(false); }
     }
     boot();
     return () => { alive = false; };
   }, []);
 
-  async function authenticate(event) {
-    event.preventDefault();
-    setAuthError("");
+  async function authenticateWithGoogle(credential, nonce) {
+    if (!credential || googleAuthBusyRef.current) return;
+    googleAuthBusyRef.current = true;
     setAuthBusy(true);
+    setAuthError("");
     try {
-      const path = mode === "register" ? "/api/v2/auth/register" : "/api/v2/auth/login";
-      const body = mode === "register" ? { email, displayName, password } : { email, password };
-      const response = await fetch(API + path, {
+      const response = await fetch(API + "/api/v2/auth/google", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(body)
+        body: JSON.stringify({ credential, nonce })
       });
-      const data = await response.json();
-      if (!response.ok || !data.token) throw new Error(data.error || "تعذر إنشاء الجلسة");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.token || !data.user) throw new Error(data.error || "تعذر التحقق من حساب Google");
       sessionStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
-      setConversations([]);
       setMessages([]);
       setConversationId("");
-      setPassword("");
+      try {
+        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + data.token } });
+        const list = await history.json().catch(() => ({}));
+        if (history.ok) setConversations(list.conversations || []);
+        else setChatError(list.error || "تم الدخول، لكن تعذر تحميل المحادثات.");
+      } catch {
+        setChatError("تم الدخول بنجاح، لكن تعذر تحميل المحادثات حالياً.");
+      }
     } catch (error) {
-      setAuthError(error instanceof TypeError
-        ? "تعذر الوصول إلى خادم الحسابات. لم يتم التحقق من كلمة المرور."
-        : (error.message || "تعذر تسجيل الدخول"));
-    } finally { setAuthBusy(false); }
+      setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم الحسابات." : (error.message || "تعذر تسجيل الدخول عبر Google"));
+    } finally { googleAuthBusyRef.current = false; setAuthBusy(false); }
   }
+
+  useEffect(() => {
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    if (!clientId || !googleButtonRef.current) return;
+    let cancelled = false;
+    let script = null;
+    const initialize = async () => {
+      if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) return;
+      try {
+        const challengeResponse = await fetch(API + "/api/v2/auth/google/challenge", { method: "POST" });
+        const challenge = await challengeResponse.json().catch(() => ({}));
+        if (!challengeResponse.ok || !challenge.nonce) throw new Error(challenge.error || "تعذر تجهيز التحقق الآمن من Google.");
+        if (cancelled) return;
+        const nonce = challenge.nonce;
+        googleNonceRef.current = nonce;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          nonce,
+          callback: (response) => authenticateWithGoogle(response.credential, nonce),
+          auto_select: false,
+          cancel_on_tap_outside: true
+        });
+        window.google.accounts.id.renderButton(googleButtonRef.current, {
+          type: "standard", theme: "filled_black", size: "large",
+          text: "continue_with", shape: "pill", width: 320, locale: "ar"
+        });
+      } catch (error) {
+        if (!cancelled) setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم الحسابات." : (error.message || "تعذر تجهيز تسجيل Google."));
+      }
+    };
+    if (window.google?.accounts?.id) initialize();
+    else {
+      script = document.querySelector('script[data-google-identity="true"]');
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.dataset.googleIdentity = "true";
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", initialize);
+    }
+    return () => {
+      cancelled = true;
+      if (script) script.removeEventListener("load", initialize);
+    };
+  }, []);
 
   async function recoverOwner(event) {
     event.preventDefault();
@@ -171,11 +231,15 @@ export default function App() {
       sessionStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
-      setConversations([]);
       setMessages([]);
       setConversationId("");
       setPassword("");
       setOwnerRecoverySecret("");
+      try {
+        const history = await fetch(API + "/api/v2/conversations", { headers: { Authorization: "Bearer " + data.token } });
+        const list = await history.json().catch(() => ({}));
+        setConversations(history.ok ? (list.conversations || []) : []);
+      } catch { setConversations([]); }
       setOwnerRecoveryMode(false);
     } catch (error) {
       setAuthError(error instanceof TypeError
@@ -202,6 +266,13 @@ export default function App() {
     } catch (error) {
       setAuthError(error instanceof TypeError ? "تعذر الوصول إلى خادم دهب AI." : (error.message || "تعذر بدء الزيارة"));
     } finally { setAuthBusy(false); }
+  }
+
+  function navigateTo(toolId) {
+    setActive(toolId);
+    setHistoryOpen(false);
+    setAccountOpen(false);
+    setSettingsOpen(false);
   }
 
   async function refreshConversations() {
@@ -451,31 +522,21 @@ export default function App() {
 
   if (!token) return (
     <div className="login-screen">
-      <form className="login-card" onSubmit={ownerRecoveryMode ? recoverOwner : authenticate}>
+      <div className="login-card">
         <span className="brand-mark">ذ</span>
         <h1>دهب AI</h1>
         <p>ذكاء اصطناعي للجميع، ومساحة مستقلة لكل حساب</p>
-        <div className="auth-switch">
-          <button type="button" className={mode === "login" ? "selected" : ""} onClick={() => { setMode("login"); setAuthError(""); }}>تسجيل الدخول</button>
-          <button type="button" className={mode === "register" ? "selected" : ""} onClick={() => { setMode("register"); setAuthError(""); }}>إنشاء حساب</button>
+        <div className="google-auth-area">
+          <div ref={googleButtonRef} className="google-signin-button" />
+          {!import.meta.env.VITE_GOOGLE_CLIENT_ID && <div className="login-error" role="status">تسجيل Google غير مهيأ بعد على الخادم.</div>}
+          {authBusy && <small role="status">جارٍ التحقق من حساب Google...</small>}
+          {authError && <div className="login-error" role="alert">{authError}</div>}
+          <small>حساب المالك والمستخدمون يدخلون عبر Google؛ لا توجد كلمة مرور لدهب AI.</small>
         </div>
-        {mode === "register" && <><label htmlFor="display-name">الاسم</label><input id="display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" maxLength={80} required placeholder="اسمك" /></>}
-        <label htmlFor="account-email">البريد الإلكتروني</label>
-        <input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="name@example.com" />
-        <label htmlFor="account-password">{ownerRecoveryMode ? "كلمة مرور جديدة للحساب" : "كلمة المرور"}</label>
-        <input id="account-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={ownerRecoveryMode || mode === "register" ? "new-password" : "current-password"} minLength={ownerRecoveryMode || mode === "register" ? 10 : 1} required placeholder={ownerRecoveryMode || mode === "register" ? "10 أحرف على الأقل" : "كلمة المرور"} />
-        {ownerRecoveryMode && <>
-          <label htmlFor="owner-recovery-secret">رمز المالك المحفوظ في Cloudflare</label>
-          <input id="owner-recovery-secret" type="password" value={ownerRecoverySecret} onChange={(e) => setOwnerRecoverySecret(e.target.value)} autoComplete="off" required placeholder="أدخل رمز المالك هنا فقط" />
-          <small>لن يظهر الرمز أو يُحفظ في الموقع بعد نجاح الاستعادة.</small>
-        </>}
-        {authError && <div className="login-error" role="alert">{authError}</div>}
-        <button type="submit" disabled={authBusy || !email || !password || (mode === "register" && !displayName.trim()) || (ownerRecoveryMode && !ownerRecoverySecret)}>{authBusy ? "لحظة..." : ownerRecoveryMode ? "استعادة حساب المالك وتسجيل الدخول" : mode === "register" ? "إنشاء حساب والبدء" : "دخول"}</button>
-        {email.trim().toLowerCase() === "zazosa@gmail.com" && mode === "login" && <button type="button" className="guest-button" onClick={() => { setOwnerRecoveryMode(v => !v); setPassword(""); setOwnerRecoverySecret(""); setAuthError(""); }}>{ownerRecoveryMode ? "العودة إلى تسجيل الدخول" : "استعادة حساب المالك"}</button>}
         <div className="auth-divider"><span>أو</span></div>
         <button type="button" className="guest-button" onClick={enterAsGuest} disabled={authBusy}>{authBusy ? "لحظة..." : "الدخول كزائر ←"}</button>
         <small>حسابك ومحادثاتك وملفاتك خاصة بك.</small>
-      </form>
+      </div>
     </div>
   );
 
@@ -485,7 +546,7 @@ export default function App() {
         <div className="brand"><span className="brand-mark">ذ</span><div><strong>دهب AI</strong><small>ذكاء اصطناعي للجميع</small></div></div>
         <button className="new-work" onClick={newConversation}>＋ <span>محادثة جديدة</span></button>
         <div className="side-label">الأدوات</div>
-        <nav>{visibleTools.map((item) => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => setActive(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span></button>)}</nav>
+        <nav>{visibleTools.map((item) => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => navigateTo(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.title}</span></button>)}</nav>
         <div className="side-label history-label">محادثاتك</div>
         <div className="conversation-list">
           {conversations.map((item) => <div className={conversationId === item.id ? "conversation-row selected" : "conversation-row"} key={item.id}>
@@ -496,12 +557,7 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="private-note"><span>♙</span><div><b>{user?.role === "owner" ? "raaddeeb" : (user?.displayName || "حسابك")}</b></div></div>
-          {!user?.isGuest && user?.role !== "owner" && (user?.email || "").toLowerCase() === "zazosa@gmail.com" && <form className="owner-claim" onSubmit={claimOwner}>
-            <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
-            <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
-            {ownerClaimError && <small role="alert">{ownerClaimError}</small>}
-            <button type="submit" disabled={ownerClaimBusy || !ownerClaimPassword}>{ownerClaimBusy ? "جارٍ التحقق..." : "تفعيل حساب المالك"}</button>
-          </form>}
+
           <button className="logout-button sidebar-logout" onClick={logout}>{user?.isGuest ? "إنهاء الزيارة" : "تسجيل الخروج"}</button>
         </div>
       </aside>
@@ -546,7 +602,7 @@ export default function App() {
               <label htmlFor="voice-draft">النص الملتقط أو المعدّل</label>
               <textarea id="voice-draft" value={prompt} onChange={e=>setPrompt(e.target.value)} rows={4} placeholder="سيظهر الكلام الذي تقوله هنا..."/>
               <label className="setting-row"><span><b>قراءة ردود دهب بصوت</b><small>استخدام صوت الجهاز عند وصول الرد</small></span><input type="checkbox" checked={speakReplies} onChange={e=>changeSpeakReplies(e.target.checked)}/></label>
-              <div className="prompt-actions"><button type="button" onClick={()=>setActive("chat")}>العودة للمحادثة</button><button type="button" onClick={()=>{setActive("chat");}}>مراجعة النص في المحادثة</button></div>
+              <div className="prompt-actions"><button type="button" onClick={()=>navigateTo("chat")}>العودة للمحادثة</button><button type="button" onClick={()=>navigateTo("chat")}>مراجعة النص في المحادثة</button></div>
               <small>تعمل المحادثة الصوتية على شكل أدوار: تستمع لك، ترسل كلامك، ثم تقرأ الرد وتستمع مجدداً. ليست بثاً صوتياً فورياً مفتوحاً.</small>
             </div> : active === "bots" ? <BotStudio /> : active === "images" ? <ImageStudio token={token} /> : active === "plans" ? <PlansPage token={token} /> : active === "files" ? <FilesPage token={token} /> : active === "memory" ? <MemoryPage token={token} /> : active === "subscriptions-admin" && user?.role === "owner" ? <SubscriptionAdmin token={token} /> : active === "video-admin" && user?.role === "owner" ? <VideoPaymentsAdmin token={token} /> : active === "complaints" ? <ComplaintsPage token={token} /> : active === "complaints-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="complaints" /> : active === "broadcast-admin" && user?.role === "owner" ? <OwnerCommunications token={token} mode="broadcast" /> : active === "chat" ? <div className="assistant-panel">
             <div className="panel-heading"><div><span className="sparkle">✦</span><b>محادثتك</b></div><span className="model-tag">دهب AI</span></div>
@@ -563,7 +619,7 @@ export default function App() {
           </div> : active === "video" ? <VideoAccess token={token} /> :
             active === "code" ? <div className="feature-panel"><div className="feature-icon">⌘</div><h2>مساحة البرمجة</h2><p>أنشئ موقعاً وعدّل ملفاته وشاهد النتيجة قبل تنزيلها.</p><ProjectStudio userId={user?.id} token={token} /><BrowserWorkspace userId={user?.id} /></div> :
             active === "projects" ? <div className="feature-panel"><div className="feature-icon">▤</div><h2>مساحة المشاريع</h2><p>مشاريعك محفوظة في حسابك ويمكنك فتحها من أي جهاز بعد تسجيل الدخول.</p><ProjectStudio userId={user?.id} token={token} /></div> :
-            <div className="feature-panel"><div className="feature-icon">{current.icon}</div><h2>{current.title}</h2><p>{current.desc}</p><div className="setup-status"><span className="status-dot" /><div><b>هذه الأداة ضمن مراحل البناء</b><small>لن نعرضها كميزة مكتملة قبل ربط محرك حقيقي واختبارها.</small></div></div><button className="back-button" onClick={() => setActive("chat")}>العودة للمحادثة ←</button></div>}
+            <div className="feature-panel"><div className="feature-icon">{current.icon}</div><h2>{current.title}</h2><p>{current.desc}</p><div className="setup-status"><span className="status-dot" /><div><b>هذه الأداة ضمن مراحل البناء</b><small>لن نعرضها كميزة مكتملة قبل ربط محرك حقيقي واختبارها.</small></div></div><button className="back-button" onClick={() => navigateTo("chat")}>العودة للمحادثة ←</button></div>}
           <footer>دهب AI <span>•</span> حسابك وبياناتك مستقلة</footer>
         </section>
       </main>

@@ -854,3 +854,33 @@ test("guest can start an isolated temporary chat session without registration", 
   );
   assert.equal(privateMemory.status,403);
 });
+
+
+test("Google sign-in nonce challenges are server-signed and expire", async () => {
+  const e = env();
+  e.GOOGLE_CLIENT_ID = "test-google-client-id";
+  const challengeResponse = await handleMultiUser(
+    request("/api/v2/auth/google/challenge","POST"),
+    e,
+    new URL("https://api.example.test/api/v2/auth/google/challenge")
+  );
+  assert.equal(challengeResponse.status,201);
+  const challenge = await challengeResponse.json();
+  assert.equal(challenge.expiresIn,300);
+  assert.equal(typeof challenge.nonce,"string");
+  assert.ok(challenge.nonce.length > 40);
+
+  const invalid = await handleMultiUser(
+    request("/api/v2/auth/google","POST",{credential:"not-a-google-token",nonce:"attacker-controlled"}),
+    e,
+    new URL("https://api.example.test/api/v2/auth/google")
+  );
+  assert.equal(invalid.status,401);
+
+  const malformedCredential = await handleMultiUser(
+    request("/api/v2/auth/google","POST",{credential:"not-a-google-token",nonce:challenge.nonce}),
+    e,
+    new URL("https://api.example.test/api/v2/auth/google")
+  );
+  assert.equal(malformedCredential.status,401);
+});
