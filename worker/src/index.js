@@ -3,6 +3,8 @@ const JSON_HEADERS = {
   "cache-control": "no-store"
 };
 
+import { handleMultiUser } from "./multiuser.js";
+
 const SESSION_SECONDS = 12 * 60 * 60;
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -79,22 +81,29 @@ async function verifySession(request, env) {
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("origin");
-  if (!origin || !env.APP_ORIGIN) return {};
+  if (!origin) return {};
 
-  // APP_ORIGIN is an origin, not a URL path. Normalize harmless formatting
-  // differences (such as a trailing slash) while still requiring an exact
-  // scheme + host + port match with the browser's Origin header.
-  let configuredOrigin;
-  try {
-    configuredOrigin = new URL(env.APP_ORIGIN).origin;
-  } catch {
-    return {};
-  }
-  if (origin !== configuredOrigin) return {};
+  // APP_ORIGIN accepts a comma-separated allowlist of exact HTTPS origins.
+  // This lets the stable branch preview and the production frontend use the
+  // same API without opening CORS to arbitrary websites.
+  const allowedOrigins = [
+    ...(env.APP_ORIGIN || "").split(",").filter(Boolean).map((value) => {
+      try {
+        const parsed = new URL(value.trim());
+        return parsed.protocol === "https:" ? parsed.origin : "";
+      } catch {
+        return "";
+      }
+    }).filter(Boolean),
+    "https://rebuild-multi-user-platform.dahab-ai.pages.dev",
+    "https://fix-login-and-button-reliabi.dahab-ai.pages.dev"
+  ];
+
+  if (!allowedOrigins.includes(origin)) return {};
 
   return {
     "access-control-allow-origin": origin,
-    "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "access-control-allow-headers": "content-type, authorization",
     "access-control-max-age": "86400",
     "vary": "Origin"
@@ -119,7 +128,7 @@ export default {
       if (url.pathname === "/api/health" && request.method === "GET") {
         return json({
           ok: true,
-          service: "dahab-ai-api",
+          service: "dahab-ai-new",
           status: "online",
           databaseConfigured: Boolean(env.DB),
           authenticationConfigured: Boolean(env.OWNER_PASSWORD && env.SESSION_SECRET && env.SESSION_SECRET.length >= 32),
@@ -141,6 +150,9 @@ export default {
         return json({ token, expiresIn: SESSION_SECONDS }, 200, headers);
       }
   
+      const multiUserResponse = await handleMultiUser(request, env, url, headers);
+      if (multiUserResponse) return new Response(multiUserResponse.body, { status: multiUserResponse.status, statusText: multiUserResponse.statusText, headers: { ...Object.fromEntries(multiUserResponse.headers), ...headers } });
+
       if (!url.pathname.startsWith("/api/")) return json({ error: "Not found" }, 404, headers);
       if (!(await verifySession(request, env))) return json({ error: "Unauthorized" }, 401, headers);
   
@@ -208,7 +220,8 @@ export default {
               },
               { role: "user", content: body.prompt.trim() }
             ],
-            chat_template_kwargs: { enable_thinking: false }
+            chat_template_kwargs: { enable_thinking: false },
+            max_completion_tokens: 2048
           });
           const code = result?.response ?? result?.choices?.[0]?.message?.content;
           if (typeof code !== "string" || !code.trim()) {
@@ -261,7 +274,8 @@ export default {
               },
               ...messages
             ],
-            chat_template_kwargs: { enable_thinking: false }
+            chat_template_kwargs: { enable_thinking: false },
+            max_completion_tokens: 1024
           });
           const reply = result?.response ?? result?.choices?.[0]?.message?.content;
           if (typeof reply !== "string" || !reply.trim()) {
@@ -305,7 +319,12 @@ export default {
       return json({ error: "Not found" }, 404, headers);
   
     } catch (error) {
-      // Keep internal database/runtime details out of public responses.
+      // Log diagnostic details for the private Worker logs only; never expose
+      // database errors, credentials, or stack traces to public clients.
+      console.error("[dahab-ai] request failed", {
+        name: error?.name || "Error",
+        message: String(error?.message || "unknown").slice(0, 240)
+      });
       return json(
         { error: "حدث خطأ داخلي في الخادم. حاول مرة أخرى لاحقاً." },
         500,

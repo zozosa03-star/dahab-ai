@@ -83,7 +83,7 @@ test('health endpoint responds without an owner session', async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     ok: true,
-    service: 'dahab-ai-api',
+    service: 'dahab-ai-new',
     status: 'online',
     databaseConfigured: true,
     authenticationConfigured: true,
@@ -158,6 +158,7 @@ test('approved CORS preflight returns the required headers', async () => {
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN);
   assert.match(response.headers.get('access-control-allow-methods') || '', /POST/);
+  assert.match(response.headers.get('access-control-allow-methods') || '', /PATCH/);
   assert.match(response.headers.get('access-control-allow-headers') || '', /authorization/i);
 });
 
@@ -240,6 +241,7 @@ test('owner chat sends validated conversation to Workers AI and returns the answ
   });
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'عرّفني بنفسك');
+  assert.equal(received.input.max_completion_tokens, 1024);
   assert.equal(received.input.messages[0].role, 'system');
   assert.match(received.input.messages[0].content, /رائد/);
   assert.match(received.input.messages[0].content, /Raaddeeb/);
@@ -305,6 +307,7 @@ test('owner can generate code through the configured AI model', async () => {
   assert.match(data.code, /console\.log/);
   assert.equal(received.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(received.input.messages.at(-1).content, 'اكتب برنامج hello world');
+  assert.equal(received.input.max_completion_tokens, 2048);
 });
 
 test('owner can enqueue and inspect a code workspace job without claiming it ran', async () => {
@@ -339,4 +342,28 @@ test('code workspace jobs reject invalid requests and require owner authenticati
     method: 'POST', token, body: { prompt: ' ' }
   }), env);
   assert.equal(invalid.status, 400);
+});
+
+
+test("CORS permits only the exact Dahab AI branch preview in addition to configured origins", async () => {
+  const env = makeEnv();
+  const preview = "https://rebuild-multi-user-platform.dahab-ai.pages.dev";
+  const allowed = await worker.fetch(request("/api/v2/auth/guest", {
+    method:"OPTIONS", origin:preview
+  }),env);
+  assert.equal(allowed.status,204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"),preview);
+
+  const withoutConfiguredOrigin = makeEnv();
+  delete withoutConfiguredOrigin.APP_ORIGIN;
+  const previewWithoutEnv = await worker.fetch(request("/api/v2/auth/guest", {
+    method:"OPTIONS", origin:preview
+  }),withoutConfiguredOrigin);
+  assert.equal(previewWithoutEnv.status,204);
+  assert.equal(previewWithoutEnv.headers.get("access-control-allow-origin"),preview);
+
+  const unrelated = await worker.fetch(request("/api/v2/auth/guest", {
+    method:"OPTIONS", origin:"https://another-project.pages.dev"
+  }),env);
+  assert.equal(unrelated.status,403);
 });

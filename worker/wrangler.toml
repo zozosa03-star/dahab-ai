@@ -1,4 +1,4 @@
-name = "dahab-ai-api"
+name = "dahab-ai-new"
 main = "src/index.js"
 compatibility_date = "2026-12-02"
 
@@ -16,3 +16,10 @@ migrations_dir = "migrations"
 # Cloudflare Workers AI binding (available as env.AI).
 [ai]
 binding = "AI"
+
+# D1 bindings used by `wrangler preview`.
+[previews]
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "dahab-ai-db"
+database_id = "833a964c-c38b-48f9-bdfc-b60e9017f153"
