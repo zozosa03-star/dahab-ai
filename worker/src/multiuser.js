@@ -708,7 +708,7 @@ export async function handleMultiUser(request, env, url) {
     const conversation = await env.DB.prepare("SELECT id,title FROM conversations WHERE id = ? AND user_id = ?").bind(conversationId,user.id).first();
     if (!conversation) return reply({ error: "المحادثة غير موجودة." }, 404);
     if (hasMessagesPath && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,role,content,attachments_json,created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at ASC LIMIT 300").bind(conversationId,user.id).all();
+      const rows = await env.DB.prepare("SELECT id,role,content,attachments_json,created_at FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 300").bind(conversationId,user.id).all();
       return reply({ messages: rows.results || [] });
     }
     if (!hasMessagesPath && request.method === "PATCH") {
@@ -771,7 +771,7 @@ export async function handleMultiUser(request, env, url) {
     const privateMemory = typeof memoryRow?.summary === "string" ? memoryRow.summary.trim() : "";
     const userMessageId = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content,attachments_json) VALUES (?,?,?,'user',?,?)").bind(userMessageId,conversationId,user.id,prompt || "يرجى مراجعة الملفات المرفقة.",JSON.stringify(attachments)).run();
-    const history = await env.DB.prepare("SELECT id,role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 12").bind(conversationId,user.id).all();
+    const history = await env.DB.prepare("SELECT id,role,content,attachments_json FROM messages WHERE conversation_id = ? AND user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 12").bind(conversationId,user.id).all();
     const messages = [];
     let attachmentContextBytes = 0;
     for (const item of (history.results || []).reverse()) {
