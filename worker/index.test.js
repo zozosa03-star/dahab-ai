@@ -162,6 +162,19 @@ test('approved CORS preflight returns the required headers', async () => {
   assert.match(response.headers.get('access-control-allow-headers') || '', /authorization/i);
 });
 
+test('CORS allows the stable production Dahab AI frontend origin', async () => {
+  const env = makeEnv();
+  delete env.APP_ORIGIN;
+
+  const response = await worker.fetch(request('/api/v2/auth/guest', {
+    method: 'OPTIONS',
+    origin: 'https://dahab-ai.pages.dev'
+  }), env);
+
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('access-control-allow-origin'), 'https://dahab-ai.pages.dev');
+});
+
 test('CORS accepts APP_ORIGIN with a harmless trailing slash', async () => {
   const env = makeEnv();
   env.APP_ORIGIN = ORIGIN + '/';
