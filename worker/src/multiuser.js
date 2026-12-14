@@ -828,6 +828,13 @@ export async function handleMultiUser(request, env, url) {
       }
       messages.push(imageParts.length ? { role:item.role, content:[{ type:"text", text:content }, ...imageParts] } : { role:item.role, content });
     }
+      const normalizedPrompt = String(prompt || "").trim().replace(/[؟?!.,،؛:]+$/g, "").replace(/\s+/g, " ");
+      if (/^(من أنت|من انت|مين أنت|مين انت|شو أنت|شو انت|ما أنت|ما انت)$/u.test(normalizedPrompt)) {
+        const identityAnswer = "أنا دهب AI، ذكاء اصطناعي من تطوير رائد (Raaddeeb).";
+        await env.DB.prepare("INSERT INTO messages (id,conversation_id,user_id,role,content) VALUES (?,?,?,'assistant',?)").bind(crypto.randomUUID(),conversationId,user.id,identityAnswer).run();
+        await env.DB.prepare("UPDATE conversations SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND user_id = ?").bind(conversationId,user.id).run();
+        return reply({ reply: identityAnswer, conversationId, model: "dahab-identity" });
+      }
       const accountName = String(user.display_name || "").trim() || (user.is_guest ? "زائر" : "المستخدم");
       const accountIdentity = user.role === "owner"
         ? "الشخص الذي تتحدث معه هو صاحب المنصة رائد، والاسم المعروض في حسابه: " + accountName + "."
