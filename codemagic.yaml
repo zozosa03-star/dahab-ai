@@ -1,0 +1,13 @@
+workflows:
+  dahab-ai-android:
+    name: Dahab AI - Android APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      java: 17
+    scripts:
+      - name: Build installable Android debug APK
+        script: |
+          bash android/ci-build.sh
+    artifacts:
+      - android/app/build/outputs/apk/debug/app-debug.apk

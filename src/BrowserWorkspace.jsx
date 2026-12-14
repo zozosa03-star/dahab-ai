@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 
-export default function BrowserWorkspace() {
+export default function BrowserWorkspace({ userId }) {
   const terminalHost = useRef(null);
   const podRef = useRef(null);
   const [status, setStatus] = useState('idle');
@@ -18,7 +18,7 @@ export default function BrowserWorkspace() {
       });
       const pod = await BrowserPod.boot({
         network,
-        storageKey: 'dahab-ai-owner-workspace-v1',
+        storageKey: 'dahab-ai-workspace-' + String(userId || 'guest'),
       });
       podRef.current = pod;
       const terminal = await pod.createDefaultTerminal(terminalHost.current);
@@ -44,9 +44,9 @@ export default function BrowserWorkspace() {
   }
 
   return (
-    <section className="browser-workspace" aria-label="بيئة برمجة محلية">
+    <section className="browser-workspace" aria-label="بيئة برمجة محلية خاصة بالحساب">
       <div className="browser-workspace-head">
-        <b>طرفية برمجة حقيقية على جهازك</b>
+        <b>طرفية برمجة محلية خاصة بحسابك</b>
         <small>{status === 'ready' ? 'متصلة محلياً' : status === 'booting' ? 'جارٍ التشغيل...' : status === 'error' ? 'تعذّر التشغيل' : status === 'stopped' ? 'انتهت الجلسة' : 'غير مشغّلة'}</small>
       </div>
       <p>تشغّل Node.js وbash داخل المتصفح باستخدام WebAssembly. التنفيذ على هاتفك وليس على سيرفر سحابي، وهذه طرفية وليست سطح مكتب رسومي. اتصال الشبكة المجاني يعتمد على سماح المواقع بطلبات المتصفح (CORS).</p>
