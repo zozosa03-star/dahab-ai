@@ -188,7 +188,7 @@ const env = () => {
 
 test("public registration creates a separate user account and session", async () => {
   const e = env();
-  const response = await handleMultiUser(request("/api/v2/auth/register","POST",{ email:"one@example.com",displayName:"User One",password:"long-password-1" }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const response = await handleMultiUser(request("/api/v2/auth/register","POST",{ email:"one@gmail.com",displayName:"User One",password:"long-password-1" }),e,new URL("https://api.example.test/api/v2/auth/register"));
   assert.equal(response.status,201);
   const data = await response.json();
   assert.ok(data.token);
@@ -200,18 +200,18 @@ test("public registration creates a separate user account and session", async ()
 test("owner recovery repairs the approved existing account and issues an owner session", async () => {
   const e = env();
   const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"zazosa@gmail.com",displayName:"Old Name",password:"old-password-123"
+    email:"zazosa03@gmail.com",displayName:"Old Name",password:"old-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   assert.equal(registered.status,201);
   const recovered = await handleMultiUser(request("/api/v2/auth/owner-recover","POST",{
-    email:"zazosa@gmail.com",ownerPassword:e.OWNER_PASSWORD,newPassword:"new-owner-password-123"
+    email:"zazosa03@gmail.com",ownerPassword:e.OWNER_PASSWORD,newPassword:"new-owner-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/owner-recover"));
   assert.equal(recovered.status,200);
   const recoveredData = await recovered.json();
   assert.equal(recoveredData.user.role,"owner");
   assert.equal(recoveredData.user.displayName,"raaddeeb");
   const login = await handleMultiUser(request("/api/v2/auth/login","POST",{
-    email:"zazosa@gmail.com",password:"new-owner-password-123"
+    email:"zazosa03@gmail.com",password:"new-owner-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/login"));
   assert.equal(login.status,200);
   assert.equal((await login.json()).user.role,"owner");
@@ -223,7 +223,7 @@ test("only the first authenticated account with the owner password can claim the
     const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName,password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
     return (await response.json()).token;
   };
-  const tokenOne = await register("zazosa@gmail.com","raaddeeb");
+  const tokenOne = await register("zazosa03@gmail.com","raaddeeb");
   const wrong = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:"wrong"},tokenOne),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(wrong.status,401);
   const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenOne),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
@@ -231,23 +231,23 @@ test("only the first authenticated account with the owner password can claim the
   const me = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,tokenOne),e,new URL("https://api.example.test/api/v2/auth/me"));
   assert.equal((await me.json()).user.role,"owner");
 
-  const tokenTwo = await register("second@example.com","Second");
+  const tokenTwo = await register("second@gmail.com","Second");
   const secondClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},tokenTwo),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(secondClaim.status,403);
   const secondMe = await handleMultiUser(request("/api/v2/auth/me","GET",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/auth/me"));
   assert.equal((await secondMe.json()).user.role,"user");
-  const wrongEmail = await register("not-owner@example.com","Not Owner");
+  const wrongEmail = await register("not-owner@gmail.com","Not Owner");
   const wrongEmailClaim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},wrongEmail),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(wrongEmailClaim.status,403);
 });
 
 test("registered user can log in and see only their own conversations", async () => {
   const e = env();
-  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{ email:"one@example.com",displayName:"User One",password:"long-password-1" }),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{ email:"one@gmail.com",displayName:"User One",password:"long-password-1" }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await register.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"My chat"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   assert.equal(created.status,201);
-  const login = await handleMultiUser(request("/api/v2/auth/login","POST",{email:"one@example.com",password:"long-password-1"}),e,new URL("https://api.example.test/api/v2/auth/login"));
+  const login = await handleMultiUser(request("/api/v2/auth/login","POST",{email:"one@gmail.com",password:"long-password-1"}),e,new URL("https://api.example.test/api/v2/auth/login"));
   assert.equal(login.status,200);
   const data = await login.json();
   const list = await handleMultiUser(request("/api/v2/conversations","GET",undefined,data.token),e,new URL("https://api.example.test/api/v2/conversations"));
@@ -260,8 +260,8 @@ test("private file upload, listing, download and deletion are scoped to the owni
     const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"File User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
     return (await response.json()).token;
   };
-  const tokenA = await register("file-a@example.com");
-  const tokenB = await register("file-b@example.com");
+  const tokenA = await register("file-a@gmail.com");
+  const tokenB = await register("file-b@gmail.com");
   const form = new FormData();
   form.append("file",new Blob(["private document"],{type:"text/plain"}),"notes.txt");
   const upload = await handleMultiUser(new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+tokenA},body:form}),e,new URL("https://api.example.test/api/v2/files"));
@@ -289,7 +289,7 @@ test("private file upload, listing, download and deletion are scoped to the owni
 test("file uploads fail closed when private R2 storage is not configured", async () => {
   const e = env();
   delete e.FILES;
-  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"no-storage@example.com",displayName:"No Storage",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"no-storage@gmail.com",displayName:"No Storage",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await register.json()).token;
   const form = new FormData();
   form.append("file",new Blob(["x"],{type:"text/plain"}),"x.txt");
@@ -300,7 +300,7 @@ test("file uploads fail closed when private R2 storage is not configured", async
 
 test("chat reads a user's attached text file as model context", async () => {
   const e = env();
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"chat-file@example.com",displayName:"Chat File",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"chat-file@gmail.com",displayName:"Chat File",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"ملف"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -316,9 +316,9 @@ test("chat reads a user's attached text file as model context", async () => {
 
 test("users can rename only their own conversations", async () => {
   const e = env();
-  const first = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-owner@example.com",displayName:"First",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const first = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-owner@gmail.com",displayName:"First",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const firstData = await first.json();
-  const second = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-other@example.com",displayName:"Second",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const second = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"rename-other@gmail.com",displayName:"Second",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const secondToken = (await second.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"العنوان القديم"},firstData.token),e,new URL("https://api.example.test/api/v2/conversations"));
   const id = (await created.json()).id;
@@ -334,11 +334,11 @@ test("users can rename only their own conversations", async () => {
 
 test("another user cannot read or delete a conversation they do not own", async () => {
   const e = env();
-  const registerOne = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"one@example.com",displayName:"One",password:"long-password-1"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const registerOne = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"one@gmail.com",displayName:"One",password:"long-password-1"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const tokenOne = (await registerOne.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Private"},tokenOne),e,new URL("https://api.example.test/api/v2/conversations"));
   const id = (await created.json()).id;
-  const registerTwo = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"two@example.com",displayName:"Two",password:"long-password-2"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const registerTwo = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"two@gmail.com",displayName:"Two",password:"long-password-2"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const tokenTwo = (await registerTwo.json()).token;
   const read = await handleMultiUser(request("/api/v2/conversations/"+id+"/messages","GET",undefined,tokenTwo),e,new URL("https://api.example.test/api/v2/conversations/"+id+"/messages"));
   assert.equal(read.status,404);
@@ -369,7 +369,7 @@ test("CORS allows only exact HTTPS origins from the configured allowlist", async
 test("video payments stay disabled until a real video engine is available", async () => {
   const e = env();
   const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"video-user@example.com",displayName:"Video User",password:"long-password-123"
+    email:"video-user@gmail.com",displayName:"Video User",password:"long-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await registered.json()).token;
   const status = await handleMultiUser(request("/api/v2/video/subscription","GET",undefined,token),e,new URL("https://api.example.test/api/v2/video/subscription"));
@@ -394,11 +394,11 @@ test("public plan catalogue shows owner-approved monthly prices without enabling
 
 test("only owner can manually grant a time-limited plan and the event is audited", async () => {
   const e = env();
-  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const register = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa03@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const ownerToken = (await register.json()).token;
   const claim = await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   assert.equal(claim.status,200);
-  const userRegister = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"plan-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const userRegister = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"plan-user@gmail.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const customerData = await userRegister.json();
   const customer = customerData.user;
   const assigned = await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:customer.id,planId:"plus",durationDays:30,note:"تم التحقق من الدفع يدوياً"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
@@ -412,7 +412,7 @@ test("only owner can manually grant a time-limited plan and the event is audited
 
 test("ordinary users cannot grant subscriptions", async () => {
   const e=env();
-  const registered=await handleMultiUser(request("/api/v2/auth/register","POST",{email:"regular@example.com",displayName:"Regular",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const registered=await handleMultiUser(request("/api/v2/auth/register","POST",{email:"regular@gmail.com",displayName:"Regular",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token=(await registered.json()).token;
   const response=await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:"someone",planId:"business",durationDays:30,note:"test"},token),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
   assert.equal(response.status,403);
@@ -422,10 +422,10 @@ test("ordinary users cannot grant subscriptions", async () => {
 
 test("owner can view subscription history and cancel with an audited reason", async () => {
   const e = env();
-  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa03@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const ownerToken = (await ownerReg.json()).token;
   await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
-  const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-user@gmail.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const customer = await userReg.json();
   await handleMultiUser(request("/api/v2/admin/subscriptions","POST",{userId:customer.user.id,planId:"start",durationDays:30,note:"تحقق دفع تجريبي"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
   const history = await handleMultiUser(request("/api/v2/admin/subscriptions?userId="+customer.user.id,"GET",undefined,ownerToken),e,new URL("https://api.example.test/api/v2/admin/subscriptions?userId="+customer.user.id));
@@ -440,7 +440,7 @@ test("owner can view subscription history and cancel with an audited reason", as
 
 test("ordinary users cannot read subscription administration history", async () => {
   const e = env();
-  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-normal@example.com",displayName:"Normal",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"history-normal@gmail.com",displayName:"Normal",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await registered.json()).token;
   const response = await handleMultiUser(request("/api/v2/admin/subscriptions?userId=abc","GET",undefined,token),e,new URL("https://api.example.test/api/v2/admin/subscriptions"));
   assert.equal(response.status,403);
@@ -449,10 +449,10 @@ test("ordinary users cannot read subscription administration history", async () 
 
 test("owner can suspend and reactivate a user with audited reasons", async () => {
   const e = env();
-  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const ownerReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa03@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const ownerToken = (await ownerReg.json()).token;
   await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},ownerToken),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
-  const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"account-user@example.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const userReg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"account-user@gmail.com",displayName:"Customer",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const customer = await userReg.json();
   const suspend = await handleMultiUser(request("/api/v2/admin/users/"+customer.user.id+"/status","POST",{status:"suspended",reason:"مخالفة شروط الاستخدام"},ownerToken),e,new URL("https://api.example.test/api/v2/admin/users/"+customer.user.id+"/status"));
   assert.equal(suspend.status,200);
@@ -469,7 +469,7 @@ test("owner can suspend and reactivate a user with audited reasons", async () =>
 
 test("owner cannot suspend their own account or another owner", async () => {
   const e = env();
-  const reg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const reg = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"zazosa03@gmail.com",displayName:"Owner",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const owner = await reg.json();
   await handleMultiUser(request("/api/v2/auth/claim-owner","POST",{ownerPassword:e.OWNER_PASSWORD},owner.token),e,new URL("https://api.example.test/api/v2/auth/claim-owner"));
   const self = await handleMultiUser(request("/api/v2/admin/users/"+owner.user.id+"/status","POST",{status:"suspended",reason:"سبب اختباري"},owner.token),e,new URL("https://api.example.test/api/v2/admin/users/"+owner.user.id+"/status"));
@@ -481,7 +481,7 @@ test("monthly AI message quotas are enforced on the server for the free plan", a
   let aiCalls = 0;
   e.AI.run = async () => { aiCalls += 1; return { response: "رد تجريبي" }; };
   const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"quota-user@example.com",displayName:"Quota User",password:"long-password-123"
+    email:"quota-user@gmail.com",displayName:"Quota User",password:"long-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await registered.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Quota test"},token),e,new URL("https://api.example.test/api/v2/conversations"));
@@ -506,7 +506,7 @@ test("image generation uses separate monthly creation credits and refunds failur
   let imageCalls = 0;
   e.AI.run = async () => { imageCalls += 1; return { image: "aGVsbG8=" }; };
   const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"image-credit-user@example.com",displayName:"Image Credit User",password:"long-password-123"
+    email:"image-credit-user@gmail.com",displayName:"Image Credit User",password:"long-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await registered.json()).token;
   for (let i = 0; i < 6; i++) {
@@ -526,7 +526,7 @@ test("image generation uses separate monthly creation credits and refunds failur
   const failedEnv = env();
   failedEnv.AI.run = async () => { throw new Error("provider unavailable"); };
   const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"image-credit-refund@example.com",displayName:"Image Credit Refund",password:"long-password-123"
+    email:"image-credit-refund@gmail.com",displayName:"Image Credit Refund",password:"long-password-123"
   }),failedEnv,new URL("https://api.example.test/api/v2/auth/register"));
   const failedToken = (await signup.json()).token;
   const failed = await handleMultiUser(request("/api/v2/video/generate-image","POST",{prompt:"A mountain"},failedToken),failedEnv,new URL("https://api.example.test/api/v2/video/generate-image"));
@@ -539,7 +539,7 @@ test("failed AI generation releases the reserved monthly quota", async () => {
   const e = env();
   e.AI.run = async () => { throw new Error("provider unavailable"); };
   const registered = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"quota-refund@example.com",displayName:"Quota Refund",password:"long-password-123"
+    email:"quota-refund@gmail.com",displayName:"Quota Refund",password:"long-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await registered.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Quota refund"},token),e,new URL("https://api.example.test/api/v2/conversations"));
@@ -558,8 +558,8 @@ test("chat enforces private file ownership and supports attachment-only messages
     const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"Attachment User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
     return (await response.json()).token;
   };
-  const ownerToken = await register("attachment-owner@example.com");
-  const otherToken = await register("attachment-other@example.com");
+  const ownerToken = await register("attachment-owner@gmail.com");
+  const otherToken = await register("attachment-other@gmail.com");
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"مرفق فقط"},ownerToken),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
   const form = new FormData();
@@ -580,7 +580,7 @@ test("chat enforces private file ownership and supports attachment-only messages
 
 test("chat sends owned image attachments to the vision-capable model", async () => {
   const e = env();
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-file@example.com",displayName:"Vision File",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-file@gmail.com",displayName:"Vision File",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"صورة"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -598,7 +598,7 @@ test("chat sends owned image attachments to the vision-capable model", async () 
 
 test("chat rejects oversized images before reserving quota", async () => {
   const e = env();
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-limits@example.com",displayName:"Vision Limits",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-limits@gmail.com",displayName:"Vision Limits",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"حدود الصور"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -615,7 +615,7 @@ test("chat rejects oversized images before reserving quota", async () => {
 test("image analysis stays disabled unless explicitly enabled in the Worker environment", async () => {
   const e = env();
   delete e.VISION_ENABLED;
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-off@example.com",displayName:"Vision Off",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"vision-off@gmail.com",displayName:"Vision Off",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"رؤية معطلة"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -630,7 +630,7 @@ test("image analysis stays disabled unless explicitly enabled in the Worker envi
 
 test("chat extracts owned PDF text into the current model request", async () => {
   const e = env();
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-context@example.com",displayName:"PDF Context",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-context@gmail.com",displayName:"PDF Context",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"PDF"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -648,7 +648,7 @@ test("chat extracts owned PDF text into the current model request", async () => 
 test("PDF text extraction is disabled unless explicitly enabled", async () => {
   const e = env();
   delete e.PDF_TEXT_ENABLED;
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-disabled@example.com",displayName:"PDF Disabled",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-disabled@gmail.com",displayName:"PDF Disabled",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"PDF"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -666,7 +666,7 @@ test("PDF text extraction is disabled unless explicitly enabled", async () => {
 test("PDF conversion failure releases the reserved message quota", async () => {
   const e = env();
   e.AI.toMarkdown = async () => { throw new Error("conversion unavailable"); };
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-fail@example.com",displayName:"PDF Fail",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"pdf-fail@gmail.com",displayName:"PDF Fail",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"PDF"},token),e,new URL("https://api.example.test/api/v2/conversations"));
   const conversationId = (await created.json()).id;
@@ -686,8 +686,8 @@ test("private memory is isolated per user and included only in that user's AI co
     const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"Memory User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
     return (await response.json()).token;
   };
-  const tokenA = await register("memory-a@example.com");
-  const tokenB = await register("memory-b@example.com");
+  const tokenA = await register("memory-a@gmail.com");
+  const tokenB = await register("memory-b@gmail.com");
   const save = await handleMultiUser(request("/api/v2/memory","PUT",{summary:"أفضل أن تكون الإجابات باللهجة السورية، ومشروعي اسمه مشروع خاص أ."},tokenA),e,new URL("https://api.example.test/api/v2/memory"));
   assert.equal(save.status,200);
   const readA = await handleMultiUser(request("/api/v2/memory","GET",undefined,tokenA),e,new URL("https://api.example.test/api/v2/memory"));
@@ -713,8 +713,8 @@ test("project source is saved remotely and isolated from other users", async () 
     const response = await handleMultiUser(request("/api/v2/auth/register","POST",{email,displayName:"Project User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
     return (await response.json()).token;
   };
-  const tokenA = await register("project-a@example.com");
-  const tokenB = await register("project-b@example.com");
+  const tokenA = await register("project-a@gmail.com");
+  const tokenB = await register("project-b@gmail.com");
   const files = { html:"<h1>مشروع أ خاص</h1>", css:"h1{color:green}", js:"console.log('private')" };
   const created = await handleMultiUser(request("/api/v2/projects","POST",{title:"موقعي",description:"اختبار",files},tokenA),e,new URL("https://api.example.test/api/v2/projects"));
   assert.equal(created.status,201);
@@ -740,7 +740,7 @@ test("project source is saved remotely and isolated from other users", async () 
 
 test("project source rejects invalid file shapes and oversized content", async () => {
   const e = env();
-  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"project-validation@example.com",displayName:"Project",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"project-validation@gmail.com",displayName:"Project",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const invalid = await handleMultiUser(request("/api/v2/projects","POST",{title:"Bad",files:{html:7,css:"",js:""}},token),e,new URL("https://api.example.test/api/v2/projects"));
   assert.equal(invalid.status,400);
@@ -752,7 +752,7 @@ test("project source rejects invalid file shapes and oversized content", async (
 test("chat refunds its quota if a database read fails before Workers AI is called", async () => {
   const e = env();
   const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"preparation-failure@example.com",displayName:"Preparation Failure",password:"long-password-123"
+    email:"preparation-failure@gmail.com",displayName:"Preparation Failure",password:"long-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Failure"},token),e,new URL("https://api.example.test/api/v2/conversations"));
@@ -772,10 +772,23 @@ test("chat refunds its quota if a database read fails before Workers AI is calle
   assert.equal(e.AI.aiCalls.length,0);
 });
 
+
+test("identity question returns the short official Dahab AI sentence without calling the model", async () => {
+  const e = env();
+  const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{email:"identity@gmail.com",displayName:"Identity User",password:"long-password-123"}),e,new URL("https://api.example.test/api/v2/auth/register"));
+  const token = (await signup.json()).token;
+  const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"الهوية"},token),e,new URL("https://api.example.test/api/v2/conversations"));
+  const conversationId = (await created.json()).id;
+  const response = await handleMultiUser(request("/api/v2/chat","POST",{conversationId,message:"من أنت؟"},token),e,new URL("https://api.example.test/api/v2/chat"));
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).reply,"أنا دهب AI، ذكاء اصطناعي من تطوير رائد (Raaddeeb).");
+  assert.equal(e.AI.aiCalls.length,0);
+});
+
 test("chat requests have a bounded completion length and user attribution", async () => {
   const e = env();
   const signup = await handleMultiUser(request("/api/v2/auth/register","POST",{
-    email:"bounded-output@example.com",displayName:"Bounded Output",password:"long-password-123"
+    email:"bounded-output@gmail.com",displayName:"Bounded Output",password:"long-password-123"
   }),e,new URL("https://api.example.test/api/v2/auth/register"));
   const token = (await signup.json()).token;
   const created = await handleMultiUser(request("/api/v2/conversations","POST",{title:"Bounded"},token),e,new URL("https://api.example.test/api/v2/conversations"));
@@ -844,8 +857,17 @@ test("guest can start an isolated temporary chat session without registration", 
     e,
     new URL("https://api.example.test/api/v2/files")
   );
-  assert.equal(privateFiles.status,403);
-  assert.equal((await privateFiles.json()).code,"GUEST_ACCOUNT_REQUIRED");
+  assert.equal(privateFiles.status,200);
+  assert.equal((await privateFiles.json()).storageConfigured,true);
+  const guestForm = new FormData();
+  guestForm.append("file",new Blob(["guest source code"],{type:"text/plain"}),"guest.js");
+  const guestUpload = await handleMultiUser(
+    new Request("https://api.example.test/api/v2/files",{method:"POST",headers:{authorization:"Bearer "+guest.token},body:guestForm}),
+    e,
+    new URL("https://api.example.test/api/v2/files")
+  );
+  assert.equal(guestUpload.status,201);
+  assert.equal((await guestUpload.json()).file.file_name,"guest.js");
 
   const privateMemory = await handleMultiUser(
     request("/api/v2/memory","GET",undefined,guest.token),
