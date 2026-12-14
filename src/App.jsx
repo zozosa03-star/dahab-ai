@@ -56,7 +56,7 @@ function DevicePermissions() {
 }
 
 export default function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem("dahab_session") || "");
+  const [token, setToken] = useState(() => localStorage.getItem("dahab_session") || "");
   const [user, setUser] = useState(null);
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
@@ -119,7 +119,7 @@ export default function App() {
         if (!history.ok) throw new Error(list.error || "تعذر تحميل المحادثات");
         if (alive) setConversations(list.conversations || []);
       } catch {
-        sessionStorage.removeItem("dahab_session");
+        localStorage.removeItem("dahab_session");
         if (alive) { setToken(""); setUser(null); }
       } finally { if (alive) setChecking(false); }
     }
@@ -141,7 +141,7 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok || !data.token) throw new Error(data.error || "تعذر إنشاء الجلسة");
-      sessionStorage.setItem("dahab_session", data.token);
+      localStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
       setConversations([]);
@@ -192,7 +192,7 @@ export default function App() {
       const response = await fetch(API + "/api/v2/auth/guest", { method:"POST" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.token) throw new Error(data.error || "تعذر بدء الزيارة");
-      sessionStorage.setItem("dahab_session",data.token);
+      localStorage.setItem("dahab_session",data.token);
       setToken(data.token);
       setUser(data.user);
       setConversations([]);
@@ -461,7 +461,7 @@ export default function App() {
         </div>
         {mode === "register" && <><label htmlFor="display-name">الاسم</label><input id="display-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" maxLength={80} required placeholder="اسمك" /></>}
         <label htmlFor="account-email">البريد الإلكتروني</label>
-        <input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="name@gmail.com" pattern="[A-Za-z0-9._%+-]+@gmail\\.com" /><small>استخدم حساب Gmail فقط. كلمة مرور دهب AI مستقلة عن كلمة مرور Google.</small>
+        <input id="account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required placeholder="name@gmail.com" pattern="[A-Za-z0-9._%+-]+@gmail\.com" /><small>استخدم حساب Gmail فقط. كلمة مرور دهب AI مستقلة عن كلمة مرور Google.</small>
         <label htmlFor="account-password">{ownerRecoveryMode ? "كلمة مرور جديدة للحساب" : "كلمة المرور"}</label>
         <input id="account-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={ownerRecoveryMode || mode === "register" ? "new-password" : "current-password"} minLength={ownerRecoveryMode || mode === "register" ? 10 : 1} required placeholder={ownerRecoveryMode || mode === "register" ? "10 أحرف على الأقل" : "كلمة المرور"} />
         {ownerRecoveryMode && <>
@@ -556,7 +556,7 @@ export default function App() {
             <form className="prompt-box" onSubmit={sendMessage}>
               <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} maxLength={12000} placeholder="اكتب رسالتك إلى دهب AI..." aria-label="رسالتك" />
               {pendingAttachments.length > 0 && <div className="pending-attachments">{pendingAttachments.map((file) => <span className="attachment-chip" key={file.id}>{file.file_name}<button type="button" aria-label="إزالة المرفق" onClick={() => setPendingAttachments((items) => items.filter((item) => item.id !== file.id))}>×</button></span>)}</div>}
-              <div className="prompt-actions"><button type="button" className={voiceListening ? "voice-button listening" : "voice-button"} onClick={toggleVoiceInput} aria-label="الإملاء الصوتي">{voiceListening ? "■ إيقاف الصوت" : "🎙 صوت"}</button>{!user?.isGuest && <label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label>}<span>{voiceError || (user?.isGuest ? (sending ? "دهب AI يجهّز الرد..." : "وضع الزائر · دون مرفقات") : uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف")}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
+              <div className="prompt-actions"><button type="button" className={voiceListening ? "voice-button listening" : "voice-button"} onClick={toggleVoiceInput} aria-label="الإملاء الصوتي">{voiceListening ? "■ إيقاف الصوت" : "🎙 صوت"}</button><label className="attach-button">＋ إرفاق ملف<input type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json,.kt,.java,.js,.jsx,.ts,.tsx,.py,.html,.css,.xml,.sql,.sh,.md,.gradle,.properties,.yaml,.yml,.toml,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb" onChange={uploadChatAttachment} disabled={uploadingAttachment || sending} /></label><span>{voiceError || (user?.isGuest ? (sending ? "دهب AI يجهّز الرد..." : "وضع الزائر · دون مرفقات") : uploadingAttachment ? "جارٍ رفع الملف..." : sending ? "دهب AI يجهّز الرد..." : "حتى 5 ملفات · 5 ميغابايت لكل ملف")}</span><button type="submit" disabled={(!prompt.trim() && pendingAttachments.length === 0) || sending || uploadingAttachment}>{sending ? "جارٍ الإرسال..." : "إرسال ✦"}</button></div>
             </form>
             {!user?.isGuest && <><div className="quick-title">ابدأ باستخدام أدواتك</div>
             <div className="tool-grid">{tools.slice(1,5).map((item) => <button className="tool-card" key={item.id} onClick={() => setActive(item.id)}><span className="tool-icon">{item.icon}</span><b>{item.title}</b><small>{item.desc}</small></button>)}</div></>}
