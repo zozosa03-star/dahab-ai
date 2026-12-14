@@ -637,7 +637,7 @@ export async function handleMultiUser(request, env, url) {
     const file = form.get("file");
     if (!file || typeof file.arrayBuffer !== "function") return reply({ error: "اختر ملفاً أولاً." }, 400);
     if (file.size < 1 || file.size > 5 * 1024 * 1024) return reply({ error: "الحد الأقصى لحجم الملف 5 ميغابايت." }, 413);
-    const rawName = String(file.name || "file").replace(/[\\/\\\\\\u0000-\\u001f\\u007f]/g, "_").trim();
+    const rawName = String(file.name || "file").replace(/[\/\\\u0000-\u001f\u007f]/g, "_").trim();
     const extension = (rawName.split(".").pop() || "").toLowerCase();
     const codeExtensions = new Set(["kt","java","js","jsx","ts","tsx","py","html","css","xml","sql","sh","md","gradle","properties","yaml","yml","toml","c","h","cpp","hpp","cs","go","rs","php","rb"]);
     const codeTypes = new Set(["application/javascript","text/javascript","text/x-java-source","text/x-python","text/x-kotlin","text/x-c","text/x-c++src","application/xml","text/xml"]);
