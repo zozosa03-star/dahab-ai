@@ -271,7 +271,7 @@ export async function handleMultiUser(request, env, url) {
       (/^\/api\/v2\/conversations\/[0-9a-f-]{36}\/messages$/.test(path) && request.method === "GET") ||
       (path === "/api/v2/chat" && request.method === "POST") ||
       (path === "/api/v2/files" && ["GET","POST"].includes(request.method)) ||
-      (/^\\/api\\/v2\\/files\\/[0-9a-f-]{36}(?:\\/content)?$/i.test(path) && ["GET","DELETE"].includes(request.method));
+      (/^\/api\/v2\/files\/[0-9a-f-]{36}(?:\/content)?$/i.test(path) && ["GET","DELETE"].includes(request.method));
     if (!guestAllowed) return reply({ error: "هذه الميزة تتطلب إنشاء حساب دائم." , code:"GUEST_ACCOUNT_REQUIRED" },403);
   }
 
