@@ -133,6 +133,7 @@ private fun DahabApp() {
                     Spacer(Modifier.height(24.dp))
                     if (register) OutlinedTextField(displayName, { displayName = it }, label = { Text("الاسم") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(email, { email = it }, label = { Text("البريد الإلكتروني") }, modifier = Modifier.fillMaxWidth())
+                    Text("استخدم Gmail فقط (@gmail.com). كلمة مرور دهب AI مختلفة عن كلمة مرور Google.", fontSize = 12.sp, color = Color.Gray)
                     OutlinedTextField(password, { password = it }, label = { Text("كلمة المرور") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     if (error.isNotBlank()) Text(error, color = Color.Red)
                     Button(onClick = { scope.launch { busy = true; error = ""; try {
