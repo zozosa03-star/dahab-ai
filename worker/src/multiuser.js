@@ -84,7 +84,7 @@ function constantTimeSecretEqual(a, b) {
 }
 function validEmail(email) {
   return typeof email === "string" && email.length <= 254 &&
-    /^[a-z0-9._%+-]+@gmail\\.com$/i.test(email.trim());
+    /^[a-z0-9._%+-]+@gmail\.com$/i.test(email.trim());
 }
 
 function validProjectFiles(value) {
