@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 
 const API = "https://dahab-ai-new.zozosa03.workers.dev";
-const ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json";
+const ACCEPT = ".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.json,.kt,.java,.js,.jsx,.ts,.tsx,.py,.html,.css,.xml,.sql,.sh,.md,.gradle,.properties,.yaml,.yml,.toml,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb";
 const MAX_BYTES = 5 * 1024 * 1024;
 
 function sizeLabel(bytes = 0) {
@@ -136,7 +136,7 @@ export default function FilesPage({ token }) {
         </label>
         <input id="dahab-file-upload" type="file" accept={ACCEPT} disabled={!storageConfigured || busyId !== ""} onChange={upload} style={{position:"absolute",width:1,height:1,opacity:0,pointerEvents:"none"}} />
         <button type="button" className="back-button" onClick={refresh} disabled={loading || busyId !== ""}>تحديث القائمة</button>
-        <small>الأنواع المدعومة: JPG وPNG وWEBP وPDF وTXT وCSV وJSON</small>
+        <small>الأنواع المدعومة: الصور وPDF والنصوص وJSON وملفات البرمجة مثل KT وJAVA وJS وTS وPY وHTML وCSS وSQL</small>
       </div>
       {loading ? <p>جارٍ تحميل ملفاتك...</p> : files.length === 0 ? (
         <div className="setup-status"><div><b>لا توجد ملفات محفوظة حالياً</b><small>ستظهر ملفاتك هنا بعد ربط التخزين ورفع أول ملف.</small></div></div>
