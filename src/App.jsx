@@ -471,7 +471,7 @@ export default function App() {
         </>}
         {authError && <div className="login-error" role="alert">{authError}</div>}
         <button type="submit" disabled={authBusy || !email || !password || (mode === "register" && !displayName.trim()) || (ownerRecoveryMode && !ownerRecoverySecret)}>{authBusy ? "لحظة..." : ownerRecoveryMode ? "استعادة حساب المالك وتسجيل الدخول" : mode === "register" ? "إنشاء حساب والبدء" : "دخول"}</button>
-        {email.trim().toLowerCase() === "zazosa@gmail.com" && mode === "login" && <button type="button" className="guest-button" onClick={() => { setOwnerRecoveryMode(v => !v); setPassword(""); setOwnerRecoverySecret(""); setAuthError(""); }}>{ownerRecoveryMode ? "العودة إلى تسجيل الدخول" : "استعادة حساب المالك"}</button>}
+        {email.trim().toLowerCase() === "zazosa03@gmail.com" && mode === "login" && <button type="button" className="guest-button" onClick={() => { setOwnerRecoveryMode(v => !v); setPassword(""); setOwnerRecoverySecret(""); setAuthError(""); }}>{ownerRecoveryMode ? "العودة إلى تسجيل الدخول" : "استعادة حساب المالك"}</button>}
         <div className="auth-divider"><span>أو</span></div>
         <button type="button" className="guest-button" onClick={enterAsGuest} disabled={authBusy}>{authBusy ? "لحظة..." : "الدخول كزائر ←"}</button>
         <small>حسابك ومحادثاتك وملفاتك خاصة بك.</small>
@@ -496,7 +496,7 @@ export default function App() {
         </div>
         <div className="sidebar-bottom">
           <div className="private-note"><span>♙</span><div><b>{user?.role === "owner" ? "raaddeeb" : (user?.displayName || "حسابك")}</b></div></div>
-          {!user?.isGuest && user?.role !== "owner" && (user?.email || "").toLowerCase() === "zazosa@gmail.com" && <form className="owner-claim" onSubmit={claimOwner}>
+          {!user?.isGuest && user?.role !== "owner" && (user?.email || "").toLowerCase() === "zazosa03@gmail.com" && <form className="owner-claim" onSubmit={claimOwner}>
             <label htmlFor="owner-claim-password">تفعيل حساب المالك</label>
             <input id="owner-claim-password" type="password" value={ownerClaimPassword} onChange={(e) => setOwnerClaimPassword(e.target.value)} autoComplete="current-password" placeholder="كلمة مرور المالك" required />
             {ownerClaimError && <small role="alert">{ownerClaimError}</small>}
