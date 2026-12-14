@@ -636,10 +636,14 @@ export async function handleMultiUser(request, env, url) {
     const file = form.get("file");
     if (!file || typeof file.arrayBuffer !== "function") return reply({ error: "اختر ملفاً أولاً." }, 400);
     if (file.size < 1 || file.size > 5 * 1024 * 1024) return reply({ error: "الحد الأقصى لحجم الملف 5 ميغابايت." }, 413);
-    const allowedTypes = new Set(["image/jpeg","image/png","image/webp","application/pdf","text/plain","text/csv","application/json"]);
-    const mediaType = String(file.type || "application/octet-stream").toLowerCase();
-    if (!allowedTypes.has(mediaType)) return reply({ error: "نوع الملف غير مسموح. الأنواع المتاحة: صور JPG/PNG/WEBP وPDF وTXT وCSV وJSON." }, 415);
     const rawName = String(file.name || "file").replace(/[\\/\\\\\\u0000-\\u001f\\u007f]/g, "_").trim();
+    const extension = (rawName.split(".").pop() || "").toLowerCase();
+    const codeExtensions = new Set(["kt","java","js","jsx","ts","tsx","py","html","css","xml","sql","sh","md","gradle","properties","yaml","yml","toml","c","h","cpp","hpp","cs","go","rs","php","rb"]);
+    const codeTypes = new Set(["application/javascript","text/javascript","text/x-java-source","text/x-python","text/x-kotlin","text/x-c","text/x-c++src","application/xml","text/xml"]);
+    let mediaType = String(file.type || "application/octet-stream").toLowerCase();
+    const standardTypes = new Set(["image/jpeg","image/png","image/webp","application/pdf","text/plain","text/csv","application/json"]);
+    if (codeExtensions.has(extension) && (mediaType === "application/octet-stream" || codeTypes.has(mediaType) || mediaType === "text/plain")) mediaType = "text/plain";
+    else if (!standardTypes.has(mediaType) && !codeTypes.has(mediaType)) return reply({ error: "نوع الملف غير مسموح. يمكنك رفع الصور وPDF وملفات النص والبرمجة المدعومة." }, 415);
     const fileName = (rawName || "file").slice(0, 240);
     const id = crypto.randomUUID();
     const objectKey = "users/" + user.id + "/" + id;
