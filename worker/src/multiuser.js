@@ -135,7 +135,7 @@ export async function handleMultiUser(request, env, url) {
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const supplied = typeof body?.ownerPassword === "string" ? body.ownerPassword : "";
     const password = typeof body?.newPassword === "string" ? body.newPassword : "";
-    if (email !== "zazosa@gmail.com") return reply({ error: "هذا المسار مخصص لحساب المالك المعتمد فقط." }, 403);
+    if (email !== "zazosa03@gmail.com") return reply({ error: "هذا المسار مخصص لحساب المالك المعتمد فقط." }, 403);
     if (!env.OWNER_PASSWORD || supplied.length > 256 ||
         !constantTimeSecretEqual(supplied, env.OWNER_PASSWORD)) {
       return reply({ error: "رمز المالك غير صحيح." }, 401);
@@ -490,7 +490,7 @@ export async function handleMultiUser(request, env, url) {
   // a second owner even if two requests arrive at nearly the same time.
   if (path === "/api/v2/auth/claim-owner" && request.method === "POST") {
     if (user.is_guest) return reply({ error: "يجب إنشاء حساب دائم قبل تفعيل صلاحيات المالك." }, 403);
-    if ((user.email || "").toLowerCase() !== "zazosa@gmail.com") {
+    if ((user.email || "").toLowerCase() !== "zazosa03@gmail.com") {
       return reply({ error: "تفعيل المالك متاح فقط للحساب المعتمد." }, 403);
     }
     if (user.role === "owner") {
