@@ -3,6 +3,8 @@ package com.dahab.ai
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
@@ -20,6 +22,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
@@ -37,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -56,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
 private data class ChatItem(val id: String, val title: String)
 private data class ChatMessage(val role: String, val text: String)
+private data class ChatAttachment(val id: String, val name: String)
 
 private suspend fun callApi(path: String, token: String = "", body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
     val builder = Request.Builder().url(API + path)
@@ -82,6 +87,8 @@ private fun DahabApp() {
     var currentId by remember { mutableStateOf("") }
     var conversations by remember { mutableStateOf(listOf<ChatItem>()) }
     var messages by remember { mutableStateOf(listOf<ChatMessage>()) }
+    var attachments by remember { mutableStateOf(listOf<ChatAttachment>()) }
+    var uploading by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -115,6 +122,36 @@ private fun DahabApp() {
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) prompt = listOf(prompt, spoken).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            uploading = true
+            error = ""
+            try {
+                if (attachments.size >= 5) throw IllegalStateException("يمكن إرفاق 5 ملفات كحد أقصى.")
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else "file"
+                } ?: "file"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("تعذر قراءة الملف المحدد.")
+                if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) throw IllegalStateException("حجم الملف يجب ألا يتجاوز 5 ميغابايت.")
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType())).build()
+                val request = Request.Builder().url("$API/api/v2/files")
+                    .header("Authorization", "Bearer $token").post(multipart).build()
+                val result = withContext(Dispatchers.IO) {
+                    http.newCall(request).execute().use { response -> Pair(response.isSuccessful, response.body?.string().orEmpty()) }
+                }
+                val json = runCatching { JSONObject(result.second) }.getOrElse { JSONObject() }
+                if (!result.first) throw IllegalStateException(json.optString("error", "تعذر رفع الملف"))
+                val uploaded = json.getJSONObject("file")
+                attachments = attachments + ChatAttachment(uploaded.getString("id"), uploaded.optString("file_name", name))
+            } catch (e: Exception) {
+                error = e.message ?: "تعذر رفع الملف"
+            } finally { uploading = false }
+        }
     }
     LaunchedEffect(token) {
         if (token.isNotBlank()) {
@@ -184,13 +221,18 @@ private fun DahabApp() {
                                 }
                             } }
                             if (error.isNotBlank()) Text(error, color = Color.Red, fontSize = 12.sp)
+                            if (attachments.isNotEmpty()) Text("المرفقات: " + attachments.joinToString("، ") { it.name }, color = Ink, fontSize = 12.sp)
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(enabled = !uploading && !busy, onClick = { filePicker.launch(arrayOf("*/*")) }) { Icon(Icons.Default.AttachFile, null, tint = Ink) }
                                 IconButton(onClick = { val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar").putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM); if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) runCatching { speech.launch(intent) }.onFailure { error = "خدمة الإملاء غير متاحة" } else micPermission.launch(Manifest.permission.RECORD_AUDIO) }) { Icon(Icons.Default.Mic, null, tint = Ink) }
                                 BasicTextField(prompt, { prompt = it }, Modifier.weight(1f).background(Color.White, RoundedCornerShape(14.dp)).padding(12.dp), decorationBox = { inner -> if (prompt.isEmpty()) Text("اكتب رسالتك...", color = Color.Gray); inner() })
-                                IconButton(enabled = !busy, onClick = { scope.launch { val text = prompt.trim(); if (text.isEmpty()) return@launch; busy = true; error = ""; try {
-                                    if (currentId.isBlank()) { val c = callApi("/api/v2/conversations", token, JSONObject().put("title", text.take(48))); currentId = c.getString("id") }
-                                    messages = messages + ChatMessage("user", text); prompt = ""
-                                    val data = callApi("/api/v2/chat", token, JSONObject().put("conversationId", currentId).put("message", text))
+                                IconButton(enabled = !busy && !uploading && (prompt.isNotBlank() || attachments.isNotEmpty()), onClick = { scope.launch { val text = prompt.trim(); val selectedFiles = attachments.toList(); if (text.isEmpty() && selectedFiles.isEmpty()) return@launch; busy = true; error = ""; try {
+                                    if (currentId.isBlank()) { val c = callApi("/api/v2/conversations", token, JSONObject().put("title", text.take(48).ifBlank { "ملفات مرفقة" })); currentId = c.getString("id") }
+                                    val fileNames = selectedFiles.joinToString("، ") { it.name }
+                                    messages = messages + ChatMessage("user", listOf(text, if (fileNames.isNotBlank()) "📎 $fileNames" else "").filter { it.isNotBlank() }.joinToString("\\n")); prompt = ""
+                                    val fileIds = JSONArray().apply { selectedFiles.forEach { put(it.id) } }
+                                    val data = callApi("/api/v2/chat", token, JSONObject().put("conversationId", currentId).put("message", text).put("fileIds", fileIds))
+                                    attachments = emptyList()
                                     val answer = data.optString("reply", "لم يصل رد")
                                     messages = messages + ChatMessage("assistant", answer)
                                     if (speak) tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "dahab-reply")
