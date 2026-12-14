@@ -168,7 +168,7 @@ export default function App() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.token || data.user?.role !== "owner") throw new Error(data.error || "تعذرت استعادة حساب المالك");
-      sessionStorage.setItem("dahab_session", data.token);
+      localStorage.setItem("dahab_session", data.token);
       setToken(data.token);
       setUser(data.user);
       setConversations([]);
